@@ -10,7 +10,7 @@
 
 **检索结果**：`owner/autoclip` ★4200，90 天内 6 次提交、最新 release 两周前，MIT，已有 ffmpeg 切片与静音检测，**缺"基于字幕挑高光片段"**；issue #212 有人提过同样需求，维护者回了 "PRs welcome"。
 
-**结论**：Join。交付形态：
+**结论**：Join。**可改性档位**：`green`（模块边界清晰，有 pytest 覆盖）；**分支名**：`feat/transcript-highlighter`。交付形态：
 
 ```markdown
 ## 找到了什么
@@ -23,6 +23,7 @@
 issue #212 已确认这个需求且维护者明确欢迎 PR；接口 `ClipPlanner` 已预留，改动可控制在 2 个文件。
 
 ## 我要加的东西
+- 可改性档位：`green`（`src/planner/` 与 `tests/` 解耦、CI 绿）；分支名：`feat/transcript-highlighter`
 - 新增 `src/planner/transcript_highlighter.py`，复用现有 `ClipPlan` 数据结构
 - 测试：`tests/test_transcript_highlighter.py`（3 个用例：单高光、多高光、字幕缺失回退）
 - 文档：README 的 Options 表加一行；CHANGELOG 加 Unreleased 段
@@ -33,27 +34,27 @@ issue #212 已确认这个需求且维护者明确欢迎 PR；接口 `ClipPlanne
 - other/clipbot 的 GPL-3.0 不适合闭源分发，不用
 ```
 
-## 例 2 · Extend（核心不收，但仍进生态）
+## 例 2 · Extend（核心不收或不宜改内核，但仍进生态）
 
-> 用户："给我做一个 VS Code 里自动整理 import 顺序的插件。"
+> 用户："给我做一个 VS Code 里按团队规范自动整理 import 顺序的插件。"
 
-**检索结果**：同类功能已被 `eslint-plugin-import` 覆盖；VS Code 市场里已有一个 800 安装量的同类插件，MIT，但两年没更新。**最省事的路线是给那个挂掉的插件提 PR/接 fork，或按官方扩展点做一个能被上游推荐的插件。**
+**检索结果**：`import-js/eslint-plugin-import`（活跃维护，MIT，近 30 天有提交与 release）以及上游 VS Code 扩展 `owner/vscode-import-organizer`（★3100，近 30 天有提交，MIT）已覆盖主干能力，且提供官方 `importSorter` 扩展点 / 自定义规则接口，但内核 AST 调度逻辑复杂且维护者明确不收团队定制规则。
 
-**结论**：Extend。交付形态要点：
+**结论**：Extend。**可改性档位**：`yellow`（对外扩展接入口稳定，内核调度混乱，不碰内核）；**分支名**：`feat/team-import-order`。交付形态要点：
 
-- 明确"不做第 N 个同款插件"，先给原插件提修复 PR 或 issue。
-- 若原插件作者不回应：fork 后发布时**换名并注明 derived from**，README 写清与上游的差异，保留上游 LICENSE 与版权声明。
-- 在插件市场描述里写明"上游 X 的维护分支"，这是被生态接受的最快方式。
+- 明确"不做第 N 个同款插件"，通过上游官方扩展点 / `eslint-plugin-import` 自定义规则与薄适配层（`src/adapters/import_seam.ts`，≤150 行）接入，不改上游内核。
+- 在插件描述与 README 中写明上游依赖、兼容版本与扩展点接口，并把使用示例登记到上游文档或 Discussions，仍属加入上游生态。
+- 提供契约测试验证扩展点与适配层转换逻辑；在自己仓库切 `feat/team-import-order` 分支开发并通过 PR 合并。
 
-## 例 3 · Fork（维护者失联）
+## 例 3 · Fork（维护者失联 / 红档但许可兼容）
 
 > 用户："这个库不支持 Python 3.13，能改一下吗？"
 
 **检索结果**：目标库 `owner/libx` ★1800，最后提交 2024-06，issue 里 30+ 条同类抱怨，无 maintainer 回复；MIT 许可允许 fork。
 
-**结论**：Fork。交付形态要点：
+**结论**：Fork。**可改性档位**：`red`（核心逻辑集中在 2400 行单文件且无测试，即使原库仍有使用场景也不直接 Join，经用户同意由用户维护 fork）；**分支名**：`fix/py313-compat`。交付形态要点：
 
-- fork 命名 `<原库>-modern`，README 首行注明上游链接与 fork 原因。
+- fork 命名 `<原库>-modern`，README 首行注明上游链接、许可证与 fork 原因；在 `fix/py313-compat` 分支完成改动后通过 PR 合入 fork 默认分支（不直推默认分支）。
 - 只做兼容性最小改动，不加新功能（减少 rebase 成本）；加 `upstream` remote，每月 rebase。
 - 仍向上游提一次 PR（哪怕很可能没人看），这样被合并时可直接回落；被合并则把 fork 归档。
 - 交付里明确告诉用户"这个 fork 现在由你维护"，不要假装它是官方项目。

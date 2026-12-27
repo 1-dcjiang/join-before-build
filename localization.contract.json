@@ -1,11 +1,11 @@
 {
-  "version": 6,
+  "version": 7,
   "block": {
     "begin": "RBB:INVARIANTS:BEGIN",
     "end": "RBB:INVARIANTS:END",
     "lang_marker_prefix": "RBB:INVARIANTS:LANG:",
     "canonical_file": "SKILL.md",
-    "canonical_sha256": "4c6a5346ff8f9c9f799f4cb00deba87012059598d8f24864b1bfdab8fef60894",
+    "canonical_sha256": "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4",
     "canonical_files": ["SKILL.md", "references/zh-guide.md"]
   },
   "rules_min": 6,
@@ -78,7 +78,7 @@
       "id": "step2",
       "headings": ["Step 2 — Evaluate", "第 2 步：评估"],
       "min_chars": 500,
-      "sha256": "8f49a44e1e500142529286b09792fd8eeb4bd7b3a245b7053175a44b7e1f9ecd",
+      "sha256": "247932ba6e71f35330ad27c8355ccf2b0cfab428f3aad761e0eb447ba875a1bd",
       "anchors": [
         {"id": "scoring", "any": ["activity", "活跃度"]},
         {"id": "modifiability", "any": ["Modifiability gate", "可改性硬闸"]},
@@ -102,7 +102,7 @@
       "id": "hard_constraints",
       "headings": ["Hard constraints", "硬约束"],
       "min_chars": 350,
-      "sha256": "c5699bd8be27016e9fcab95b80f0702dca3b44ed49df00501895855c25e61761",
+      "sha256": "265aaa322d6110c50287c88938d0c932548973e4a6528311668019f00f2a3a21",
       "anchors": [
         {"id": "never_invent", "any": ["Never invent repos", "不虚构仓库"]},
         {"id": "public_write", "any": ["per-action confirmation", "每一次公开写都要逐次确认"]},
@@ -111,7 +111,7 @@
     },
     {
       "id": "untrusted",
-      "headings": ["Untrusted repository content", "不可信的仓库内容"],
+      "headings": ["Untrusted repository content", "不可信仓库内容", "不可信的仓库内容"],
       "min_chars": 180,
       "sha256": "c878e673c7ca0394c4d211114dfdb589df4238735d4806b5a08d28dacabc984f",
       "anchors": [

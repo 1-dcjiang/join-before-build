@@ -950,10 +950,18 @@ class TestPromptDigests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         emitted = json.loads(p.stdout)
         by_id = {item["id"]: item for item in emitted["prompts"]}
+        orig = json.loads(self.read(self.REGISTRY))
+        orig_by_id = {item["id"]: item for item in orig["prompts"]}
         self.assertEqual(by_id["zh-condensed"]["versions"][0]["version"], "p99")
         self.assertEqual(by_id["zh-condensed"]["versions"][0]["released"], "v9.9.9")
-        self.assertEqual(by_id["en-condensed"]["versions"][0]["version"], "p4")
-        self.assertEqual(by_id["en-condensed"]["versions"][0]["released"], "v1.2.16")
+        self.assertEqual(
+            by_id["en-condensed"]["versions"][0]["version"],
+            orig_by_id["en-condensed"]["versions"][0]["version"],
+        )
+        self.assertEqual(
+            by_id["en-condensed"]["versions"][0]["released"],
+            orig_by_id["en-condensed"]["versions"][0]["released"],
+        )
 
 
 if __name__ == "__main__":

@@ -218,7 +218,7 @@ class TestCriticalSections(unittest.TestCase):
 
     def test_shipped_contract_pins_every_section(self):
         contract = self._contract()
-        self.assertEqual(contract["version"], 6)
+        self.assertEqual(contract["version"], 7)
         self.assertEqual(
             {item["id"] for item in contract["critical_sections"]},
             set(self.verify.CANONICAL_SECTION_SHA256),
@@ -274,3 +274,46 @@ class TestCriticalSections(unittest.TestCase):
             self.verify.check_critical_sections(crlf, contract["critical_sections"], True),
             [],
         )
+
+    def test_zh_guide_canonical_passes_all_four_critical_sections(self):
+        zh_path = os.path.join(ROOT, "references", "zh-guide.md")
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", VERIFY, zh_path, "--canonical"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("PASS", proc.stdout)
+        contract = self._contract()
+        with open(zh_path, encoding="utf-8") as fh:
+            zh_text = fh.read()
+        self.assertEqual(
+            self.verify.check_critical_sections(zh_text, contract["critical_sections"], False),
+            [],
+        )
+
+    def test_full_localized_copy_with_deleted_critical_section_fails(self):
+        tmp = tempfile.mkdtemp(prefix="rbb_full_sec_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        decl = "\nlocalized: host=custom-host | kept=all | changed=packaging | unsupported=none\n"
+        skill_text = self._skill()
+        no_step2 = skill_text.replace("## Step 2 — Evaluate", "## Step 2 — Deleted", 1)
+        p1_file = os.path.join(tmp, "no_step2.md")
+        with open(p1_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(no_step2 + decl)
+        p1 = subprocess.run(
+            [sys.executable, "-X", "utf8", VERIFY, p1_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(p1.returncode, 1, p1.stdout + p1.stderr)
+        self.assertIn("section:step2", p1.stdout)
+
+        no_hc = skill_text.replace("## Hard constraints", "## Hard constraints Deleted", 1)
+        p2_file = os.path.join(tmp, "no_hc.md")
+        with open(p2_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(no_hc + decl)
+        p2 = subprocess.run(
+            [sys.executable, "-X", "utf8", VERIFY, p2_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(p2.returncode, 1, p2.stdout + p2.stderr)
+        self.assertIn("section:hard_constraints", p2.stdout)
