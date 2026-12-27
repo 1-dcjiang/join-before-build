@@ -469,6 +469,75 @@ class TestWebContract(unittest.TestCase):
             self.assertIn("repo-helper/server.py", names)
             self.assertIn("repo-helper/mcp.config.json", names)
 
+    def test_browser_research_js_runtime_contracts(self):
+        res_path = WEB_DIR / "assets" / "browser-research.js"
+        text = res_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBBrowserResearch",
+            "buildManualChecklist",
+            "scoreCandidate",
+            "decideVerdict",
+            "buildVerdictMarkdown",
+            "parseVerdictMarkdown",
+            "runResearch",
+            "recheckVerdictMarkdown",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { URL, encodeURIComponent, fetch: () => { throw new Error('network on load forbidden'); } };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(res_path))}, 'utf8'), ctx);\n"
+            "const R = ctx.RBBBrowserResearch;\n"
+            "(async () => {\n"
+            "  const links = R.buildManualChecklist('markdown table formatter');\n"
+            "  const mockFetch = async (url) => {\n"
+            "    if (url.includes('/search/repositories')) {\n"
+            "      return { ok: true, status: 200, json: async () => ({ items: [{ full_name: 'demo/md-table', html_url: 'https://github.com/demo/md-table', description: 'markdown table formatter', stargazers_count: 850, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, open_issues_count: 5, has_issues: true, archived: false }] }) };\n"
+            "    }\n"
+            "    if (url.includes('registry.npmjs.org')) {\n"
+            "      return { ok: true, status: 200, json: async () => ({ objects: [{ package: { name: 'md-table', version: '1.0.0', description: 'table' } }] }) };\n"
+            "    }\n"
+            "    if (url.includes('hn.algolia.com')) {\n"
+            "      return { ok: true, status: 200, json: async () => ({ hits: [{ title: 'Show HN: md-table', objectID: '1', url: 'https://example.com' }] }) };\n"
+            "    }\n"
+            "    if (url.includes('/search/issues')) {\n"
+            "      return { ok: false, status: 403, json: async () => ({ message: 'rate limited' }) };\n"
+            "    }\n"
+            "    if (url.includes('/repos/demo/md-table')) {\n"
+            "      return { ok: true, status: 200, json: async () => ({ full_name: 'demo/md-table', stargazers_count: 900, pushed_at: new Date().toISOString(), archived: false }) };\n"
+            "    }\n"
+            "    return { ok: false, status: 404, json: async () => ({}) };\n"
+            "  };\n"
+            "  const res = await R.runResearch('markdown table formatter', { limit: 5, fetchImpl: mockFetch });\n"
+            "  const parsed = R.parseVerdictMarkdown(res.verdict_md);\n"
+            "  const recheck = await R.recheckVerdictMarkdown(res.verdict_md, { fetchImpl: mockFetch });\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    checklistCount: links.length,\n"
+            "    verdict: res.verdict,\n"
+            "    candCount: res.candidates.length,\n"
+            "    roundTripVerdict: parsed ? parsed.verdict : null,\n"
+            "    recheckOk: recheck.ok,\n"
+            "    recheckCount: recheck.items.length\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(res["checklistCount"], 7)
+        self.assertIn(res["verdict"], {"Use", "Join", "Fork", "Build"})
+        self.assertEqual(res["candCount"], 1)
+        self.assertEqual(res["roundTripVerdict"], res["verdict"])
+        self.assertTrue(res["recheckOk"])
+        self.assertEqual(res["recheckCount"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
