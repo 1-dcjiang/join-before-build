@@ -38,6 +38,8 @@ gh issue list -R <owner>/<repo> --search "<关键词>" --state all --limit 20
 
 等维护者表态。**不要**在等回复期间就开始大改，也不要反复 @ 人。
 
+> **逐次确认（per-action confirmation）**：执行 `gh issue create` 等公开写操作前，必须先把完整标题与正文交给用户，获得该次明确同意后再执行。
+
 ### 2. 分支纪律：先分支，不直接写主干
 
 **默认动作永远是从默认分支的最新提交切一条短生命周期分支，所有改动只落在分支上，通过 PR 合入。**
@@ -56,6 +58,7 @@ git switch -c feat/<短描述> upstream/main   # 或仓库实际的默认分支�
 - commit 用仓库既有风格（Conventional Commits 居多）；DCO 仓库加 `-s`。
 - 不 force-push 别人的分支，不在 PR 里重排格式化整个文件（会把 diff 撑爆）。
 - 推送的是**分支**，不是主干：`git push -u origin feat/<短描述>`，然后用 `gh pr create` 开 PR。
+- **逐次确认（per-action confirmation）**：`gh repo fork`、`git push` 与 `gh pr create`（以及 `gh issue create`）每一项都属于外部/公开写操作，每次执行前必须先展示目标仓库、分支名、完整正文或 diff，获得用户显式**逐次确认**后才可执行；本机已登录 `gh` 不等于授权。
 
 ### 2.5 接入方式：薄适配层
 
@@ -63,6 +66,7 @@ git switch -c feat/<短描述> upstream/main   # 或仓库实际的默认分支�
 
 ### 3. 自检（提交前）
 
+- **安全沙箱**：跑第三方或不可信仓库的测试、lint、构建命令**必须**在**一次性容器（disposable container）**内执行（不挂载宿主凭据，镜像与命令先让用户确认），严禁直接在宿主机运行。
 - 跑仓库自己的测试/lint/类型检查，命令从 `CONTRIBUTING` 或 `package.json` / `Makefile` / `pyproject.toml` 取，不要自创。
 - **新增行为必须有测试**；bug 修复优先"先写一个复现该 bug 的失败测试，再修"。
 - 更新 `CHANGELOG`（若仓库有）、更新文档/示例（若行为对用户可见）。

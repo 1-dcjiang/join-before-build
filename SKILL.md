@@ -2,7 +2,7 @@
 name: reuse-before-build
 version: 1.3.0
 license: MIT
-description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open a PR”.
+description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、向上游提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open an upstream PR”.
 ---
 
 # Reuse Before Build
@@ -19,7 +19,7 @@ Rules, not a tool. Works in any host that can read files (Claude Skills, AGENTS.
 2. **The default outcome is joining an existing public repository, not creating a new one.** What the user actually wants is a working, maintained, upgradeable thing — not an orphan one-off. An upstream repo brings tests, issue tracking, release channels and users for free.
 3. **Prove non-reusability before building new.** New code requires a stated reason (license, direction explicitly opposite, abandoned upstream with no viable fork, genuinely different requirement) written in the deliverable.
 4. **Contribution must be genuinely useful.** No typo, formatting or untested-duplicate PRs. Those get closed and tag the account as a spammer.
-5. **Code gate: candidates and a first concrete action come before scaffolding.** Do not output a full new-project scaffold before you have listed 3–6 candidates and the first executable contribution action (draft issue text or PR plan).
+5. **Code gate: candidates and a first concrete action come before scaffolding.** Do not output a full new-project scaffold before listing 3–6 real candidates (if <3 exist or offline: list search queries run + 0–2 real candidates, proceed only after user confirmation — never invent repos to pad to 3) and the first executable contribution action (draft issue text or PR plan).
    If a matching repo exists and you still choose to build new, the first line of the reply must be `不可复用原因 / Not reusable because: <license | direction | maintenance | requirement mismatch>`.
 6. **Foundation check before you Join.** Before committing to a candidate, ask whether its core layer can be materially improved. If the gap is only upstairs, contribute the feature upstream. If the foundation itself blocks the direction, a green repo means upstream the core improvement as a PR (a separate small refactor PR when useful); a yellow repo means do not touch the core — Extend behind the stable seam, and let the verdict table decide between Fork and Build if the seam cannot carry the requirement; a red repo is never Join. This check refines the verdict, not replaces it: the six-dimension score and the verdict table still decide Join/Extend/Fork/Build. “I can build a better foundation” is not a reason to duplicate a healthy upstream.
 <!-- RBB:INVARIANTS:END -->
@@ -28,10 +28,10 @@ Rules, not a tool. Works in any host that can read files (Claude Skills, AGENTS.
 
 | Lane | Trigger | Action | Cost |
 |---|---|---|---|
-| **Quick** | One-off script, single-file tool, throwaway automation | 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`), read the top 5 results; extend an existing project or cite it; write only if nothing matches | 1–2 min |
-| **Full** | New library / plugin / service / long-lived project, or quick lane found a match | The four steps below + six-dimension scoring + contribution path | 10–30 min |
+| **Quick** | One-off script, single-file tool, throwaway automation | 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`), read the top 5 results; reuse, adapt, or cite in the 3-line reply even when a match is found; write only if nothing matches | 1–2 min |
+| **Full** | New library / plugin / service / long-lived project, or quick lane found a match AND the user needs a long-lived/maintained project or upstream contribution | The four steps below + six-dimension scoring + contribution path | 10–30 min |
 
-The quick lane trims scoring and the contribution workflow — never the "has anyone done this" question. Its reply is three lines, not the four-part template:
+The quick lane trims scoring and the contribution workflow — never the "has anyone done this" question. For one-off scripts and throwaway tasks, it stays in the three-line reply even when a match is found; escalate to the full lane only when a match is found AND the user needs a long-lived/maintained project or upstream contribution. Its reply is three lines, not the four-part template:
 
 ```
 Reused: <repo> (<license>, <stars>) — <one line on why it fits>
@@ -41,6 +41,8 @@ Risk: <what breaks if it is wrong>
 
 If nothing matched, say so in one line and name the searches you ran, so the user can see the negative result instead of trusting it.
 
+- **Exemptions:** fixing bugs, refactoring, adding functions/tests, or opening PRs inside the user's own existing codebase does NOT trigger external-repo discovery.
+
 ## Step 1 — Discover
 
 Follow [references/discovery-playbook.md](references/discovery-playbook.md). Three rounds minimum:
@@ -49,7 +51,7 @@ Follow [references/discovery-playbook.md](references/discovery-playbook.md). Thr
 - **Round 2, ecosystem**: package registries (npm, PyPI, crates.io, Maven, Homebrew), awesome-lists, framework plugin directories, Docker Hub.
 - **Round 3, people**: search the candidates' issues/discussions for the same request; check Stack Overflow, Hacker News, Reddit, V2EX, Zhihu for threads pointing at a repo.
 
-Produce a shortlist of 3–6 repos, each with: full name, stars, last commit, license, what it lacks. **Without network or repo access, do not invent repos** — output a search checklist for the user to run or paste, and say you could not verify.
+Produce a shortlist of 3–6 real repos, each with: full name, stars, last commit, license, what it lacks. When fewer than 3 real candidates exist (or without network/repo access), list the exact search queries run and the 0–2 real candidates found (or a search checklist when offline), and proceed only after user confirmation — **never invent repos to pad to 3**.
 
 With an authenticated `gh` CLI, get the shortlist table first:
 
@@ -68,9 +70,9 @@ Score with [references/repo-triage.md](references/repo-triage.md): activity, mai
 | Verdict | Condition | Next |
 |---|---|---|
 | **Join** (preferred) | Total ≥ 8, license score ≥ 1, requirement fits as an incremental feature or fix, **modifiability green only** | Contribution protocol |
-| **Extend** | Total 6–7 **with** a plugin/extension/theme mechanism, **or modifiability is yellow** | Ship as an official extension behind a stable seam; still joining the ecosystem |
-| **Fork** | Total ≤ 5 but direction and license allow; total 6–7 **without** a plugin mechanism; maintainer gone; **or modifiability is red** while license allows | Fork, keep syncing upstream, PR the improvement back |
-| **Build** | No equivalent, license forbids it, requirement is fundamentally different **or direction is explicitly opposite**, or every candidate is red | Build new — reason first |
+| **Extend** | Total 6–7 **with** a plugin/extension/theme mechanism, **or modifiability is yellow**, or total ≥ 8 (green) cannot merge incrementally when a plugin seam exists; **license score ≥ 1** | Ship as an official extension behind a stable seam; still joining the ecosystem |
+| **Fork** | Total ≤ 5 but direction and license allow; total 6–7 **without** a plugin mechanism; maintainer gone; total ≥ 8 (green) cannot merge incrementally (no plugin seam); **or modifiability is red** while license allows and user accepts maintaining a fork (**all require license score ≥ 1**) | Fork, keep syncing upstream, PR the improvement back |
+| **Build** | No equivalent, license forbids it (including license score = 0 / no LICENSE), requirement is fundamentally different **or direction is explicitly opposite**, or every candidate is red and user declines maintaining a fork | Build new — reason first |
 
 There is no fifth verdict and no score band without a row: a 5-or-below repo that is still active is **Fork**, not Join; a 6–7 repo without a plugin mechanism is also **Fork**, not Extend; yellow is never Join, even at 12/12.
 
@@ -126,12 +128,13 @@ Any of these justifies building new, with the reason in the deliverable:
 - The user requires private, closed-source, no-upload, internal-company code.
 - The license conflicts with the intended use (closed-source commercial + AGPL, no commercial terms).
 - The repo requires a CLA assigning copyright and the user refuses.
-- Direction is explicitly opposite (the project states it won't do this), or the maintainer has publicly abandoned it with no active fork.
+- Direction is explicitly opposite (the project states it won't do this), or the maintainer has publicly abandoned it with no viable fork (if the license allows and the user accepts maintaining a fork, **Fork** first; Build only when no viable fork exists or the license forbids it).
 - Security posture is unacceptable (unmaintained, known critical vulnerabilities, suspicious origin).
 
 ## Hard constraints
 
 - **Never invent repos, star counts, commit dates or licenses.** Mark anything unverified as unverified.
+- **Never copy or redistribute code from a repo without a LICENSE file** (all rights reserved by default; you may only file an issue suggestion without submitting code).
 - **Never open a PR without reading CONTRIBUTING**, never bypass the PR template, never force-push to someone else's branch.
 - **Never commit or push directly to the default branch** (`main`/`master`), including your own repositories and including "just a small fix" — branch + PR is the only path; optimising main is a reason to touch its files, not to bypass the branch.
 - **Never let business code import upstream internals**, and never deliver monkey-patching or edited `node_modules`/`site-packages` as the integration. One thin adapter behind a stable seam, with contract tests, or it is not integrated yet.

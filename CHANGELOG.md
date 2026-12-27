@@ -8,7 +8,11 @@
 - **本机证据台与 8 工具 MCP**：新增 `server/`（默认仅绑定 `127.0.0.1`，含三轮调研 `research.py`、六维打分 `scoring.py`、7 项 AST 深度可改性审计 `audit.py`）与 `mcp/server.py`（8 个标准 stdio 工具，支持 Claude Code / Cursor / Codex / DSH 直接调用）。
 - **多工作台零后端前端 Studio**：新增 6 个纯前端零依赖引擎（`studio-core.js`、`wb-skill.js`、`wb-ui.js`、`wb-plugin.js`、`ai-client.js`、`browser-research.js`），升级 `web/workshop.html` 为覆盖 **技能（54 宿主）· 前端 UI（实时沙箱 `<iframe>` 预览）· 6 大插件生态（DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify）** 的下载即用工作台，内置本机 BYOK API 配置、AI 接入代码段、离线 `.zip` 打包与浏览器直连三轮调研。
 - **一键启动器与全量门禁**：新增 `start.py` / `start.cmd` / `start.sh`（支持 `--print-mcp`）、`scripts/full_verify.py` 8 项全量验收门禁、`scripts/make_release_bundle.py` 全量 `dist/` + `manifest.json` 发布打包与 `.github/workflows/release.yml` 自动发布流水线。
-- 版本号同步到 `1.3.0`（`SKILL.md`、7 个脚本、`README.md`、`CHANGELOG.md`、Web 静态产物），保留全部规则正典与 `prompt-digests.json` 哈希不变。
+- **深度安全与规则一致性加固**：
+  - 安全防线：HTTP 移除任意文件路径参数、MCP 路径限制工作区内、强制 `Host`/`Origin`/`application/json` 校验并拦截 Windows SMB UNC；`compile --out-dir` 禁止清空仓库/家目录并要求 `.rbb-compiled-dist` 标记；`packager` 强制 kebab-case、禁路径穿越、跳过符号链接与 `.env`/私钥敏感文件、拒绝静默截断护栏；`scaffold` 安全转义防代码注入。
+  - 打分与裁决对齐：网页与服务端统一 `SKILL.md` 0–2 分制与 `Join/Extend/Fork/Build/Unverified` 判定表，搜索失败/限流返回 `Unverified`（绝不出 `Build`），未读代码时 `gate` 标 `unavailable`，修复中文 `fit`、无许可排序、`recheck` 与前端多服务商密钥隔离等缺陷。
+  - 正典与本地化校验同步：补齐判定表无许可约束与全红分支、澄清快速档豁免与候选不足降级、安全协议统一容器与逐次确认；`localization.contract.json` 升至 v7、`verify_localized.py` 启用非正典完整副本关键章节校验；`prompt-digests.json` 登记 v1.3.0 精简提示。
+- 版本号同步到 `1.3.0`（`SKILL.md`、7 个脚本、`README.md`、`CHANGELOG.md`、Web 静态产物），全量离线测试增至 191 项。
 
 ## 1.2.16 — 2026-11-25
 

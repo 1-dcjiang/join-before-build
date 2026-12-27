@@ -128,7 +128,8 @@ class TestDocNumbers(unittest.TestCase):
 
     def test_readme_test_count_is_current(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("**105 tests**", readme)
+        self.assertIn("**191 tests**", readme)
+        self.assertNotIn("**105 tests**", readme)
         self.assertNotIn("**95 tests**", readme)
 
     def test_readme_rule_range_is_six(self):

@@ -40,7 +40,7 @@ except Exception:
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONTRACT = os.path.join(os.path.dirname(HERE), "localization.contract.json")
 # 随包英文正典的基线钉在代码里，不能只相信同目录、同样可被改写的契约。
-CANONICAL_SHA256 = "4c6a5346ff8f9c9f799f4cb00deba87012059598d8f24864b1bfdab8fef60894"
+CANONICAL_SHA256 = "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4"
 CANONICAL_RULES_MIN = 6
 CANONICAL_RULE_ANCHOR_IDS = frozenset({"rule_1", "rule_2", "rule_3", "rule_4", "rule_5", "rule_6"})
 CANONICAL_MUST_HAVE_IDS = frozenset({
@@ -52,9 +52,9 @@ CANONICAL_DECLARATION_KEYS = ("host", "kept", "changed", "unsupported")
 CANONICAL_DECLARATION_WITHIN_LAST = 8
 # 关键章节的正文基线也钉在代码里：只改同目录契约里的 critical_sections 放不进来(1.2.13)。
 CANONICAL_SECTION_SHA256 = {
-    "step2": "8f49a44e1e500142529286b09792fd8eeb4bd7b3a245b7053175a44b7e1f9ecd",
+    "step2": "247932ba6e71f35330ad27c8355ccf2b0cfab428f3aad761e0eb447ba875a1bd",
     "step3": "6bba58cd17a327df6284844010f17ba8a72e59e588c8bf4e31e7499caace8d76",
-    "hard_constraints": "c5699bd8be27016e9fcab95b80f0702dca3b44ed49df00501895855c25e61761",
+    "hard_constraints": "265aaa322d6110c50287c88938d0c932548973e4a6528311668019f00f2a3a21",
     "untrusted": "c878e673c7ca0394c4d211114dfdb589df4238735d4806b5a08d28dacabc984f",
 }
 CANONICAL_SECTION_FLOORS = {"step2": 500, "step3": 500, "hard_constraints": 350, "untrusted": 180}
@@ -428,10 +428,16 @@ def check_contract_baseline(contract: dict) -> list[str]:
     return missing
 
 
-def check_declaration(text: str, decl: dict) -> list[str]:
-    """声明行必须是文件末尾那条；代码围栏里的示例行不算（SKILL.md 自己就有一段示例）。"""
+_COMPACT_VARIANT_RE = re.compile(
+    r"\bchanged=(?:chat_prompt|agents_md|claude_md|cursor_mdc|system_prompt|"
+    r"repo-rule-file|claude-md-memory-file|cursor-mdc-frontmatter|system-prompt)\b",
+    re.IGNORECASE,
+)
+
+
+def find_declaration_line(text: str, decl: dict) -> str | None:
+    """在最后 N 个非空、非代码行里定位 localized: 声明行。"""
     prefix = decl.get("prefix", "localized:")
-    keys = decl.get("keys", [])
     within = int(decl.get("within_last", 8))
     candidates: list[str] = []
     in_fence = False
@@ -445,7 +451,22 @@ def check_declaration(text: str, decl: dict) -> list[str]:
     # 文件末尾追加版权/生成时间不算错，只要声明行还在最后 N 个非空、非代码行里
     for line in reversed(candidates[-within:]):
         if line.lower().startswith(prefix.lower()):
-            return [f"declaration:{k}" for k in keys if k not in line]
+            return line
+    return None
+
+
+def is_compact_variant(text: str, decl: dict) -> bool:
+    """编译产出的精简宿主变体会在 declared changed= 中标出变体类别。"""
+    line = find_declaration_line(text, decl)
+    return bool(line and _COMPACT_VARIANT_RE.search(line))
+
+
+def check_declaration(text: str, decl: dict) -> list[str]:
+    """声明行必须是文件末尾那条；代码围栏里的示例行不算（SKILL.md 自己就有一段示例）。"""
+    keys = decl.get("keys", [])
+    line = find_declaration_line(text, decl)
+    if line is not None:
+        return [f"declaration:{k}" for k in keys if k not in line]
     return ["declaration"]
 
 
@@ -565,11 +586,13 @@ def main() -> int:
 
     missing += check_anchors(text, contract.get("must_have", []), "anchor")
 
-    # 第 5 道闸：正典 SKILL.md 的关键章节正文哈希（与代码内置基线互锁，静默改写章节即 FAIL）。
+    # 第 5 道闸：正典 SKILL.md 校验关键章节正文哈希；非正典完整副本（含 zh-guide.md 与未声明精简变体的本地化件）校验关键章节长度与锚点。
     primary_file = os.path.normcase(os.path.abspath(
         os.path.join(base, block_cfg.get("canonical_file", "SKILL.md"))))
     if os.path.normcase(os.path.abspath(args.file)) == primary_file:
         missing += check_critical_sections(text, contract.get("critical_sections", []), True)
+    elif not is_compact_variant(text, contract.get("declaration", {})):
+        missing += check_critical_sections(text, contract.get("critical_sections", []), False)
 
     if not (args.canonical or is_ref):
         missing += check_declaration(text, contract.get("declaration", {}))

@@ -8,10 +8,10 @@ Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-
 
 **What it adds** — `discover → score → contribute → build last` as a procedure, plus a code gate in front of the reflex to start scaffolding.
 
-**Runs in** — Claude Skills · DeepSeek Harness (`dsh`) skill roots · any `AGENTS.md` / `CLAUDE.md` coding agent · ChatGPT, Claude, Gemini, Grok, DeepSeek, Doubao, Kimi · LangChain, CrewAI, Dify. 50+ hosts in total.
+**Runs in** — Claude Skills · DeepSeek Harness (`dsh`) skill roots · any `AGENTS.md` / `CLAUDE.md` coding agent · ChatGPT, Claude, Gemini, Grok, DeepSeek, Doubao, Kimi · LangChain, CrewAI, Dify. 54 host placement templates in total.
 
 <details>
-<summary>All supported hosts</summary>
+<summary>All 54 host placement templates</summary>
 
 - **Skill directory**: Claude Skills, DeepSeek Harness (`dsh`), and any host following the [Agent Skills spec](https://agentskills.io/specification)
 - **Coding agents** (`AGENTS.md` or their own rule file): Codex CLI, Cursor, Copilot, Gemini CLI, Windsurf, Cline, Roo, Kilo, Continue, Aider, OpenHands, Amp, Zed, Junie, Amazon Q, Kiro, Trae, Qoder
@@ -80,7 +80,7 @@ CHANGELOG.md                           version history
 
 ## Turnkey Multi-Workbench Studio & Rule Console
 
-`web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host registry (`hosts.registry.json`) and 6 browser-native engines:
+`web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host placement template registry (`hosts.registry.json`) and 6 browser-native engines:
 
 - `web/workshop.html` — **Multi-Workbench AI Studio** (switch between **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, and **Plugin · 6 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify**; local-only BYOK API configuration for DeepSeek / OpenAI / OpenRouter / Gemini / Anthropic / Ollama / Custom; 1-click AI Bridge snippets so your own Claude Code / Cursor / Codex / DSH / Chat AI can drive the tool; multi-file editor, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles).
 - `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, 1-click `.zip` install bundle download, real SHA-256 self-check, and quick C-class paste drawer.
@@ -112,7 +112,7 @@ python -m compiler.compile --check
 # 2. Run the 3-round research + deep modifiability audit + local evidence server (127.0.0.1 only)
 python -m server.app                    # opens http://127.0.0.1:8787/evidence.html
 
-# 3. Expose 5 tools over stdio MCP (rbb_candidates, rbb_verdict, rbb_pack, rbb_check, rbb_audit)
+# 3. Expose 8 tools over stdio MCP (rbb_candidates, rbb_verdict, rbb_pack, rbb_check, rbb_audit, rbb_workshop_check, rbb_workshop_sandbox, rbb_workshop_pack)
 python -m mcp.server
 
 # 4. Run the full end-to-end verification gate
@@ -125,8 +125,10 @@ python scripts/full_verify.py
 Each tag publishes a verifiable bundle for downstream vendors:
 
 - `reuse-before-build-v<version>.zip` — a clean `git archive` snapshot of the tag.
+- `reuse-before-build-dist-v<version>.zip` — the compiled full `dist/` bundle (54 host outputs + `manifest.json`).
+- `manifest.json` — compiled host artifact index (for static web / downstream consumers).
 - `integration-seam.md` — the stable-entrypoint / thin-adapter guide.
-- `SHA256SUMS` — SHA-256 for both files.
+- `SHA256SUMS` — SHA-256 for all four files above.
 
 Verify before unpacking:
 
@@ -147,10 +149,10 @@ The builder refuses to run unless `--version` matches `SKILL.md`, `v<version>` e
 Four placements — pick by host. Exact platform list, rule-file names and character budgets are in [`references/host-adapters.md`](references/host-adapters.md).
 
 **① Skill directory** (Claude / any Agent Skills host / DeepSeek Harness)
-Drop the whole folder into the skills directory. `SKILL.md` frontmatter is read automatically; `references/` loads on demand. In DSH: `~/.dsh/skills/reuse-before-build/` (user), `<repo>/.dsh/skills/` (project, root = nearest `.git` ancestor), or `~/.agents/skills/` (shared with Codex). DSH discovers only one level — keep the folder bundle, don't flatten to `reuse-before-build.md` — and renders at most 500 characters of `description` into the catalog, which is why this skill's description is kept to 475.
+Drop the whole folder into the skills directory. `SKILL.md` frontmatter is read automatically; `references/` loads on demand. In DSH: `~/.dsh/skills/reuse-before-build/` (user), `<repo>/.dsh/skills/` (project, root = nearest `.git` ancestor), or `~/.agents/skills/` (shared with Codex). DSH discovers only one level — keep the folder bundle, don't flatten to `reuse-before-build.md` — and renders at most 500 characters of `description` into the catalog, which is why this skill's description is kept to 488.
 
 **② Repo rule file** (coding agents)
-Put the strict block from `references/host-adapters.md` into `AGENTS.md` at the repo root — the cross-tool standard. Claude Code uses `CLAUDE.md`, Copilot `.github/copilot-instructions.md`, Cursor `.cursor/rules/*.mdc`, Windsurf `.windsurf/rules/*.md`, Cline `.clinerules/`, Kiro `.kiro/steering/*.md`.
+Put the full compiled host file from `dist/<host>/` (generated via `python -m compiler.compile`, or copied/downloaded from `web/index.html`) into `AGENTS.md` at the repo root — the cross-tool standard (note: the `strict-gate` / `严格版` block in `references/host-adapters.md` is an addendum only, not the full ruleset). Claude Code uses `CLAUDE.md`, Copilot `.github/copilot-instructions.md`, Cursor `.cursor/rules/*.mdc`, Windsurf `.windsurf/rules/*.md`, Cline `.clinerules/`, Kiro `.kiro/steering/*.md`.
 
 **③ Custom instructions** (chat AIs)
 Paste the condensed prompt (English or Chinese) into settings. Where project knowledge files exist (ChatGPT Projects, Claude Projects, Gemini Gems), upload the full edition too.
@@ -232,7 +234,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **105 tests** (plus 26 subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **191 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 
 ## Three red lines
 
@@ -252,7 +254,7 @@ MIT, see [LICENSE](LICENSE).
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 
-支持 Claude Skills、`AGENTS.md` 系编码代理（Codex CLI、Cursor、Copilot、Gemini CLI、Windsurf、Cline、通义灵码、CodeGeeX、文心 Comate、腾讯 CodeBuddy 等）、聊天式 AI（ChatGPT、Claude、Gemini、Grok、DeepSeek、豆包、Kimi、通义千问、文心一言、腾讯元宝、智谱清言、讯飞星火）与自建 Agent（LangChain、LlamaIndex、CrewAI、AutoGen、Dify、Coze、n8n）。完整清单见 [`references/host-adapters.md`](references/host-adapters.md)。
+提供 **54 种宿主落位模板**，覆盖 Claude Skills、`AGENTS.md` 系编码代理（Codex CLI、Cursor、Copilot、Gemini CLI、Windsurf、Cline、通义灵码、CodeGeeX、文心 Comate、腾讯 CodeBuddy 等）、聊天式 AI（ChatGPT、Claude、Gemini、Grok、DeepSeek、豆包、Kimi、通义千问、文心一言、腾讯元宝、智谱清言、讯飞星火）与自建 Agent（LangChain、LlamaIndex、CrewAI、AutoGen、Dify、Coze、n8n）。完整清单见 [`references/host-adapters.md`](references/host-adapters.md)。
 
 ## 它解决什么
 
@@ -285,10 +287,10 @@ Join 提 PR 进上游 → Extend 做官方插件 → Fork 改完回提 → Build
 
 - **中文完整版**：`references/zh-guide.md`，可整份注入 DeepSeek / 豆包 / Kimi / 通义 / 文心 / 元宝 / 智谱 / 星火的自定义提示，或作为知识文件上传。
 - **精简版（约 300 字）**：`references/host-adapters.md` 里的「精简版（中文）」，适合只有一个小提示词框的宿主。
-- **编码代理**：把「严格版」写进仓库根 `AGENTS.md`。
-- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/reuse-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 475，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
+- **编码代理**：使用编译器生成的完整宿主文件（运行 `python -m compiler.compile` 生成在 `dist/<host>/`，或在 `web/index.html` 一键复制/下载）写入仓库根 `AGENTS.md` 或对应规则文件；`references/host-adapters.md` 里的「严格版」仅是补充门禁，不能替代完整规则。
+- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/reuse-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 488，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
 - **自适配**：装到清单里没列过的宿主也没关系——skill 内含自适配规则，会按那个宿主的格式（字段、布局、语言、工具）改包装，规则本身不动。
-- **给下游 vendor**：每个 tag 的 Release 附 `reuse-before-build-v<版本>.zip`、`integration-seam.md` 与 `SHA256SUMS`；解压前先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
+- **给下游 vendor**：每个 tag 的 Release 附 `reuse-before-build-v<版本>.zip`、`reuse-before-build-dist-v<版本>.zip`、`manifest.json`、`integration-seam.md` 与 `SHA256SUMS`；解压前先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
 
 ## 三条底线
 
