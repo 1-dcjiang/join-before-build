@@ -94,37 +94,37 @@
             "properties": {
               "activity": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               },
               "responsiveness": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               },
               "license": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               },
               "contribution": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               },
               "fit": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               },
               "quality": {
                 "oneOf": [
-                  { "type": "integer", "minimum": 0, "maximum": 5 },
+                  { "type": "integer", "minimum": 0, "maximum": 2 },
                   { "const": "unavailable" }
                 ]
               }
@@ -141,7 +141,7 @@
       }
     },
     "verdict": {
-      "enum": ["Join", "Extend", "Fork", "Build"]
+      "enum": ["Join", "Extend", "Fork", "Build", "Unverified"]
     },
     "reason": {
       "type": "string",

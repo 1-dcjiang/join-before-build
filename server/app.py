@@ -225,8 +225,17 @@ class EvidenceService:
         candidates: list[dict[str, Any]],
         need: str = "",
         queries: list[str] | None = None,
+        *,
+        search_failed: bool = False,
+        warnings: list[str] | None = None,
     ) -> dict[str, Any]:
-        record = build_verdict_record(need=need, queries=queries or [], candidates=candidates)
+        record = build_verdict_record(
+            need=need,
+            queries=queries or [],
+            candidates=candidates,
+            search_failed=search_failed,
+            warnings=warnings,
+        )
         return {
             "verdict": record["verdict"],
             "reason": record["reason"],
@@ -254,10 +263,13 @@ class EvidenceService:
             if not repo:
                 continue
             try:
-                meta, _ = self._gh_repo(repo, cache=self.cache)
-                fresh[repo] = meta
+                meta, err = self._gh_repo(repo, cache=self.cache)
             except ValueError:
                 continue
+            if err:
+                fresh[repo] = {"error": err}
+            elif isinstance(meta, dict):
+                fresh[repo] = meta
         return check_verdict_staleness(record, fresh)
 
     def audit(
@@ -580,10 +592,13 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 if not isinstance(cands, list):
                     msg = "`candidates` must be a list"
                     raise ValueError(msg)
+                warnings_arg = body.get("warnings")
                 out = svc.verdict(
                     cands,
                     need=str(body.get("need") or ""),
                     queries=body.get("queries") if isinstance(body.get("queries"), list) else None,
+                    search_failed=bool(body.get("search_failed", False)),
+                    warnings=[str(w) for w in warnings_arg] if isinstance(warnings_arg, list) else None,
                 )
             elif path == "/api/verify":
                 out = svc.verify(str(body.get("slug") or ""), str(body.get("text") or ""))

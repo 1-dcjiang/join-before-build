@@ -394,7 +394,29 @@
     return lines.slice(1, lines.length - 1).join("\n");
   }
 
-  function parseMultiFileResponse(rawText, fallbackFile) {
+  var REFUSAL_RE = /^(?:i'?m\s+sorry|sorry[,!.\s]|i\s+cannot|i\s+can'?t|as\s+an\s+ai|unable\s+to|抱歉|很抱歉|对不起|我无法|不能为您提供|无法协助)/i;
+
+  function isValidFallbackArtifact(body, fallbackFile, opts) {
+    var trimmed = String(body || "").trim();
+    if (!trimmed) return false;
+    var o = opts && typeof opts === "object" ? opts : {};
+    var wb = String(o.workbenchId || "").trim().toLowerCase();
+    var fb = String(fallbackFile || "").trim();
+    if (!wb) {
+      if (fb === "SKILL.md") wb = "skill";
+      else if (fb === "index.html") wb = "ui";
+    }
+    if (wb === "skill") {
+      return /^---\s*\n[\s\S]*?\n---(?:\s*\n|$)/m.test(trimmed);
+    }
+    if (wb === "ui") {
+      return /<(?:!doctype\s+html|html)\b/i.test(trimmed);
+    }
+    if (REFUSAL_RE.test(trimmed)) return false;
+    return /^(?:#|---|\{|\[|<[a-z])/i.test(trimmed);
+  }
+
+  function parseMultiFileResponse(rawText, fallbackFile, opts) {
     var normalized = String(rawText == null ? "" : rawText)
       .replace(/\r\n/g, "\n")
       .replace(/\r/g, "\n");
@@ -417,8 +439,11 @@
     if (matches.length === 0) {
       var fb = sanitizeRelativePath(fallbackFile) || "SKILL.md";
       var cleanedFallback = unwrapOuterFence(normalized);
+      if (!isValidFallbackArtifact(cleanedFallback, fb, opts)) {
+        return {};
+      }
       var outFallback = {};
-      outFallback[fb] = cleanedFallback ? (cleanedFallback + "\n") : "";
+      outFallback[fb] = cleanedFallback + "\n";
       return outFallback;
     }
 
@@ -727,14 +752,15 @@
         }
       );
 
-      var parsed = parseMultiFileResponse(res.text, defaultFallbackFile(workbenchId));
+      var parsed = parseMultiFileResponse(res.text, defaultFallbackFile(workbenchId), { workbenchId: workbenchId });
       var parsedKeys = Object.keys(parsed);
-      if (parsedKeys.length === 0) {
+      var hasNonEmpty = parsedKeys.some(function (k) { return String(parsed[k] || "").trim().length > 0; });
+      if (parsedKeys.length === 0 || !hasNonEmpty) {
         return {
           ok: false,
           files: baseFiles,
           raw: res.text,
-          error: "修复响应未包含任何安全有效的文件路径。",
+          error: "模型未返回有效文件内容（可能为空响应或拒答），已保留当前工作区文件。",
           corsHint: ""
         };
       }
@@ -807,15 +833,17 @@
       };
     }
 
-    var files = parseMultiFileResponse(rawText, defaultFallbackFile(workbenchId));
-    if (Object.keys(files).length === 0) {
+    var files = parseMultiFileResponse(rawText, defaultFallbackFile(workbenchId), { workbenchId: workbenchId });
+    var fileKeys = Object.keys(files);
+    var hasContent = fileKeys.some(function (k) { return String(files[k] || "").trim().length > 0; });
+    if (fileKeys.length === 0 || !hasContent) {
       return {
         ok: false,
-        files: {},
+        files: existing,
         report: null,
         repaired: false,
         raw: rawText,
-        error: "模型输出未包含任何安全有效的文件路径。",
+        error: "模型未返回有效文件内容（可能为空响应或拒答），已保留当前工作区文件。",
         corsHint: ""
       };
     }

@@ -58,11 +58,13 @@
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
     apiKey: "",
+    apiKeys: {},
     githubToken: "",
     sessionOnly: false,
     theme: "dark",
     activeWorkbench: "skill"
   };
+  cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
 
   var activeWb = WORKBENCH_META[cfg.activeWorkbench] ? cfg.activeWorkbench : "skill";
   var activeTab = "primary";
@@ -112,8 +114,40 @@
       .replace(/"/g, "&quot;");
   }
 
+  var liveServerReady = false;
+
+  function isLocalHostname() {
+    var proto = window.location.protocol;
+    var host = String(window.location.hostname || "").toLowerCase();
+    return (proto === "http:" || proto === "https:") &&
+      (host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1");
+  }
+
   function isLiveServer() {
-    return window.location.protocol === "http:" || window.location.protocol === "https:";
+    return liveServerReady && isLocalHostname();
+  }
+
+  function probeLiveServer() {
+    if (!isLocalHostname() || typeof fetch !== "function") {
+      liveServerReady = false;
+      return Promise.resolve(false);
+    }
+    return fetch("/api/health", { method: "GET" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (data) {
+        liveServerReady = Boolean(data && data.ok === true);
+        var pill = el("ws-mode-pill");
+        if (pill) {
+          pill.textContent = liveServerReady ? "本机服务已连接" : "离线静态模式";
+          pill.classList.toggle("live", liveServerReady);
+        }
+        renderBridgeSnippets();
+        return liveServerReady;
+      })
+      .catch(function () {
+        liveServerReady = false;
+        return false;
+      });
   }
 
   function postJson(url, body) {
@@ -519,9 +553,12 @@
 
   function syncConfigForm() {
     renderPresetPills();
+    cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
+    var activeKey = cfg.apiKeys[cfg.provider] !== undefined ? cfg.apiKeys[cfg.provider] : (cfg.apiKey || "");
+    cfg.apiKey = activeKey;
     el("cfg-base-url").value = cfg.baseUrl || "";
     el("cfg-model").value = cfg.model || "";
-    el("cfg-api-key").value = cfg.apiKey || "";
+    el("cfg-api-key").value = activeKey;
     el("cfg-github-token").value = cfg.githubToken || "";
     el("cfg-session-only").checked = Boolean(cfg.sessionOnly);
   }
@@ -531,7 +568,15 @@
     cfg.protocol = (preset && preset.protocol) || cfg.protocol || "openai";
     cfg.baseUrl = el("cfg-base-url").value.trim();
     cfg.model = el("cfg-model").value.trim();
+    cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
     cfg.apiKey = el("cfg-api-key").value.trim();
+    if (cfg.provider) {
+      if (cfg.apiKey) {
+        cfg.apiKeys[cfg.provider] = cfg.apiKey;
+      } else {
+        delete cfg.apiKeys[cfg.provider];
+      }
+    }
     cfg.githubToken = el("cfg-github-token").value.trim();
     cfg.sessionOnly = Boolean(el("cfg-session-only").checked);
     return cfg;
@@ -822,13 +867,24 @@
 
     var presetBtn = e.target.closest ? e.target.closest("[data-preset]") : null;
     if (presetBtn && Core) {
+      cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
+      var currentInputKey = el("cfg-api-key") ? el("cfg-api-key").value.trim() : "";
+      if (cfg.provider) {
+        if (currentInputKey) {
+          cfg.apiKeys[cfg.provider] = currentInputKey;
+        } else {
+          delete cfg.apiKeys[cfg.provider];
+        }
+      }
       var pid = presetBtn.getAttribute("data-preset");
       var preset = Core.getPreset(pid);
       cfg.provider = preset.id;
       cfg.protocol = preset.protocol;
       cfg.baseUrl = preset.baseUrl;
       cfg.model = preset.model;
+      cfg.apiKey = cfg.apiKeys[preset.id] || "";
       syncConfigForm();
+      updateAiIndicator();
       return;
     }
 
@@ -1010,14 +1066,11 @@
   });
 
   /* ── Init ── */
-  if (isLiveServer()) {
-    el("ws-mode-pill").textContent = "本机服务已连接";
-    el("ws-mode-pill").classList.add("live");
-  }
   applyTheme(cfg.theme || "dark");
   updateAiIndicator();
   fillHosts();
   renderBridgeSnippets();
   syncConfigForm();
   switchWorkbench(activeWb, true);
+  probeLiveServer();
 })();

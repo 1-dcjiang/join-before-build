@@ -29,11 +29,56 @@ def _days_since(iso_ts: Any, now: dt.datetime | None = None) -> int | None:
         return None
 
 
+def _score_license(lic_raw: Any) -> tuple[int | str, str, str]:
+    """Score license on 0..2 scale with explicit NOASSERTION & AGPL handling."""
+    if lic_raw == "unavailable":
+        return "unavailable", "unavailable", "license=unavailable"
+    assessment = assess_license(str(lic_raw) if lic_raw is not None else None)
+    if assessment.spdx == "NOASSERTION":
+        return 0, "NOASSERTION", "NOASSERTION（GitHub 未自动识别，需人工核对 LICENSE 文件）"
+    if assessment.spdx.upper().startswith("AGPL"):
+        return (
+            1,
+            assessment.spdx,
+            f"{assessment.spdx} (network-copyleft): Network copyleft — verify compatibility with intended use.",
+        )
+    return assessment.score, assessment.spdx, f"{assessment.spdx} ({assessment.category}): {assessment.obligation}"
+
+
+def _extract_need_terms(need: str) -> set[str]:
+    """Extract lowercase ASCII tokens and CJK 2-char bigrams (never drop CJK queries)."""
+    ascii_terms = [t.lower() for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", need)]
+    cjk_terms: list[str] = []
+    for seg in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+", need):
+        if len(seg) == 1:
+            cjk_terms.append(seg)
+        else:
+            cjk_terms.extend(seg[i : i + 2] for i in range(len(seg) - 1))
+    return set(ascii_terms) | set(cjk_terms)
+
+
+def _score_fit(need: str, haystack: str) -> tuple[int, str]:
+    """Score requirement fit on 0..2 scale; unmatched non-empty queries always score 0."""
+    cleaned_need = need.strip()
+    if not cleaned_need:
+        return 1, "no need keywords supplied; baseline fit=1"
+    need_terms = _extract_need_terms(cleaned_need)
+    if not need_terms:
+        needle = cleaned_need.lower()
+        matched = needle in haystack
+        return (2 if matched else 0), f"matched {'1/1' if matched else '0/1'} terms ({needle if matched else 'none'})"
+    hits = sorted(t for t in need_terms if t in haystack)
+    ratio = len(hits) / len(need_terms)
+    fit = 2 if ratio >= 0.5 else (1 if hits else 0)
+    return fit, f"matched {len(hits)}/{len(need_terms)} terms ({', '.join(hits) or 'none'})"
+
+
 def score_candidate(
     raw: dict[str, Any],
     *,
     need: str = "",
     gate_override: str | None = None,
+    audit_gate: str | None = None,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Score one repository candidate across 6 dimensions (0..2 each) without inventing data."""
@@ -83,16 +128,8 @@ def score_candidate(
         evidence["responsiveness"] = "issue/PR responsiveness signals unavailable"
 
     # 3. License (0..2)
-    lic_raw = raw.get("license")
-    if lic_raw == "unavailable":
-        lic_score: int | str = "unavailable"
-        lic_label = "unavailable"
-        evidence["license"] = "license=unavailable"
-    else:
-        assessment = assess_license(str(lic_raw) if lic_raw is not None else None)
-        lic_score = assessment.score
-        lic_label = assessment.spdx
-        evidence["license"] = f"{assessment.spdx} ({assessment.category}): {assessment.obligation}"
+    lic_score, lic_label, lic_ev = _score_license(raw.get("license"))
+    evidence["license"] = lic_ev
 
     # 4. Contribution friendliness (0..2)
     if archived:
@@ -112,21 +149,9 @@ def score_candidate(
         evidence["contribution"] = "no CONTRIBUTING or PR-welcome signals found"
 
     # 5. Requirement fit (0..2)
-    need_terms = {t.lower() for t in re.findall(r"[A-Za-z0-9_-]{3,}", need)}
     haystack = f"{repo} {description} {' '.join(topics)}".lower()
-    if not need_terms:
-        fit: int | str = 1
-        evidence["fit"] = "no need keywords supplied; baseline fit=1"
-    else:
-        hits = sorted(t for t in need_terms if t in haystack)
-        ratio = len(hits) / len(need_terms)
-        if ratio >= 0.5:
-            fit = 2
-        elif hits:
-            fit = 1
-        else:
-            fit = 0
-        evidence["fit"] = f"matched {len(hits)}/{len(need_terms)} terms ({', '.join(hits) or 'none'})"
+    fit, fit_ev = _score_fit(need, haystack)
+    evidence["fit"] = fit_ev
 
     # 6. Code quality proxy (0..2) — marked conservative unless inspected
     if isinstance(stars, int) and days is not None:
@@ -136,19 +161,25 @@ def score_candidate(
         quality = "unavailable"
         evidence["quality"] = "stars/activity unavailable"
 
-    # Modifiability gate (never guess green when archived or data unavailable)
-    if gate_override in {"green", "yellow", "red", "unavailable"}:
-        gate = gate_override
-    elif archived or lic_score == 0:
+    # Modifiability gate (NEVER guess green/yellow from stars or pushed_at)
+    supplied_gate = (
+        gate_override
+        or audit_gate
+        or raw.get("audit_gate")
+        or raw.get("modifiability_gate")
+    )
+    if supplied_gate in {"green", "yellow", "red", "unavailable"}:
+        gate = str(supplied_gate)
+        if gate == "unavailable":
+            evidence["gate"] = "code not inspected yet; run rbb_audit or inspect locally before Join"
+        else:
+            evidence["gate"] = f"modifiability audit gate={gate}"
+    elif archived:
         gate = "red"
-    elif activity == "unavailable" or lic_score == "unavailable":
-        gate = "unavailable"
-    elif activity == 2 and (has_contributing is True or (isinstance(stars, int) and stars >= 200)):
-        gate = "green"
-    elif activity in {1, 2}:
-        gate = "yellow"
+        evidence["gate"] = "archived=true (read-only / unmaintained -> red)"
     else:
-        gate = "red"
+        gate = "unavailable"
+        evidence["gate"] = "code not inspected yet; run rbb_audit or inspect locally before Join"
 
     return {
         "repo": repo,
@@ -176,9 +207,13 @@ def _numeric_total(scores: dict[str, Any]) -> int:
 
 
 def _has_plugin_hint(candidate: dict[str, Any]) -> bool:
+    if candidate.get("has_plugin_seam") is True:
+        return True
     blob = " ".join(
         [
             str(candidate.get("repo", "")),
+            str(candidate.get("description", "")),
+            " ".join(str(t) for t in (candidate.get("topics") or [])),
             str(candidate.get("evidence", {}).get("fit", "")),
             str(candidate.get("evidence", {}).get("quality", "")),
         ]
@@ -186,37 +221,108 @@ def _has_plugin_hint(candidate: dict[str, Any]) -> bool:
     return any(kw in blob for kw in PLUGIN_KEYWORDS)
 
 
-def decide_verdict(candidates: list[dict[str, Any]], *, need: str = "") -> dict[str, Any]:
-    """Apply SKILL.md verdict table strictly: Join (green only) → Extend → Fork → Build."""
+def _warnings_indicate_failure(warnings: list[str] | None) -> bool:
+    if not warnings:
+        return False
+    failure_markers = (
+        "rate_limited",
+        "rate limit",
+        "network_error",
+        "unavailable",
+        "offline",
+        "failed",
+        "fail",
+        "error",
+        "timeout",
+        "http_",
+        "403",
+        "429",
+        "round1:github",
+    )
+    for warning in warnings:
+        low = str(warning).lower()
+        if any(marker in low for marker in failure_markers):
+            return True
+    return False
+
+
+def _candidate_rank_key(cand: dict[str, Any]) -> tuple[int, int, int, int, int]:
+    scores = cand.get("scores") or {}
+    lic_val = scores.get("license")
+    fit_val = scores.get("fit")
+    lic_ok = 1 if (isinstance(lic_val, int) and lic_val >= 1) else 0
+    fit_ok = 1 if (isinstance(fit_val, int) and fit_val >= 1) else 0
+    gate_rank = {"green": 3, "yellow": 2, "unavailable": 1, "red": 0}.get(str(cand.get("gate")), 0)
+    stars_val = cand.get("stars") if isinstance(cand.get("stars"), int) else -1
+    return (lic_ok, fit_ok, gate_rank, _numeric_total(scores), stars_val)
+
+
+def decide_verdict(
+    candidates: list[dict[str, Any]],
+    *,
+    need: str = "",
+    search_failed: bool = False,
+    warnings: list[str] | None = None,
+) -> dict[str, Any]:
+    """Apply SKILL.md verdict table strictly: Join (green only) → Extend → Fork → Build / Unverified."""
     if not candidates:
+        if search_failed or _warnings_indicate_failure(warnings):
+            return {
+                "verdict": "Unverified",
+                "reason": "检索失败、受限或离线，无法核实公开仓库，请按人工检索清单核查。",
+                "next_action": {
+                    "kind": "manual_checklist",
+                    "text": f"Run manual 3-round search checklist for: {need or '<need>'} before scaffolding.",
+                },
+            }
         return {
             "verdict": "Build",
             "reason": "不可复用原因 / Not reusable because: no matching public repository verified.",
             "next_action": {
-                "kind": "search_checklist",
-                "text": f"Run manual 3-round GitHub/registry/issue search for: {need or '<need>'} before scaffolding.",
+                "kind": "build_brief",
+                "text": f"Search returned 0 matches for '{need or '<need>'}'; document non-reusability reason and reuse permissive libraries where possible.",
             },
         }
 
-    ranked = sorted(
-        candidates,
-        key=lambda c: (
-            {"green": 3, "yellow": 2, "unavailable": 1, "red": 0}.get(str(c.get("gate")), 0),
-            _numeric_total(c.get("scores") or {}),
-            c.get("stars") if isinstance(c.get("stars"), int) else -1,
-        ),
-        reverse=True,
-    )
+    ranked = sorted(candidates, key=_candidate_rank_key, reverse=True)
     best = ranked[0]
     scores = best.get("scores") or {}
     total = _numeric_total(scores)
     lic_score = scores.get("license")
+    fit_score = scores.get("fit")
     lic_ok = isinstance(lic_score, int) and lic_score >= 1
+    fit_ok = isinstance(fit_score, int) and fit_score >= 1
     gate = str(best.get("gate") or "unavailable")
     repo = best.get("repo", "unknown/repo")
 
-    # Join: total >= 8, license >= 1, modifiability green ONLY.
-    if gate == "green" and lic_ok and total >= 8:
+    if not lic_ok:
+        return {
+            "verdict": "Build",
+            "reason": (
+                f"不可复用原因 / Not reusable because: license blocks all candidates "
+                f"(top candidate {repo}: license={best.get('license')}, gate={gate})."
+            ),
+            "next_action": {
+                "kind": "build_brief",
+                "text": "Document non-reusability reason first, then reuse permissive libraries where possible.",
+            },
+        }
+
+    if not fit_ok:
+        return {
+            "verdict": "Build",
+            "reason": (
+                f"不可复用原因 / Not reusable because: requirement mismatch / incompatible direction "
+                f"(top candidate {repo}: fit=0 for '{need or '<need>'}')."
+            ),
+            "next_action": {
+                "kind": "build_brief",
+                "text": "Document requirement mismatch first, then reuse permissive libraries where possible.",
+            },
+        }
+
+    # Join: total >= 8, license >= 1, fit >= 1, modifiability green ONLY.
+    if gate == "green" and total >= 8:
         return {
             "verdict": "Join",
             "reason": f"{repo} scores {total}/12 with license score {lic_score} and modifiability gate=green; contribute upstream.",
@@ -229,8 +335,36 @@ def decide_verdict(candidates: list[dict[str, Any]], *, need: str = "") -> dict[
             },
         }
 
-    # Extend: yellow gate (never Join, even at 12/12!) OR total 6..7 with plugin hint.
-    if lic_ok and (gate == "yellow" or (6 <= total <= 7 and _has_plugin_hint(best))):
+    # Never silently Join when code has not been inspected yet.
+    if gate == "unavailable" and total >= 8:
+        return {
+            "verdict": "Unverified",
+            "reason": (
+                f"{repo} scores {total}/12 with license={best.get('license')}, but modifiability gate is unavailable "
+                "(code not inspected yet); run rbb_audit or inspect locally before Join."
+            ),
+            "next_action": {
+                "kind": "run_audit",
+                "text": f"Run rbb_audit (or inspect {repo} locally) to verify code modifiability before Join.",
+            },
+        }
+
+    # Red gate with license >= 1 -> Fork (never Join or Extend).
+    if gate == "red":
+        return {
+            "verdict": "Fork",
+            "reason": (
+                f"{repo} allows reuse (license={best.get('license')}), but modifiability gate=red "
+                f"(score={total}/12); fork, keep upstream remote, and PR targeted improvements back."
+            ),
+            "next_action": {
+                "kind": "fork_plan",
+                "text": f"Fork {repo}, keep upstream remote, apply minimal targeted patch with tests, and PR back.",
+            },
+        }
+
+    # Extend: yellow gate (never Join, even at 12/12!) OR total 6..7 with plugin seam.
+    if gate == "yellow" or (6 <= total <= 7 and _has_plugin_hint(best)):
         return {
             "verdict": "Extend",
             "reason": (
@@ -246,30 +380,16 @@ def decide_verdict(candidates: list[dict[str, Any]], *, need: str = "") -> dict[
             },
         }
 
-    # Fork: license allows, including single red candidate or score <= 5 / 6..7 without plugin.
-    if lic_ok:
-        return {
-            "verdict": "Fork",
-            "reason": (
-                f"{repo} allows reuse (license={best.get('license')}), but score={total}/12 and gate={gate} "
-                "do not qualify for Join/Extend; fork, sync upstream, and PR improvements back."
-            ),
-            "next_action": {
-                "kind": "fork_plan",
-                "text": f"Fork {repo}, keep upstream remote, apply minimal targeted patch with tests, and PR back.",
-            },
-        }
-
-    # Build: license forbids or every candidate unusable.
+    # Fork: score <= 5 or 6..7 without plugin seam.
     return {
-        "verdict": "Build",
+        "verdict": "Fork",
         "reason": (
-            f"不可复用原因 / Not reusable because: license or modifiability blocks all candidates "
-            f"(top candidate {repo}: license={best.get('license')}, gate={gate})."
+            f"{repo} allows reuse (license={best.get('license')}), but score={total}/12 and gate={gate} "
+            "do not qualify for Join/Extend; fork, sync upstream, and PR improvements back."
         ),
         "next_action": {
-            "kind": "build_brief",
-            "text": "Document non-reusability reason first, then reuse permissive libraries where possible.",
+            "kind": "fork_plan",
+            "text": f"Fork {repo}, keep upstream remote, apply minimal targeted patch with tests, and PR back.",
         },
     }
 
@@ -280,8 +400,15 @@ def build_verdict_record(
     queries: list[str],
     candidates: list[dict[str, Any]],
     generated_at: str | None = None,
+    search_failed: bool = False,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
-    decision = decide_verdict(candidates, need=need)
+    decision = decide_verdict(
+        candidates,
+        need=need,
+        search_failed=search_failed,
+        warnings=warnings,
+    )
     return {
         "version": 1,
         "need": need.strip() or "(unspecified need)",
@@ -348,6 +475,24 @@ def extract_verdict_from_markdown(markdown: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _is_unavailable_fresh_meta(fresh: dict[str, Any] | None) -> bool:
+    if not fresh or not isinstance(fresh, dict):
+        return True
+    if fresh.get("error"):
+        return True
+    return all(fresh.get(f) in (None, "", "unavailable") for f in ("pushed_at", "license", "stars"))
+
+
+def _was_archived(old: dict[str, Any]) -> bool:
+    if "archived" in old:
+        return bool(old.get("archived"))
+    ev = old.get("evidence") or {}
+    return any(
+        "archived=true" in str(ev.get(key) or "").lower()
+        for key in ("activity", "contribution", "gate")
+    )
+
+
 def check_verdict_staleness(
     record: dict[str, Any],
     fresh_by_repo: dict[str, dict[str, Any]],
@@ -357,13 +502,42 @@ def check_verdict_staleness(
     for old in record.get("candidates") or []:
         repo = old.get("repo", "")
         fresh = fresh_by_repo.get(repo)
-        if not fresh:
-            changes.append({"repo": repo, "status": "unavailable", "diff": ["fresh metadata unavailable"]})
+        if _is_unavailable_fresh_meta(fresh):
+            reason_msg = (
+                str(fresh.get("error"))
+                if isinstance(fresh, dict) and fresh.get("error")
+                else "fresh metadata unavailable"
+            )
+            changes.append(
+                {
+                    "repo": repo,
+                    "status": "unavailable",
+                    "diff": [reason_msg],
+                    "reason": reason_msg,
+                }
+            )
             continue
+        assert fresh is not None
         diffs: list[str] = []
         for field in ("pushed_at", "license", "stars"):
-            if old.get(field) != fresh.get(field):
-                diffs.append(f"{field}: {old.get(field)} -> {fresh.get(field)}")
-        changes.append({"repo": repo, "status": "stale" if diffs else "current", "diff": diffs})
+            fresh_val = fresh.get(field)
+            if fresh_val in (None, "", "unavailable"):
+                continue
+            if old.get(field) != fresh_val:
+                diffs.append(f"{field}: {old.get(field)} -> {fresh_val}")
+        if "archived" in fresh:
+            before_archived = _was_archived(old)
+            after_archived = bool(fresh.get("archived"))
+            if before_archived != after_archived:
+                diffs.append(f"archived: {before_archived} -> {after_archived}")
+        changes.append(
+            {
+                "repo": repo,
+                "status": "stale" if diffs else "current",
+                "diff": diffs,
+                "reason": "; ".join(diffs) if diffs else "current",
+            }
+        )
     any_stale = any(item["status"] == "stale" for item in changes)
-    return {"stale": any_stale, "candidates": changes}
+    any_unavailable = any(item["status"] == "unavailable" for item in changes)
+    return {"stale": any_stale, "unavailable": any_unavailable, "candidates": changes}

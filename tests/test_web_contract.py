@@ -156,13 +156,17 @@ class TestWebContract(unittest.TestCase):
         script = (
             "const fs = require('fs');\n"
             "const vm = require('vm');\n"
-            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "const mem = {};\n"
+            "const storage = { getItem: k => mem[k] || null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob, localStorage: storage, sessionStorage: storage };\n"
             "ctx.window = ctx; ctx.globalThis = ctx;\n"
             f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
             "const C = ctx.RBBStudioCore;\n"
             "const files = {'demo/SKILL.md': '# demo\\n', 'demo/说明.txt': '中文UTF-8内容🚀'};\n"
             "const zipA = Array.from(C.createZipBytes(files));\n"
             "const zipB = Array.from(C.createZipBytes(files));\n"
+            "C.ConfigStore.save({ provider: 'deepseek', apiKey: 'sk-ds', apiKeys: { deepseek: 'sk-ds', openai: 'sk-oai' }, githubToken: 'ghp_x' });\n"
+            "const cleared = C.ConfigStore.clearSecrets();\n"
             "const out = {\n"
             "  hashes: {\n"
             "    empty: C.sha256Hex(''),\n"
@@ -174,7 +178,12 @@ class TestWebContract(unittest.TestCase):
             "  presetCount: C.PROVIDER_PRESETS.length,\n"
             "  ollamaReady: C.ConfigStore.isReady({provider:'ollama',baseUrl:'http://127.0.0.1:11434/v1',model:'qwen2.5',apiKey:''}),\n"
             "  openaiEmptyReady: C.ConfigStore.isReady({provider:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-4o-mini',apiKey:''}),\n"
-            "  snippets: C.buildAiIntegrationSnippets().map(s => s.id)\n"
+            "  snippets: C.buildAiIntegrationSnippets().map(s => s.id),\n"
+            "  claudeSnippet: (C.buildAiIntegrationSnippets().find(s => s.id === 'claude-code') || {}).code || '',\n"
+            "  defaultHasApiKeys: typeof C.defaultConfig().apiKeys === 'object',\n"
+            "  clearedApiKey: cleared.apiKey,\n"
+            "  clearedApiKeys: cleared.apiKeys,\n"
+            "  clearedGh: cleared.githubToken\n"
             "};\n"
             "process.stdout.write(JSON.stringify(out));\n"
         )
@@ -189,6 +198,12 @@ class TestWebContract(unittest.TestCase):
         self.assertTrue(res["ollamaReady"])
         self.assertFalse(res["openaiEmptyReady"])
         self.assertTrue({"claude-code", "cursor", "codex", "dsh", "http", "chat"}.issubset(set(res["snippets"])))
+        self.assertIn("PYTHONPATH=", res["claudeSnippet"])
+        self.assertIn("-m mcp.server", res["claudeSnippet"])
+        self.assertTrue(res["defaultHasApiKeys"])
+        self.assertEqual(res["clearedApiKey"], "")
+        self.assertEqual(res["clearedApiKeys"], {})
+        self.assertEqual(res["clearedGh"], "")
 
         raw_zip = bytes(res["zipBytes"])
         with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
@@ -232,6 +247,10 @@ class TestWebContract(unittest.TestCase):
             "const fixedLint = S.lint(fixed.files, { strict: true });\n"
             "const compCursor = S.compileForHost(sc.files['SKILL.md'], { slug: 'cursor', name: 'Cursor', variant: 'cursor_mdc', target: '.cursor/rules/<slug>.mdc', budget: { unit: 'chars', field: 'description', limit: 500 } }, sc.files);\n"
             "const compChat = S.compileForHost(sc.files['SKILL.md'], { slug: 'chatgpt', name: 'ChatGPT', variant: 'chat_prompt', target: 'Custom Instructions', budget: { unit: 'chars', field: 'file', limit: 1500 } }, sc.files);\n"
+            "const multiSkill = '---\\r\\nname: Bad_Name\\r\\ndescription: >\\r\\n  First line of summary\\r\\n  second line of summary\\r\\n---\\r\\n\\r\\n<!-- RBB:INVARIANTS -->\\r\\n1. Always keep core rule intact.\\r\\n2. Never silently chop guardrails.\\r\\n<!-- /RBB:INVARIANTS -->\\r\\n\\r\\n' + 'Extra filler line.\\r\\n'.repeat(20);\n"
+            "const fixedMulti = S.autoFix({ 'SKILL.md': multiSkill });\n"
+            "const fixedMultiFm = S.parseFrontmatter(fixedMulti.files['SKILL.md']);\n"
+            "const tightChat = S.compileForHost(fixedMulti.files['SKILL.md'], { slug: 'chatgpt', name: 'ChatGPT', variant: 'chat_prompt', target: 'Custom Instructions', budget: { unit: 'chars', field: 'file', limit: 120 } }, fixedMulti.files);\n"
             "const sb = S.runSandbox(sc.files, { strict: true });\n"
             "const zipBytes = Array.from(C.createZipBytes(compCursor.zipFiles));\n"
             "process.stdout.write(JSON.stringify({\n"
@@ -241,6 +260,11 @@ class TestWebContract(unittest.TestCase):
             "  badCodes: badLint.issues.map(i => i.code).sort(),\n"
             "  fixedOk: fixedLint.ok,\n"
             "  fixedActions: fixed.actions.length,\n"
+            "  fixedMultiText: fixedMulti.files['SKILL.md'],\n"
+            "  fixedMultiDesc: fixedMultiFm ? fixedMultiFm.description : '',\n"
+            "  tightChatContent: tightChat.content,\n"
+            "  tightChatBudgetOk: tightChat.budget.ok,\n"
+            "  tightChatOverflow: tightChat.guardrailOverflow,\n"
             "  cursorFile: compCursor.filename,\n"
             "  cursorSha: compCursor.sha256,\n"
             "  cursorContent: compCursor.content,\n"
@@ -264,6 +288,13 @@ class TestWebContract(unittest.TestCase):
         self.assertIn("HARDCODED_SECRET", res["badCodes"])
         self.assertTrue(res["fixedOk"])
         self.assertGreaterEqual(res["fixedActions"], 3)
+        self.assertIn("description: >\n  First line of summary\n  second line of summary", res["fixedMultiText"])
+        self.assertEqual(res["fixedMultiDesc"], "First line of summary second line of summary")
+        self.assertIn("<!-- RBB:INVARIANTS -->", res["tightChatContent"])
+        self.assertIn("<!-- /RBB:INVARIANTS -->", res["tightChatContent"])
+        self.assertIn("Never silently chop guardrails.", res["tightChatContent"])
+        self.assertFalse(res["tightChatBudgetOk"])
+        self.assertTrue(res["tightChatOverflow"])
         self.assertEqual(res["cursorFile"], "demo-skill.mdc")
         self.assertEqual(res["cursorSha"], hashlib.sha256(res["cursorContent"].encode("utf-8")).hexdigest())
         self.assertTrue(res["chatWithinBudget"])
@@ -323,6 +354,12 @@ class TestWebContract(unittest.TestCase):
             "  const gen = await A.generateArtifact({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test-secret-123456' }, {\n"
             "    workbenchId: 'skill', archetypeId: 'workflow-skill', name: 'ok-skill', goal: 'Clean skill', lintFn: S.lint, strict: true, fetchImpl: mockFetch\n"
             "  });\n"
+            "  const existingFiles = { 'SKILL.md': '---\\nname: keep-me\\ndescription: Keep existing\\n---\\n# Keep\\n', 'references/notes.md': 'keep notes\\n' };\n"
+            "  const emptyFetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: '   ' } }] }) });\n"
+            "  const refusalFetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: \"I'm sorry, I cannot assist with that request.\" } }] }) });\n"
+            "  const genEmpty = await A.generateArtifact({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test' }, { workbenchId: 'skill', currentFiles: existingFiles, fetchImpl: emptyFetch });\n"
+            "  const genRefusal = await A.generateArtifact({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test' }, { workbenchId: 'skill', currentFiles: existingFiles, fetchImpl: refusalFetch });\n"
+            "  const repRefusal = await A.repairArtifact({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test' }, { workbenchId: 'skill', files: existingFiles, fetchImpl: refusalFetch });\n"
             "  process.stdout.write(JSON.stringify({\n"
             "    ollamaHasAuth: Boolean(reqOai.headers.Authorization || reqOai.headers.authorization),\n"
             "    antBrowserHeader: reqAnt.headers['anthropic-dangerous-direct-browser-access'],\n"
@@ -331,7 +368,13 @@ class TestWebContract(unittest.TestCase):
             "    parsedKeys: Object.keys(parsed),\n"
             "    genOk: gen.ok,\n"
             "    genRepaired: gen.repaired,\n"
-            "    calls\n"
+            "    calls,\n"
+            "    genEmptyOk: genEmpty.ok,\n"
+            "    genEmptyFiles: genEmpty.files,\n"
+            "    genRefusalOk: genRefusal.ok,\n"
+            "    genRefusalFiles: genRefusal.files,\n"
+            "    repRefusalOk: repRefusal.ok,\n"
+            "    repRefusalFiles: repRefusal.files\n"
             "  }));\n"
             "})().catch(err => { console.error(err); process.exit(1); });\n"
         )
@@ -346,6 +389,16 @@ class TestWebContract(unittest.TestCase):
         self.assertTrue(res["genOk"])
         self.assertTrue(res["genRepaired"])
         self.assertEqual(res["calls"], 2)
+        expected_existing = {
+            "SKILL.md": "---\nname: keep-me\ndescription: Keep existing\n---\n# Keep\n",
+            "references/notes.md": "keep notes\n",
+        }
+        self.assertFalse(res["genEmptyOk"])
+        self.assertEqual(res["genEmptyFiles"], expected_existing)
+        self.assertFalse(res["genRefusalOk"])
+        self.assertEqual(res["genRefusalFiles"], expected_existing)
+        self.assertFalse(res["repRefusalOk"])
+        self.assertEqual(res["repRefusalFiles"], expected_existing)
 
     def test_ui_workbench_js_runtime_contracts(self):
         core_path = WEB_DIR / "assets" / "studio-core.js"
@@ -382,6 +435,11 @@ class TestWebContract(unittest.TestCase):
             "});\n"
             "const side = U.scaffold({ name: 'AI Panel', archetype: 'chrome-sidepanel', goal: 'Side panel helper' });\n"
             "const preview = U.buildPreviewHtml(side.files);\n"
+            "const dollarPreview = U.buildPreviewHtml({\n"
+            "  'index.html': '<!doctype html><html><head></head><body><div id=\"app\"></div></body></html>',\n"
+            "  'styles.css': '.x::after { content: \"$& $$ $\\x27\"; }',\n"
+            "  'app.js': 'const s = \"$& $$ $\\x27\"; console.log(s);'\n"
+            "});\n"
             "const badLint = U.lint({ 'index.html': '<html><head><script src=\"https://cdn.example/x.js\"></script></head><body><script>eval(\"1\"); const k=\"sk-123456789012345678901234\";</script></body></html>' }, { strict: true });\n"
             "const fixed = U.autoFix({ 'index.html': '<html><head></head><body>Hi</body></html>' });\n"
             "const fixedOk = U.lint(fixed.files, { strict: true }).ok;\n"
@@ -392,6 +450,9 @@ class TestWebContract(unittest.TestCase):
             "  previewHasStyle: preview.includes('<style>'),\n"
             "  previewHasScript: preview.includes('<script>'),\n"
             "  previewNoExternalCss: !preview.includes('href=\"styles.css\"'),\n"
+            "  dollarCssIntact: dollarPreview.includes('.x::after { content: \"$& $$ $\\x27\"; }'),\n"
+            "  dollarJsIntact: dollarPreview.includes('const s = \"$& $$ $\\x27\"; console.log(s);'),\n"
+            "  dollarNoHeadDup: dollarPreview.split('</head>').length === 2,\n"
             "  badCodes: badLint.issues.map(i => i.code).sort(),\n"
             "  fixedOk,\n"
             "  zipBytes\n"
@@ -405,6 +466,9 @@ class TestWebContract(unittest.TestCase):
         self.assertTrue(res["previewHasStyle"])
         self.assertTrue(res["previewHasScript"])
         self.assertTrue(res["previewNoExternalCss"])
+        self.assertTrue(res["dollarCssIntact"])
+        self.assertTrue(res["dollarJsIntact"])
+        self.assertTrue(res["dollarNoHeadDup"])
         self.assertIn("EXTERNAL_CDN_ASSET", res["badCodes"])
         self.assertIn("UNSAFE_EVAL", res["badCodes"])
         self.assertIn("HARDCODED_SECRET", res["badCodes"])
@@ -528,13 +592,30 @@ class TestWebContract(unittest.TestCase):
             "  const res = await R.runResearch('markdown table formatter', { limit: 5, fetchImpl: mockFetch });\n"
             "  const parsed = R.parseVerdictMarkdown(res.verdict_md);\n"
             "  const recheck = await R.recheckVerdictMarkdown(res.verdict_md, { fetchImpl: mockFetch });\n"
+            "  const failFetch = async (url) => {\n"
+            "    if (url.includes('/search/repositories')) return { ok: false, status: 403, json: async () => ({ message: 'rate limited' }) };\n"
+            "    return { ok: false, status: 503, json: async () => ({}) };\n"
+            "  };\n"
+            "  const failRes = await R.runResearch('markdown table formatter', { limit: 5, fetchImpl: failFetch });\n"
+            "  const licensedCand = R.scoreCandidate({ full_name: 'a/licensed', description: 'markdown table formatter', stargazers_count: 50, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, code_inspected: true, gate: 'green' }, 'markdown table formatter');\n"
+            "  const unlicensedCand = R.scoreCandidate({ full_name: 'b/unlicensed', description: 'markdown table formatter', stargazers_count: 5000, pushed_at: new Date().toISOString(), license: null }, 'markdown table formatter');\n"
+            "  const joinVerdict = R.decideVerdict([unlicensedCand, licensedCand], 'markdown table formatter');\n"
+            "  const lowFitGreen = R.scoreCandidate({ full_name: 'c/unrelated', description: 'unrelated', stargazers_count: 9000, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, prs_welcome: true, code_inspected: true, gate: 'green' }, 'markdown table formatter');\n"
+            "  const lowFitVerdict = R.decideVerdict([lowFitGreen], 'markdown table formatter');\n"
             "  process.stdout.write(JSON.stringify({\n"
             "    checklistCount: links.length,\n"
             "    verdict: res.verdict,\n"
             "    candCount: res.candidates.length,\n"
+            "    topGate: res.candidates[0] ? res.candidates[0].gate : null,\n"
+            "    topScores: res.candidates[0] ? res.candidates[0].scores : null,\n"
             "    roundTripVerdict: parsed ? parsed.verdict : null,\n"
             "    recheckOk: recheck.ok,\n"
-            "    recheckCount: recheck.items.length\n"
+            "    recheckCount: recheck.items.length,\n"
+            "    failVerdict: failRes.verdict,\n"
+            "    failChecklistCount: failRes.manual_checklist.length,\n"
+            "    joinVerdict: joinVerdict.verdict,\n"
+            "    joinReason: joinVerdict.reason,\n"
+            "    lowFitVerdict: lowFitVerdict.verdict\n"
             "  }));\n"
             "})().catch(err => { console.error(err); process.exit(1); });\n"
         )
@@ -542,11 +623,22 @@ class TestWebContract(unittest.TestCase):
         res = json.loads(proc.stdout)
 
         self.assertEqual(res["checklistCount"], 7)
-        self.assertIn(res["verdict"], {"Use", "Join", "Fork", "Build"})
+        self.assertEqual(res["verdict"], "Unverified")
+        self.assertNotIn('"Use"', text)
+        self.assertIn(res["verdict"], {"Join", "Extend", "Fork", "Build", "Unverified"})
         self.assertEqual(res["candCount"], 1)
+        self.assertEqual(res["topGate"], "unavailable")
+        for dim, val in res["topScores"].items():
+            self.assertGreaterEqual(val, 0, dim)
+            self.assertLessEqual(val, 2, dim)
         self.assertEqual(res["roundTripVerdict"], res["verdict"])
         self.assertTrue(res["recheckOk"])
         self.assertEqual(res["recheckCount"], 1)
+        self.assertEqual(res["failVerdict"], "Unverified")
+        self.assertEqual(res["failChecklistCount"], 7)
+        self.assertEqual(res["joinVerdict"], "Join")
+        self.assertIn("a/licensed", res["joinReason"])
+        self.assertEqual(res["lowFitVerdict"], "Build")
 
 
 if __name__ == "__main__":

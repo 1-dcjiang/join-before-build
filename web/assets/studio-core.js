@@ -327,6 +327,7 @@
       baseUrl: p.baseUrl,
       model: p.model,
       apiKey: "",
+      apiKeys: {},
       githubToken: "",
       sessionOnly: false,
       theme: "dark",
@@ -340,6 +341,21 @@
     } catch (e) {
       return null;
     }
+  }
+
+  function sanitizeApiKeysMap(rawMap, activeProvider, fallbackKey) {
+    var clean = {};
+    if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
+      Object.keys(rawMap).forEach(function (k) {
+        if (typeof rawMap[k] === "string" && rawMap[k]) {
+          clean[k] = rawMap[k];
+        }
+      });
+    }
+    if (activeProvider && fallbackKey && !clean[activeProvider]) {
+      clean[activeProvider] = String(fallbackKey);
+    }
+    return clean;
   }
 
   var ConfigStore = {
@@ -357,6 +373,9 @@
               Object.keys(base).forEach(function (k) {
                 if (parsed[k] !== undefined) base[k] = parsed[k];
               });
+              var hasPerProviderMap = Boolean(parsed.apiKeys && typeof parsed.apiKeys === "object" && !Array.isArray(parsed.apiKeys));
+              base.apiKeys = sanitizeApiKeysMap(parsed.apiKeys, base.provider, parsed.apiKey);
+              base.apiKey = hasPerProviderMap ? (base.apiKeys[base.provider] || "") : String(base.apiKey || "");
               base.sessionOnly = (i === 0);
               return base;
             }
@@ -372,6 +391,14 @@
       Object.keys(merged).forEach(function (k) {
         if (cfg && cfg[k] !== undefined) merged[k] = cfg[k];
       });
+      merged.apiKeys = sanitizeApiKeysMap(cfg && cfg.apiKeys, merged.provider, merged.apiKey);
+      if (merged.provider) {
+        if (merged.apiKey) {
+          merged.apiKeys[merged.provider] = String(merged.apiKey);
+        } else {
+          delete merged.apiKeys[merged.provider];
+        }
+      }
       var primary = safeStorage(merged.sessionOnly ? "session" : "local");
       var secondary = safeStorage(merged.sessionOnly ? "local" : "session");
       if (secondary) {
@@ -385,6 +412,7 @@
     clearSecrets: function () {
       var cur = ConfigStore.load();
       cur.apiKey = "";
+      cur.apiKeys = {};
       cur.githubToken = "";
       return ConfigStore.save(cur);
     },
@@ -420,7 +448,7 @@
       'cwd = "' + repoPath + '"'
     ].join("\n");
 
-    var claudeCli = 'claude mcp add reuse-before-build -- ' + pythonBin + ' "' + repoPath + '/mcp/server.py"';
+    var claudeCli = 'claude mcp add reuse-before-build -e PYTHONPATH="' + repoPath + '" -- ' + pythonBin + ' -m mcp.server';
 
     var dshSetup = [
       "# 1) 安装 Skill 到 DeepSeek Harness (dsh)",

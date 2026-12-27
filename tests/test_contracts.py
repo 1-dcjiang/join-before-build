@@ -58,14 +58,24 @@ class TestFrozenContracts(unittest.TestCase):
             ],
         )
 
-    def test_verdict_schema_has_exactly_four_verdicts(self):
+    def test_verdict_schema_enums_and_score_bounds(self):
         schema = json.loads(
             (CONTRACTS_DIR / "verdict.schema.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
             schema["properties"]["verdict"]["enum"],
-            ["Join", "Extend", "Fork", "Build"],
+            ["Join", "Extend", "Fork", "Build", "Unverified"],
         )
+        cand_props = schema["properties"]["candidates"]["items"]["properties"]
+        self.assertEqual(
+            cand_props["gate"]["enum"],
+            ["green", "yellow", "red", "unavailable"],
+        )
+        score_props = cand_props["scores"]["properties"]
+        for dim in ("activity", "responsiveness", "license", "contribution", "fit", "quality"):
+            int_branch = score_props[dim]["oneOf"][0]
+            self.assertEqual(int_branch["minimum"], 0, dim)
+            self.assertEqual(int_branch["maximum"], 2, dim)
 
     def test_gitignore_excludes_dist(self):
         lines = [
