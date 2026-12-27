@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 — 2026-12-27
+
+从纯规则包升级为「**54 宿主编译器 + 证据台 + MCP + 多工作台 AI 前端工坊**」，保持零 npm、零打包器、零外部 CDN 请求与纯 Python 标准库运行时。
+
+- **接口契约与 54 宿主编译器**：新增 `contracts/` 三份 JSON Schema、`hosts.registry.json` 54 宿主机器可读矩阵、`compiler/` 6 类渲染器与预算裁剪引擎，实现 `SKILL.md` 唯一真相源到 54 宿主 120 份产物的确定性编译与 `<!-- RBB:INVARIANTS -->` 逐字节守护。
+- **本机证据台与 8 工具 MCP**：新增 `server/`（默认仅绑定 `127.0.0.1`，含三轮调研 `research.py`、六维打分 `scoring.py`、7 项 AST 深度可改性审计 `audit.py`）与 `mcp/server.py`（8 个标准 stdio 工具，支持 Claude Code / Cursor / Codex / DSH 直接调用）。
+- **多工作台零后端前端 Studio**：新增 6 个纯前端零依赖引擎（`studio-core.js`、`wb-skill.js`、`wb-ui.js`、`wb-plugin.js`、`ai-client.js`、`browser-research.js`），升级 `web/workshop.html` 为覆盖 **技能（54 宿主）· 前端 UI（实时沙箱 `<iframe>` 预览）· 6 大插件生态（DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify）** 的下载即用工作台，内置本机 BYOK API 配置、AI 接入代码段、离线 `.zip` 打包与浏览器直连三轮调研。
+- **一键启动器与全量门禁**：新增 `start.py` / `start.cmd` / `start.sh`（支持 `--print-mcp`）、`scripts/full_verify.py` 8 项全量验收门禁、`scripts/make_release_bundle.py` 全量 `dist/` + `manifest.json` 发布打包与 `.github/workflows/release.yml` 自动发布流水线。
+- 版本号同步到 `1.3.0`（`SKILL.md`、7 个脚本、`README.md`、`CHANGELOG.md`、Web 静态产物），保留全部规则正典与 `prompt-digests.json` 哈希不变。
+
 ## 1.2.16 — 2026-11-25
 
 修正 1.2.15 第 6 条与可改性硬闸的冲突：原文允许黄档改内核，并把 Fork/Build 限得过死。
