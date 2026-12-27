@@ -264,6 +264,79 @@ class TestWebContract(unittest.TestCase):
             self.assertIsNone(zf.testzip())
             self.assertEqual(zf.namelist(), ["cursor/demo-skill.mdc"])
 
+    def test_ai_client_js_runtime_contracts(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        skill_path = WEB_DIR / "assets" / "wb-skill.js"
+        ai_path = WEB_DIR / "assets" / "ai-client.js"
+        text = ai_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBAiClient",
+            "buildRequest",
+            "extractResponseText",
+            "parseMultiFileResponse",
+            "buildSystemPrompt",
+            "callChat",
+            "testConnection",
+            "generateArtifact",
+            "repairArtifact",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout, URL };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ai_path))}, 'utf8'), ctx);\n"
+            "const A = ctx.RBBAiClient;\n"
+            "const S = ctx.RBBSkillWorkbench;\n"
+            "(async () => {\n"
+            "  const reqOai = A.buildRequest({ provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5', apiKey: '' }, [{ role: 'user', content: 'hi' }]);\n"
+            "  const reqAnt = A.buildRequest({ provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-latest', apiKey: 'sk-ant-secret' }, [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }]);\n"
+            "  const reqGem = A.buildRequest({ provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', apiKey: 'AIzaSecretKey123456' }, [{ role: 'user', content: 'hi' }]);\n"
+            "  const parsed = A.parseMultiFileResponse('===FILE: ../evil.txt===\\nbad\\n===FILE: SKILL.md===\\n```markdown\\n---\\nname: ok-skill\\n---\\n```\\n', 'SKILL.md');\n"
+            "  let calls = 0;\n"
+            "  const mockFetch = async () => {\n"
+            "    calls += 1;\n"
+            "    const content = calls === 1\n"
+            "      ? '===FILE: SKILL.md===\\n---\\nname: Bad_Name\\n---\\n# draft'\n"
+            "      : '===FILE: SKILL.md===\\n---\\nname: ok-skill\\nlicense: MIT\\ndescription: Clean skill\\n---\\n# ok-skill\\n';\n"
+            "    const body = JSON.stringify({ choices: [{ message: { content } }] });\n"
+            "    return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };\n"
+            "  };\n"
+            "  const gen = await A.generateArtifact({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test-secret-123456' }, {\n"
+            "    workbenchId: 'skill', archetypeId: 'workflow-skill', name: 'ok-skill', goal: 'Clean skill', lintFn: S.lint, strict: true, fetchImpl: mockFetch\n"
+            "  });\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    ollamaHasAuth: Boolean(reqOai.headers.Authorization || reqOai.headers.authorization),\n"
+            "    antBrowserHeader: reqAnt.headers['anthropic-dangerous-direct-browser-access'],\n"
+            "    gemKeyInUrl: reqGem.url.includes('AIzaSecretKey123456'),\n"
+            "    gemKeyHeader: Boolean(reqGem.headers['x-goog-api-key']),\n"
+            "    parsedKeys: Object.keys(parsed),\n"
+            "    genOk: gen.ok,\n"
+            "    genRepaired: gen.repaired,\n"
+            "    calls\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertFalse(res["ollamaHasAuth"])
+        self.assertEqual(res["antBrowserHeader"], "true")
+        self.assertFalse(res["gemKeyInUrl"])
+        self.assertTrue(res["gemKeyHeader"])
+        self.assertEqual(res["parsedKeys"], ["SKILL.md"])
+        self.assertTrue(res["genOk"])
+        self.assertTrue(res["genRepaired"])
+        self.assertEqual(res["calls"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
