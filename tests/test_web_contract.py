@@ -168,7 +168,7 @@ class TestWebContract(unittest.TestCase):
             "};\n"
             "process.stdout.write(JSON.stringify(out));\n"
         )
-        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
         res = json.loads(proc.stdout)
 
         self.assertEqual(res["hashes"]["empty"], hashlib.sha256(b"").hexdigest())
@@ -240,7 +240,7 @@ class TestWebContract(unittest.TestCase):
             "  zipBytes\n"
             "}));\n"
         )
-        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
         res = json.loads(proc.stdout)
 
         self.assertEqual(res["slug"], "demo-skill")
