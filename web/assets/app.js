@@ -78,6 +78,7 @@
         '<span class="path-os">命令</span>' +
         '<span class="path-val">' + esc(cmd) + '</span>' +
         '<button class="btn" data-copy="' + esc(cmd) + '">复制</button>' +
+        '<button id="download-host-zip" class="btn" type="button" data-action="download-zip">下载 .zip 安装包</button>' +
       '</div>' +
       '<p style="margin:10px 0 0;font-size:11px;color:var(--muted)">' +
         '核对日期 ' + esc(h.verified_at) + staleBadge + ' · ' +
@@ -126,9 +127,10 @@
 
     var dlName = (h.path || (h.slug + ".md")).split("/").pop();
     el("content-card").innerHTML =
-      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px">' +
-        '<button class="btn" data-copy="' + esc(fullText) + '">复制完整产物</button>' +
-        '<button class="btn" data-download="' + esc(dlName) + '">下载产物</button>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px;flex-wrap:wrap">' +
+        '<button class="btn" type="button" data-copy="' + esc(fullText) + '">复制完整产物</button>' +
+        '<button class="btn" type="button" data-download="' + esc(dlName) + '">下载产物</button>' +
+        '<button class="btn" type="button" data-action="download-zip">下载 .zip 安装包</button>' +
       '</div>' +
       '<pre class="code">' + html + '</pre>' + trimmedHtml;
   }
@@ -244,10 +246,67 @@
     }
   }
 
+  /* ── 打包当前宿主产物为离线 .zip ── */
+  function downloadHostZip(h, btn) {
+    if (!h) return;
+    if (typeof RBBStudioCore === "undefined" || !RBBStudioCore.createZipBlob || !RBBStudioCore.downloadBlob) {
+      return;
+    }
+    var lines = PREVIEW_LINES[h.slug] || [];
+    var content = lines.join("\n") + "\n";
+    var dlName = (h.path || (h.slug + ".md")).split("/").pop();
+    var sha = h.sha256 || RBBStudioCore.sha256Hex(content);
+    var previewSha = RBBStudioCore.sha256Hex(content);
+    var winPath = (h.paths && h.paths.win) || h.target;
+    var macPath = (h.paths && h.paths.mac) || h.target;
+    var linuxPath = (h.paths && h.paths.linux) || h.target;
+
+    var installTxt = [
+      "reuse-before-build Offline Host Pack",
+      "====================================",
+      "Host: " + h.name + " (" + h.slug + ")",
+      "Class / Variant: " + h.class + " / " + h.variant,
+      "Artifact File: " + dlName,
+      "Target Path: " + h.target,
+      "  - Windows: " + winPath,
+      "  - macOS:   " + macPath,
+      "  - Linux:   " + linuxPath,
+      "Compiled SHA-256: " + sha,
+      "Preview SHA-256:  " + previewSha,
+      "Verified At: " + (h.verified_at || "—"),
+      "Source Docs: " + (h.source_url || "—"),
+      ""
+    ].join("\n");
+
+    var files = {};
+    files[dlName] = content;
+    files["INSTALL.txt"] = installTxt;
+
+    var blob = RBBStudioCore.createZipBlob(files);
+    RBBStudioCore.downloadBlob(h.slug + "-rbb-pack.zip", blob);
+
+    if (btn) {
+      var label = btn.getAttribute("data-label") || btn.textContent;
+      btn.setAttribute("data-label", label);
+      btn.textContent = "已下载 .zip";
+      btn.classList.add("copied");
+      setTimeout(function () {
+        btn.textContent = label;
+        btn.classList.remove("copied");
+      }, 1400);
+    }
+  }
+
   /* ── 事件绑定 ── */
   document.addEventListener("click", function (e) {
     var item = e.target.closest ? e.target.closest(".host-item") : null;
     if (item) { select(item.getAttribute("data-slug")); return; }
+
+    var zipBtn = e.target.closest ? e.target.closest("[data-action='download-zip'], #download-host-zip") : null;
+    if (zipBtn && current) {
+      downloadHostZip(current, zipBtn);
+      return;
+    }
 
     var btn = e.target.closest ? e.target.closest("[data-copy]") : null;
     if (btn) { copyText(btn.getAttribute("data-copy"), btn); return; }
