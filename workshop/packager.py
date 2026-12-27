@@ -13,7 +13,143 @@ from compiler.canonical import ROOT, normalize_lf, parse_frontmatter, sha256_byt
 
 REGISTRY_PATH = ROOT / "hosts.registry.json"
 ZIP_FIXED_TIME = (2026, 12, 25, 0, 0, 0)
-SKIP_DIRS = frozenset({".git", "__pycache__", "dist", "node_modules", ".venv"})
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+SKIP_DIRS = frozenset({".git", ".ssh", ".env", "__pycache__", "dist", "node_modules", ".venv"})
+SENSITIVE_EXTENSIONS = frozenset({".pem", ".key", ".p12", ".pfx"})
+ALLOWED_TEXT_EXTENSIONS = frozenset(
+    {
+        ".md",
+        ".mdx",
+        ".txt",
+        ".py",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".ps1",
+        ".cmd",
+        ".bat",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".conf",
+        ".xml",
+        ".html",
+        ".css",
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".sql",
+        ".csv",
+        ".tsv",
+        ".mdc",
+        ".rst",
+    }
+)
+_INVARIANT_PATTERNS = (
+    re.compile(r"<!--\s*RBB:INVARIANTS:BEGIN\s*-->.*?<!--\s*RBB:INVARIANTS:END\s*-->", re.DOTALL),
+    re.compile(r"<!--\s*RBB:INVARIANTS\s*-->.*?<!--\s*/RBB:INVARIANTS\s*-->", re.DOTALL),
+)
+
+
+def _validate_skill_name(name: str) -> str:
+    if not name or len(name) > 64 or not NAME_RE.match(name):
+        msg = f"Invalid skill name {name!r}: must be 1..64 char kebab-case (^[a-z0-9]+(-[a-z0-9]+)*$)"
+        raise ValueError(msg)
+    return name
+
+
+def _validate_rel_path(rel: str) -> str:
+    p = Path(rel)
+    if not rel or p.is_absolute() or ".." in p.parts:
+        msg = f"Unsafe relative artifact path: {rel!r}"
+        raise ValueError(msg)
+    return rel
+
+
+def _has_symlink_in_rel_path(path: Path, skill_root: Path) -> bool:
+    """Return True if `path` or any ancestor inside `skill_root` is a symlink."""
+    cur = path
+    while cur != skill_root:
+        if cur.is_symlink():
+            return True
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    return False
+
+
+def _is_sensitive_rel_parts(rel_parts: tuple[str, ...]) -> bool:
+    for dir_part in rel_parts[:-1]:
+        low = dir_part.lower()
+        if low in SKIP_DIRS or low.startswith(".env.") or "credentials" in low or "secret" in low:
+            return True
+    name_low = rel_parts[-1].lower()
+    if name_low in {".env", ".git", ".ssh"} or name_low.startswith(".env."):
+        return True
+    if any(name_low.endswith(ext) for ext in SENSITIVE_EXTENSIONS):
+        return True
+    if name_low.startswith(("id_rsa", "id_ed25519")):
+        return True
+    if "credentials" in name_low or "secret" in name_low:
+        return True
+    return False
+
+
+def _mask_code_spans(text: str) -> str:
+    """Replace fenced code blocks and inline backtick spans with spaces of equal length."""
+    chars = list(text)
+    in_fence = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if stripped.startswith("```"):
+            for idx in range(offset, offset + len(line)):
+                if chars[idx] != "\n":
+                    chars[idx] = " "
+            in_fence = not in_fence
+        elif in_fence:
+            for idx in range(offset, offset + len(line)):
+                if chars[idx] != "\n":
+                    chars[idx] = " "
+        offset += len(line)
+    masked = "".join(chars)
+    for match in re.finditer(r"`[^`\n]*`", masked):
+        for idx in range(match.start(), match.end()):
+            chars[idx] = " "
+    return "".join(chars)
+
+
+def _extract_invariant_blocks(body: str) -> tuple[list[str], str]:
+    """Return `(invariant_blocks, body_without_invariants)` without disturbing code fences."""
+    masked = _mask_code_spans(body)
+    spans: list[tuple[int, int]] = []
+    for pattern in _INVARIANT_PATTERNS:
+        for match in pattern.finditer(masked):
+            spans.append((match.start(), match.end()))
+    if not spans:
+        return [], body
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start < merged[-1][1]:
+            continue
+        merged.append((start, end))
+
+    blocks = [body[start:end] for start, end in merged]
+    remainder_parts: list[str] = []
+    cursor = 0
+    for start, end in merged:
+        remainder_parts.append(body[cursor:start])
+        cursor = end
+    remainder_parts.append(body[cursor:])
+    return blocks, "".join(remainder_parts)
 
 
 def load_hosts_registry(root: Path = ROOT) -> list[dict]:
@@ -30,15 +166,37 @@ def _strip_frontmatter(text: str) -> str:
     return normalize_lf(text)
 
 
-def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tuple[str, bool]:
-    """Produce a chat-box-safe prompt preserving core headings/rules within `limit` chars."""
+def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tuple[str, bool, bool]:
+    """Produce a chat-box-safe prompt preserving core headings/rules and never slicing invariants.
+
+    Returns `(text, trimmed, guardrail_overflow)`.
+    """
     header = f"# {name}\n\n{description}\n\n"
     full = (header + body.strip() + "\n").strip() + "\n"
     if len(full) <= limit:
-        return full, False
+        return full, False, False
 
-    # Keep numbered rules & headings first so rules survive tight chat budgets (e.g. 1500 chars).
-    kept_lines: list[str] = [f"# {name}", "", description, ""]
+    invariant_blocks, remainder_body = _extract_invariant_blocks(body)
+    if invariant_blocks:
+        invariants_text = "\n\n".join(invariant_blocks)
+        kept_lines: list[str] = [f"# {name}", "", description, "", invariants_text]
+        base = "\n".join(kept_lines).rstrip() + "\n"
+        if len(base) > limit:
+            # Never slice or drop protected invariant blocks; fail budget explicitly instead.
+            return base, True, True
+        for line in remainder_body.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            if re.match(r"^(#{1,3}\s|\d+\.\s|-\s)", s):
+                candidate = "\n".join([*kept_lines, s]) + "\n"
+                if len(candidate) <= limit:
+                    kept_lines.append(s)
+        result = "\n".join(kept_lines).rstrip() + "\n"
+        return result, True, False
+
+    # No invariant blocks: keep numbered rules & headings first within `limit` chars.
+    kept_lines = [f"# {name}", "", description, ""]
     for line in body.splitlines():
         s = line.strip()
         if not s:
@@ -50,7 +208,7 @@ def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tup
     result = "\n".join(kept_lines).rstrip() + "\n"
     if len(result) > limit:
         result = result[: max(1, limit - 2)].rstrip() + "…\n"
-    return result, True
+    return result, True, False
 
 
 def compile_generic_skill(
@@ -58,9 +216,16 @@ def compile_generic_skill(
     *,
     hosts: list[str] | None = None,
     root: Path = ROOT,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Compile any AI skill directory or SKILL.md into artifacts for the requested host slugs."""
-    target = Path(skill_path).resolve()
+    raw_target = Path(skill_path)
+    raw_skill_md = raw_target if raw_target.is_file() else (raw_target / "SKILL.md")
+    if raw_skill_md.is_symlink():
+        msg = f"Refusing symlinked SKILL.md: {raw_skill_md}"
+        raise ValueError(msg)
+
+    target = raw_target.resolve()
     skill_root = target.parent if target.is_file() else target
     skill_md_path = target if target.is_file() else (target / "SKILL.md")
     if not skill_md_path.is_file():
@@ -69,9 +234,11 @@ def compile_generic_skill(
 
     raw_md = normalize_lf(skill_md_path.read_text(encoding="utf-8"))
     fm = parse_frontmatter(raw_md) or {}
-    skill_name = fm.get("name") or skill_root.name
+    raw_name = fm["name"] if "name" in fm else skill_root.name
+    skill_name = _validate_skill_name(raw_name)
     description = fm.get("description") or f"AI skill: {skill_name}"
     body = _strip_frontmatter(raw_md)
+    has_invariants = bool(_extract_invariant_blocks(body)[0])
 
     all_hosts = load_hosts_registry(root)
     if hosts:
@@ -89,12 +256,28 @@ def compile_generic_skill(
     bundle_extras: dict[str, bytes] = {}
     if skill_root.is_dir():
         for sub in sorted(skill_root.rglob("*")):
-            if not sub.is_file() or sub.resolve() == skill_md_path.resolve():
+            if _has_symlink_in_rel_path(sub, skill_root):
+                continue
+            resolved_sub = sub.resolve()
+            if not resolved_sub.is_relative_to(skill_root):
+                continue
+            if not sub.is_file() or resolved_sub == skill_md_path.resolve():
                 continue
             rel_parts = sub.relative_to(skill_root).parts
-            if any(part in SKIP_DIRS for part in rel_parts):
+            if _is_sensitive_rel_parts(rel_parts):
                 continue
-            bundle_extras[sub.relative_to(skill_root).as_posix()] = sub.read_bytes()
+            if sub.suffix.lower() not in ALLOWED_TEXT_EXTENSIONS:
+                continue
+            raw_bytes = sub.read_bytes()
+            if b"\x00" in raw_bytes:
+                continue
+            try:
+                raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            rel_posix = sub.relative_to(skill_root).as_posix()
+            _validate_rel_path(rel_posix)
+            bundle_extras[rel_posix] = raw_bytes
 
     files: dict[str, bytes] = {}
     entries: list[dict[str, Any]] = []
@@ -105,13 +288,17 @@ def compile_generic_skill(
         budget = host.get("budget") or {"unit": "chars", "field": "file", "limit": 8000}
         limit = int(budget["limit"])
         trimmed = False
+        guardrail_overflow = False
 
         if variant == "skill_dir":
             primary_rel = f"{slug}/{skill_name}/SKILL.md"
             primary_text = raw_md
             for extra_rel, extra_bytes in bundle_extras.items():
-                files[f"{slug}/{skill_name}/{extra_rel}"] = extra_bytes
+                extra_out = _validate_rel_path(f"{slug}/{skill_name}/{extra_rel}")
+                files[extra_out] = extra_bytes
             used = len(description) if budget["field"] == "description" else len(primary_text)
+            if budget["field"] != "description" and has_invariants and used > limit:
+                guardrail_overflow = True
         elif variant == "cursor_mdc":
             primary_rel = f"{slug}/.cursor/rules/{skill_name}.mdc"
             desc_safe = description[:500]
@@ -125,24 +312,33 @@ def compile_generic_skill(
                 f"{body.strip()}\n"
             )
             used = len(desc_safe) if budget["field"] == "description" else len(primary_text)
+            if budget["field"] != "description" and has_invariants and used > limit:
+                guardrail_overflow = True
         elif variant == "claude_md":
             primary_rel = f"{slug}/CLAUDE.md"
-            primary_text, trimmed = _compact_for_chat(f"CLAUDE.md — {skill_name}", description, body, limit)
+            primary_text, trimmed, guardrail_overflow = _compact_for_chat(
+                f"CLAUDE.md — {skill_name}", description, body, limit
+            )
             used = len(primary_text)
         elif variant == "agents_md":
             target_file = host["target"].strip().lstrip("/")
             if not target_file or target_file.endswith("/") or "*" in target_file:
                 target_file = "AGENTS.md"
+            _validate_rel_path(target_file)
             primary_rel = f"{slug}/{target_file}"
-            primary_text, trimmed = _compact_for_chat(f"{skill_name} ({host['name']})", description, body, limit)
+            primary_text, trimmed, guardrail_overflow = _compact_for_chat(
+                f"{skill_name} ({host['name']})", description, body, limit
+            )
             used = len(primary_text)
         elif variant == "chat_prompt":
             primary_rel = f"{slug}/chat_prompt.md"
-            primary_text, trimmed = _compact_for_chat(skill_name, description, body, limit)
+            primary_text, trimmed, guardrail_overflow = _compact_for_chat(
+                skill_name, description, body, limit
+            )
             used = len(primary_text)
         else:  # system_prompt
             primary_rel = f"{slug}/system_prompt.md"
-            primary_text, trimmed = _compact_for_chat(
+            primary_text, trimmed, guardrail_overflow = _compact_for_chat(
                 f"System Prompt — {skill_name} ({host['name']})",
                 f"Placement: {host['target']}. {description}",
                 body,
@@ -150,6 +346,11 @@ def compile_generic_skill(
             )
             used = len(primary_text)
 
+        if strict and guardrail_overflow:
+            msg = f"{slug}: protected guardrail invariants exceed budget ({used} > {limit} chars)"
+            raise ValueError(msg)
+
+        _validate_rel_path(primary_rel)
         raw_out = primary_text.encode("utf-8")
         files[primary_rel] = raw_out
         entries.append(
@@ -167,9 +368,10 @@ def compile_generic_skill(
                     "field": budget["field"],
                     "limit": limit,
                     "used": used,
-                    "ok": used <= limit,
+                    "ok": (used <= limit) and not guardrail_overflow,
                 },
                 "trimmed": trimmed,
+                "guardrail_overflow": guardrail_overflow,
             }
         )
 
@@ -181,6 +383,8 @@ def compile_generic_skill(
         "entries": entries,
     }
     files["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    for rel in files:
+        _validate_rel_path(rel)
     return {"manifest": manifest, "files": files}
 
 
@@ -190,15 +394,20 @@ def write_skill_bundle(
     *,
     hosts: list[str] | None = None,
     make_zip: bool = True,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Write compiled multi-host artifacts (+ optional deterministic zip & SHA256SUMS) to `out_dir`."""
-    result = compile_generic_skill(skill_path, hosts=hosts)
+    result = compile_generic_skill(skill_path, hosts=hosts, strict=strict)
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    skill_name = result["manifest"]["skill"]
+    skill_name = _validate_skill_name(result["manifest"]["skill"])
 
     for rel, raw in sorted(result["files"].items()):
+        _validate_rel_path(rel)
         dest = out / Path(rel)
+        if not dest.resolve().is_relative_to(out):
+            msg = f"Refusing to write artifact outside out_dir: {rel!r}"
+            raise ValueError(msg)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(raw)
 
@@ -206,15 +415,29 @@ def write_skill_bundle(
     sums_path: Path | None = None
     if make_zip:
         zip_path = out / f"{skill_name}-multi-host.zip"
+        if not zip_path.resolve().is_relative_to(out):
+            msg = f"Refusing to write zip outside out_dir: {zip_path}"
+            raise ValueError(msg)
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for rel, raw in sorted(result["files"].items()):
-                info = zipfile.ZipInfo(filename=f"{skill_name}/{rel}", date_time=ZIP_FIXED_TIME)
+                _validate_rel_path(rel)
+                if not (out / Path(rel)).resolve().is_relative_to(out):
+                    msg = f"Refusing to zip artifact outside out_dir: {rel!r}"
+                    raise ValueError(msg)
+                member_path = Path(skill_name) / Path(rel)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    msg = f"Refusing unsafe zip member path: {member_path}"
+                    raise ValueError(msg)
+                info = zipfile.ZipInfo(filename=member_path.as_posix(), date_time=ZIP_FIXED_TIME)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
                 zf.writestr(info, raw)
         zip_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
         man_sha = hashlib.sha256((out / "manifest.json").read_bytes()).hexdigest()
         sums_path = out / "SHA256SUMS"
+        if not sums_path.resolve().is_relative_to(out):
+            msg = f"Refusing to write SHA256SUMS outside out_dir: {sums_path}"
+            raise ValueError(msg)
         sums_path.write_text(
             f"{zip_sha}  {zip_path.name}\n{man_sha}  manifest.json\n",
             encoding="utf-8",

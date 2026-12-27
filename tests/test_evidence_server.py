@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import unittest
@@ -182,6 +183,69 @@ class TestEvidenceHTTPServer(unittest.TestCase):
             secured.shutdown()
             secured.server_close()
             t.join(timeout=5)
+
+    def test_security_host_origin_content_type_and_unc_traversal(self):
+        port = self.httpd.server_address[1]
+
+        # 1. Host header DNS rebinding protection -> 403
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request("GET", "/api/health", headers={"Host": "evil.example"})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 403)
+        finally:
+            conn.close()
+
+        # 2. Origin header CSRF protection on /api/* -> 403 on evil/null, 200 on localhost
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            for bad_origin in ("https://evil.example", "null"):
+                conn.request("GET", "/api/health", headers={"Origin": bad_origin})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+            conn.request("GET", "/api/health", headers={"Origin": f"http://localhost:{port}"})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 200)
+        finally:
+            conn.close()
+
+        # 3. POST /api/* requires application/json -> 415 on text/plain or missing Content-Type
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request(
+                "POST",
+                "/api/verify",
+                body=json.dumps({"slug": "codex", "text": "x"}).encode("utf-8"),
+                headers={"Content-Type": "text/plain"},
+            )
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 415)
+
+            conn.request(
+                "POST",
+                "/api/verify",
+                body=json.dumps({"slug": "codex", "text": "x"}).encode("utf-8"),
+            )
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 415)
+        finally:
+            conn.close()
+
+        # 4. Windows SMB UNC & path traversal on static GET -> 400/403
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            for bad_path in ("/%5C%5Cevil%5Cshare", "/C:/Windows/win.ini", "/..%2FREADME.md"):
+                conn.request("GET", bad_path)
+                resp = conn.getresponse()
+                resp.read()
+                self.assertIn(resp.status, (400, 403), bad_path)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

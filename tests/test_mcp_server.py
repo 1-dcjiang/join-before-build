@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -159,6 +161,49 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(lines[0]["id"], 1)
         self.assertEqual(len(lines[1]["result"]["tools"]), 8)
         self.assertEqual(lines[2]["result"]["structuredContent"]["target"], "AGENTS.md")
+
+    def test_rbb_audit_rejects_path_outside_workspace(self):
+        outside = str(Path(tempfile.gettempdir()) / "outside-repo")
+        resp = self.server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {"name": "rbb_audit", "arguments": {"path": outside}},
+            }
+        )
+        assert resp is not None
+        self.assertTrue(resp["result"]["isError"])
+        err = json.loads(resp["result"]["content"][0]["text"])
+        self.assertIn("path must stay within workspace root", err["error"])
+
+    def test_unexpected_exception_returns_jsonrpc_internal_error_without_crash(self):
+        def boom(*args, **kwargs):
+            raise RuntimeError("unexpected boom")
+
+        broken_srv = RbbMcpServer(EvidenceService(root=ROOT, gh_search=boom))
+        inp = io.StringIO(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 42,
+                    "method": "tools/call",
+                    "params": {"name": "rbb_candidates", "arguments": {"need": "anything"}},
+                }
+            )
+            + "\n"
+            + json.dumps({"jsonrpc": "2.0", "id": 43, "method": "ping"})
+            + "\n"
+        )
+        out = io.StringIO()
+        rc = broken_srv.serve_stdio(stdin=inp, stdout=out)
+        self.assertEqual(rc, 0)
+        responses = [json.loads(ln) for ln in out.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(responses), 2)
+        self.assertEqual(responses[0]["id"], 42)
+        self.assertEqual(responses[0]["error"]["code"], -32603)
+        self.assertIn("unexpected boom", responses[0]["error"]["message"])
+        self.assertEqual(responses[1], {"jsonrpc": "2.0", "id": 43, "result": {}})
 
 
 if __name__ == "__main__":

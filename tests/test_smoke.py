@@ -234,6 +234,29 @@ class TestHelpers(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"PATH": ""}):
             self.assertEqual(repo_scan.which_path_only("gh"), "")
 
+    def test_which_path_only_allows_subdirectory_under_cwd(self):
+        tmp = tempfile.mkdtemp(prefix="rbb_cwd_sub_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        sub = os.path.join(tmp, "tools", "gh-cli")
+        os.makedirs(sub)
+        name = "gh.exe" if os.name == "nt" else "gh"
+        fake_cwd = os.path.join(tmp, name)
+        fake_sub = os.path.join(sub, name)
+        for path in (fake_cwd, fake_sub):
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("")
+            os.chmod(path, 0o755)
+        old = os.getcwd()
+        os.chdir(tmp)
+        try:
+            with unittest.mock.patch.dict(
+                os.environ, {"PATH": os.pathsep.join(["", ".", tmp, sub])}
+            ):
+                got = repo_scan.which_path_only("gh")
+        finally:
+            os.chdir(old)
+        self.assertEqual(os.path.realpath(got), os.path.realpath(fake_sub))
+
     def test_gh_subprocess_disables_cwd_search(self):
         exc = subprocess.CompletedProcess(["gh"], 0, "[]", "")
         with unittest.mock.patch.object(repo_scan.subprocess, "run", return_value=exc) as run_mock:
@@ -899,6 +922,38 @@ class TestPromptDigests(unittest.TestCase):
                 self.assertEqual(p.returncode, 2, f"{payload} {args}: {p.stdout}{p.stderr}")
                 self.assertIn("FAIL", p.stderr)
                 self.assertNotIn("Traceback", p.stderr)
+
+    def test_check_stdin_decodes_utf8_bytes(self):
+        prompt_bytes = self.block_text("zh-condensed").encode("utf-8")
+        p = subprocess.run(
+            [sys.executable, self.SCRIPT, "--check", "-"],
+            input=prompt_bytes,
+            capture_output=True,
+            timeout=60,
+        )
+        stdout = p.stdout.decode("utf-8", errors="replace")
+        stderr = p.stderr.decode("utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, stdout + stderr)
+        self.assertIn("MATCH  CURRENT  id=zh-condensed", stdout)
+
+    def test_emit_preserves_unchanged_released_version(self):
+        mutated = self.read(self.HOST_ADAPTERS).replace("先假设", "应当假设", 1)
+        script = self.make_tree(mutated)
+        p = subprocess.run(
+            [sys.executable, "-X", "utf8", script, "--emit", "--version", "p99", "--released", "v9.9.9"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        emitted = json.loads(p.stdout)
+        by_id = {item["id"]: item for item in emitted["prompts"]}
+        self.assertEqual(by_id["zh-condensed"]["versions"][0]["version"], "p99")
+        self.assertEqual(by_id["zh-condensed"]["versions"][0]["released"], "v9.9.9")
+        self.assertEqual(by_id["en-condensed"]["versions"][0]["version"], "p4")
+        self.assertEqual(by_id["en-condensed"]["versions"][0]["released"], "v1.2.16")
 
 
 if __name__ == "__main__":

@@ -17,8 +17,10 @@ from compiler.canonical import (
     parse_frontmatter,
 )
 from compiler.compile import (
+    DIST_MARKER,
     compile_all,
     compile_host,
+    validate_safe_out_dir,
     verify_disk_matches,
     write_output,
 )
@@ -213,6 +215,82 @@ class TestCompileInvariants(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("PASS", proc.stdout)
+
+    def test_refuses_unsafe_out_dir_without_deleting(self):
+        for bad_arg in (".", ".."):
+            with self.subTest(out_dir=bad_arg):
+                proc = subprocess.run(
+                    [sys.executable, "-m", "compiler.compile", "--out-dir", bad_arg],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=60,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("FAIL", proc.stderr)
+                self.assertTrue((ROOT / "SKILL.md").is_file())
+
+        nonempty = Path(tempfile.mkdtemp(prefix="rbb_nonempty_"))
+        self.addCleanup(shutil.rmtree, nonempty, True)
+        sentinel = nonempty / "keep.txt"
+        sentinel.write_text("do not delete", encoding="utf-8")
+
+        with self.assertRaises(ValueError):
+            validate_safe_out_dir(nonempty, ROOT)
+        with self.assertRaises(ValueError):
+            write_output(nonempty, self.result.files)
+        proc = subprocess.run(
+            [sys.executable, "-m", "compiler.compile", "--out-dir", str(nonempty)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=60,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "do not delete")
+
+        # Home dir, filesystem root, and .git-containing dir must also be refused.
+        with self.assertRaises(ValueError):
+            validate_safe_out_dir(Path.home(), ROOT)
+        with self.assertRaises(ValueError):
+            validate_safe_out_dir(Path(ROOT.resolve().anchor), ROOT)
+        git_parent = Path(tempfile.mkdtemp(prefix="rbb_gitdir_"))
+        self.addCleanup(shutil.rmtree, git_parent, True)
+        (git_parent / ".git").mkdir()
+        with self.assertRaises(ValueError):
+            validate_safe_out_dir(git_parent, ROOT)
+
+        # Fresh dir gets DIST_MARKER (not in manifest.json) and can be re-written safely.
+        safe_out = Path(tempfile.mkdtemp(prefix="rbb_safe_out_"))
+        self.addCleanup(shutil.rmtree, safe_out, True)
+        write_output(safe_out, self.result.files)
+        self.assertTrue((safe_out / DIST_MARKER).is_file())
+        self.assertNotIn(DIST_MARKER, self.result.files)
+        manifest_text = (safe_out / "manifest.json").read_text(encoding="utf-8")
+        self.assertNotIn(DIST_MARKER, manifest_text)
+        write_output(safe_out, self.result.files)
+        self.assertEqual(verify_disk_matches(safe_out, self.result.files), [])
+
+    def test_non_skill_summaries_include_six_dimensions_and_verdict_thresholds(self):
+        dimensions = ("activity", "responsiveness", "license", "contribution", "fit", "quality")
+        for entry in self.result.manifest["entries"]:
+            if entry["variant"] == "skill_dir":
+                continue
+            rel = entry["path"].removeprefix("dist/")
+            text = self.result.files[rel].decode("utf-8")
+            with self.subTest(slug=entry["slug"], variant=entry["variant"]):
+                for dim in dimensions:
+                    self.assertIn(dim, text)
+                self.assertIn("0-12" if "0-12" in text else "0–12", text)
+                for verdict in ("Join", "Extend", "Fork", "Build"):
+                    self.assertIn(verdict, text)
+                self.assertIn("不可复用原因 / Not reusable because:", text)
 
 
 if __name__ == "__main__":

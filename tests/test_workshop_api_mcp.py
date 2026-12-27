@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
+from pathlib import Path
 
 from mcp.server import RbbMcpServer
 from server.app import EvidenceHTTPServer, EvidenceService
@@ -94,6 +97,41 @@ class TestWorkshopApiAndMcp(unittest.TestCase):
             )
             assert resp is not None
             self.assertFalse(resp["result"]["isError"], resp)
+
+    def test_http_workshop_rejects_path_parameter(self):
+        outside = tempfile.gettempdir()
+        for endpoint in ("/api/workshop/check", "/api/workshop/sandbox", "/api/workshop/pack"):
+            req = urllib.request.Request(
+                f"{self.base_url}{endpoint}",
+                data=json.dumps({"path": outside}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=10)  # noqa: S310
+            try:
+                self.assertEqual(ctx.exception.code, 400)
+                payload = json.loads(ctx.exception.read().decode("utf-8"))
+                self.assertIn("filesystem path is disabled", payload["error"])
+            finally:
+                ctx.exception.close()
+
+    def test_mcp_workshop_rejects_path_outside_workspace_root(self):
+        mcp_srv = RbbMcpServer(self.svc)
+        outside_path = str(Path(tempfile.gettempdir()) / "outside-skill")
+        for tool in ("rbb_workshop_check", "rbb_workshop_sandbox", "rbb_workshop_pack"):
+            resp = mcp_srv.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "tools/call",
+                    "params": {"name": tool, "arguments": {"path": outside_path}},
+                }
+            )
+            assert resp is not None
+            self.assertTrue(resp["result"]["isError"], resp)
+            err = json.loads(resp["result"]["content"][0]["text"])
+            self.assertIn("path must stay within workspace root", err["error"])
 
 
 if __name__ == "__main__":

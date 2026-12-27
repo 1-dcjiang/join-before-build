@@ -52,7 +52,7 @@ def _utf8_streams() -> None:
 
 
 def _now_iso() -> str:
-    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _redact(text: str, limit: int = 240) -> str:
