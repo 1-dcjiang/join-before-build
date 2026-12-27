@@ -135,14 +135,55 @@
       '<pre class="code">' + html + '</pre>' + trimmedHtml;
   }
 
-  /* ── 自检块（真实编译数据） ── */
+  function computeInvariantsDigest(text) {
+    if (typeof RBBStudioCore === "undefined" || typeof RBBStudioCore.sha256Hex !== "function") return "";
+    var lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    var bIdx = -1, eIdx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      var s = lines[i].trim();
+      if (bIdx === -1 && /^<!--\s*RBB:INVARIANTS:BEGIN\s*-->$/.test(s)) bIdx = i;
+      else if (bIdx !== -1 && /^<!--\s*RBB:INVARIANTS:END\s*-->$/.test(s)) { eIdx = i; break; }
+    }
+    if (bIdx === -1 || eIdx === -1) return "";
+    var inner = lines.slice(bIdx + 1, eIdx).join("\n").trim();
+    var norm = inner.split("\n").map(function (ln) { return ln.replace(/\s+$/, ""); }).join("\n");
+    return "sha256:" + RBBStudioCore.sha256Hex(norm);
+  }
+
+  /* ── 自检块（真实 SHA-256 核验，拒绝假绿） ── */
   function renderVerify(h) {
     var used = h.budget.used;
     var limit = h.budget.limit;
     var pct = Math.min(100, Math.round(used / limit * 100));
     var over = used > limit;
-    var sha = h.sha256 || "unavailable";
-    var bytes = typeof h.bytes === "number" ? h.bytes : 0;
+    var manifestSha = h.sha256 || "";
+    var manifestBytes = typeof h.bytes === "number" ? h.bytes : 0;
+    var previewLines = PREVIEW_LINES[h.slug] || [];
+    var previewText = previewLines.length ? (previewLines.join("\n") + "\n") : "";
+    var hasCore = typeof RBBStudioCore !== "undefined" && typeof RBBStudioCore.sha256Hex === "function";
+    var actualSha = (hasCore && previewText) ? RBBStudioCore.sha256Hex(previewText) : "";
+    var actualBytes = (typeof RBBStudioCore !== "undefined" && typeof RBBStudioCore.utf8Bytes === "function")
+      ? RBBStudioCore.utf8Bytes(previewText).length
+      : previewText.length;
+
+    var shaStatusTag = !actualSha || !manifestSha
+      ? '<span class="tag">UNVERIFIED</span>'
+      : (actualSha === manifestSha
+        ? '<span class="tag ok">PASS</span>'
+        : '<span class="tag warn">MISMATCH (' + esc(actualSha.slice(0, 12)) + '…)</span>');
+    var bytesStatusTag = !previewText
+      ? '<span class="tag">UNVERIFIED</span>'
+      : (actualBytes === manifestBytes
+        ? '<span class="tag ok">PASS</span>'
+        : '<span class="tag warn">MISMATCH (' + esc(actualBytes) + ')</span>');
+
+    var actualInv = previewText ? computeInvariantsDigest(previewText) : "";
+    var invStatusTag = !actualInv || !h.invariants_digest
+      ? '<span class="tag">UNVERIFIED</span>'
+      : (actualInv === h.invariants_digest
+        ? '<span class="tag ok">PASS · 逐字节一致</span>'
+        : '<span class="tag warn">MISMATCH</span>');
+
     var fmLabel = h.frontmatter_valid === true
       ? "name / description / 合法"
       : (h.frontmatter_valid === false ? "frontmatter 不合法" : "无需 frontmatter（纯 Markdown/Prompt）");
@@ -151,29 +192,30 @@
     el("verify-panel").innerHTML =
       '<div class="verify-row">' +
         '<span class="k">字节数</span>' +
-        '<span class="v">' + esc(bytes) + '</span>' +
-        '<span class="tag ok">✓</span>' +
+        '<span class="v">' + esc(manifestBytes) + ' (实测 ' + esc(actualBytes) + ')</span>' +
+        bytesStatusTag +
       '</div>' +
       '<div class="verify-row">' +
         '<span class="k">sha256</span>' +
-        '<span class="v">' + esc(sha) + '</span>' +
-        '<button class="btn" data-copy="' + esc(sha) + '">复制</button>' +
+        '<span class="v">' + esc(manifestSha || "unavailable") + '</span>' +
+        shaStatusTag +
+        '<button class="btn" data-copy="' + esc(actualSha || manifestSha) + '">复制</button>' +
       '</div>' +
       '<div class="verify-row">' +
         '<span class="k">invariants</span>' +
         '<span class="v">' + esc(h.invariants_digest || "—") + '</span>' +
-        '<span class="tag ok">逐字节一致</span>' +
+        invStatusTag +
       '</div>' +
       '<div class="verify-row">' +
         '<span class="k">' + esc(h.budget.field) + '</span>' +
         '<span class="bar"><i class="' + (over ? "over" : "") + '" style="width:' + pct + '%"></i></span>' +
         '<span class="v">' + used + ' / ' + limit + ' ' + esc(h.budget.unit) + '</span>' +
-        '<span class="tag ' + (over ? "warn" : "ok") + '">' + (over ? "超预算" : "✓") + '</span>' +
+        '<span class="tag ' + (over ? "warn" : "ok") + '">' + (over ? "超预算" : "PASS") + '</span>' +
       '</div>' +
       '<div class="verify-row">' +
         '<span class="k">frontmatter</span>' +
         '<span class="v">' + esc(fmLabel) + '</span>' +
-        '<span class="tag ' + fmClass + '">' + (h.frontmatter_valid === false ? "!" : "✓") + '</span>' +
+        '<span class="tag ' + fmClass + '">' + (h.frontmatter_valid === false ? "FAIL" : "PASS") + '</span>' +
       '</div>';
   }
 
@@ -261,7 +303,7 @@
     var macPath = (h.paths && h.paths.mac) || h.target;
     var linuxPath = (h.paths && h.paths.linux) || h.target;
 
-    var installTxt = [
+    var installLines = [
       "reuse-before-build Offline Host Pack",
       "====================================",
       "Host: " + h.name + " (" + h.slug + ")",
@@ -274,9 +316,21 @@
       "Compiled SHA-256: " + sha,
       "Preview SHA-256:  " + previewSha,
       "Verified At: " + (h.verified_at || "—"),
-      "Source Docs: " + (h.source_url || "—"),
-      ""
-    ].join("\n");
+      "Source Docs: " + (h.source_url || "—")
+    ];
+    if (h.variant === "skill_dir") {
+      installLines.push(
+        "",
+        "WARNING (skill_dir offline preview ZIP):",
+        "---------------------------------------",
+        "This offline single-host ZIP includes ONLY the compiled " + dlName + " preview + INSTALL.txt.",
+        "It does NOT bundle the `references/` or `scripts/` directories.",
+        "For the complete `references/` directory, download the official GitHub Release `reuse-before-build-dist-v*.zip`",
+        "or run `python -m compiler.compile --host " + h.slug + "` from the repository."
+      );
+    }
+    installLines.push("");
+    var installTxt = installLines.join("\n");
 
     var files = {};
     files[dlName] = content;

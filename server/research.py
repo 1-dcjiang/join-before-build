@@ -215,9 +215,11 @@ def run_three_round_research(
     # Round 1: GitHub repositories + awesome-lists
     merged_repos: dict[str, dict[str, Any]] = {}
     provenance: dict[str, list[str]] = {}
+    round1_errors = 0
     for q in expanded["queries"][:3]:
         rows, err = gh_search(q, limit=cap, cache=cache)
         if err:
+            round1_errors += 1
             warnings.append(f"round1:github({q}): {err}")
         for row in rows:
             key = row["repo"].lower()
@@ -263,6 +265,7 @@ def run_three_round_research(
 
     checklist = build_manual_checklist(expanded, lang=lang)
     needs_more_breadth = len(candidates) < 3
+    search_failed = bool(round1_errors > 0 and not merged_repos)
 
     return {
         "need": cleaned,
@@ -285,5 +288,6 @@ def run_three_round_research(
         "packages": [*npm_pkgs, *crates_pkgs, *pypi_pkgs],
         "manual_checklist": checklist,
         "needs_wider_search": needs_more_breadth,
+        "search_failed": search_failed,
         "warnings": warnings,
     }

@@ -95,8 +95,8 @@
 
   function shouldPreferLocalApi() {
     var proto = window.location.protocol;
-    var host = window.location.hostname;
-    return proto !== "file:" && (host === "127.0.0.1" || host === "localhost");
+    var host = String(window.location.hostname || "").toLowerCase();
+    return proto !== "file:" && (host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1");
   }
 
   function getGithubToken() {
@@ -152,18 +152,37 @@
   }
 
   function gateTag(gate) {
-    var g = String(gate || "yellow").toLowerCase();
+    var g = String(gate || "unavailable").toLowerCase();
     if (g === "green") return '<span class="tag ok">GREEN</span>';
     if (g === "red") return '<span class="tag warn">RED</span>';
-    return '<span class="tag" style="color:#ffd36b;border-color:#ffd36b">YELLOW</span>';
+    if (g === "yellow") return '<span class="tag" style="color:#ffd36b;border-color:#ffd36b">YELLOW</span>';
+    return '<span class="tag">UNAVAILABLE</span>';
   }
 
   function roundBadge(info) {
-    if (!info) return '<span class="tag">0</span>';
-    var ok = info.status !== "unavailable";
-    var cls = ok ? "ok" : "warn";
-    var label = ok ? ("OK (" + (info.count || 0) + ")") : ("受限/不可用: " + (info.error || "unavailable"));
-    return '<span class="tag ' + cls + '">' + esc(label) + '</span>';
+    if (!info) return '<span class="tag warn">UNAVAILABLE</span>';
+    if (info.status === "unavailable") {
+      return '<span class="tag warn">' + esc("UNAVAILABLE: " + (info.error || "unavailable")) + '</span>';
+    }
+    if (info.status === "degraded") {
+      return '<span class="tag warn">' + esc("DEGRADED (" + (info.count || 0) + "): " + (info.error || "partial failure")) + '</span>';
+    }
+    return '<span class="tag ok">' + esc("OK (" + (info.count || 0) + ")") + '</span>';
+  }
+
+  function filterWarnings(warnings, prefixes) {
+    return (warnings || []).filter(function (w) {
+      var text = String(w || "");
+      return prefixes.some(function (p) { return text.indexOf(p) === 0; });
+    });
+  }
+
+  function numScore(val) {
+    return typeof val === "number" && !isNaN(val) ? val : 0;
+  }
+
+  function fmtScore(val) {
+    return typeof val === "number" && !isNaN(val) ? String(val) : "unavailable";
   }
 
   function renderCandidatesHtml(candidates) {
@@ -172,15 +191,15 @@
     }
     return candidates.map(function (c) {
       var s = c.scores || {};
-      var total = (s.activity || 0) + (s.responsiveness || 0) + (s.license || 0) +
-        (s.contribution || 0) + (s.fit || 0) + (s.quality || 0);
+      var total = numScore(s.activity) + numScore(s.responsiveness) + numScore(s.license) +
+        numScore(s.contribution) + numScore(s.fit) + numScore(s.quality);
       var repoLabel = c.url
         ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">' + esc(c.repo) + '</a>'
         : '<strong>' + esc(c.repo) + '</strong>';
       var starsText = c.stars != null ? String(c.stars) : "unavailable";
-      var scoreLine = "A:" + (s.activity || 0) + " R:" + (s.responsiveness || 0) +
-        " L:" + (s.license || 0) + " C:" + (s.contribution || 0) +
-        " F:" + (s.fit || 0) + " Q:" + (s.quality || 0) + " (总分 " + total + "/30)";
+      var scoreLine = "A:" + fmtScore(s.activity) + " R:" + fmtScore(s.responsiveness) +
+        " L:" + fmtScore(s.license) + " C:" + fmtScore(s.contribution) +
+        " F:" + fmtScore(s.fit) + " Q:" + fmtScore(s.quality) + " (总分 " + total + "/12)";
 
       return '<div class="card" style="margin-bottom:8px;background:var(--panel-2)">' +
         '<div class="verify-row" style="margin-bottom:6px">' +
@@ -256,15 +275,36 @@
     if (btnCopy) btnCopy.disabled = !md;
 
     var rounds = result.rounds || {};
-    var r1Info = rounds.round1_github_repos || (rounds.round1_github ? { status: "ok", count: rounds.round1_github.count || 0 } : null);
-    var r2Info = rounds.round2_npm || (rounds.round2_ecosystem ? {
-      status: "ok",
-      count: (rounds.round2_ecosystem.npm || []).length + (rounds.round2_ecosystem.crates || []).length + (rounds.round2_ecosystem.pypi || []).length
+    var warnings = Array.isArray(result.warnings) ? result.warnings : [];
+    var r1Warn = filterWarnings(warnings, ["round1:github"]);
+    var r2Warn = filterWarnings(warnings, ["round2:"]);
+    var r3HnWarn = filterWarnings(warnings, ["round3:hacker_news"]);
+    var r3IssWarn = filterWarnings(warnings, ["round3:github_issues"]);
+
+    var r1Info = rounds.round1_github_repos || rounds.github || (rounds.round1_github ? {
+      status: r1Warn.length ? ((rounds.round1_github.count || 0) > 0 ? "degraded" : "unavailable") : "ok",
+      count: rounds.round1_github.count || 0,
+      error: r1Warn.join("; ")
     } : null);
-    var r3HnInfo = rounds.round3_hn || null;
+    var r2Count = rounds.round2_ecosystem
+      ? (rounds.round2_ecosystem.npm || []).length + (rounds.round2_ecosystem.crates || []).length + (rounds.round2_ecosystem.pypi || []).length
+      : 0;
+    var r2Info = rounds.round2_npm || (rounds.round2_ecosystem ? {
+      status: r2Warn.length ? (r2Count > 0 ? "degraded" : "unavailable") : "ok",
+      count: r2Count,
+      error: r2Warn.join("; ")
+    } : null);
+    var r3HnCount = rounds.round3_people ? (rounds.round3_people.discussions || []).length : 0;
+    var r3HnInfo = rounds.round3_hn || (rounds.round3_people ? {
+      status: r3HnWarn.length ? (r3HnCount > 0 ? "degraded" : "unavailable") : "ok",
+      count: r3HnCount,
+      error: r3HnWarn.join("; ")
+    } : null);
+    var r3IssCount = rounds.round3_people ? (rounds.round3_people.github_issues || []).length : 0;
     var r3IssInfo = rounds.round3_github_issues || (rounds.round3_people ? {
-      status: "ok",
-      count: (rounds.round3_people.github_issues || []).length + (rounds.round3_people.discussions || []).length
+      status: r3IssWarn.length ? (r3IssCount > 0 ? "degraded" : "unavailable") : "ok",
+      count: r3IssCount,
+      error: r3IssWarn.join("; ")
     } : null);
 
     var packages = result.packages || ((rounds.round2_ecosystem || {}).npm) || [];
@@ -276,15 +316,27 @@
     var checklist = result.manual_checklist ||
       (typeof RBBBrowserResearch !== "undefined" ? RBBBrowserResearch.buildManualChecklist(result.need || "") : []);
 
-    var verdictCls = (result.verdict === "Use" || result.verdict === "Join")
+    var verdictCls = result.verdict === "Join"
       ? "ok"
-      : (result.verdict === "Build" ? "warn" : "");
+      : ((result.verdict === "Build" || result.verdict === "Unverified") ? "warn" : "");
+
+    var warningsBanner = warnings.length
+      ? ('<div class="card" style="margin:8px 0;border-color:#ffd36b;background:var(--panel-2)">' +
+          '<div class="verify-row" style="margin-bottom:4px">' +
+            '<span class="tag warn">UNAVAILABLE / DEGRADED (' + esc(warnings.length) + ')</span>' +
+            '<span class="v">部分检索源受限或失败，已按真实状态降级显示</span>' +
+          '</div>' +
+          warnings.map(function (w) {
+            return '<div style="font-size:12px;color:var(--muted);margin-top:2px">• ' + esc(w) + '</div>';
+          }).join("") +
+        '</div>')
+      : "";
 
     el("workbench-output").innerHTML =
       '<div style="margin-top:10px">' +
         '<div class="verify-row">' +
           '<span class="k">裁决结论</span>' +
-          '<span class="tag ' + verdictCls + '">' + esc(result.verdict || "Build") + '</span>' +
+          '<span class="tag ' + verdictCls + '">' + esc(result.verdict || "Unverified") + '</span>' +
           '<span class="tag">' + esc(modeLabel) + '</span>' +
           '<span class="v">' + esc(result.reason || "") + '</span>' +
         '</div>' +
@@ -295,10 +347,11 @@
         '</div>' +
         '<div class="verify-row">' +
           '<span class="k">三轮调研</span>' +
-          '<span class="v">轮1 GitHub: ' + roundBadge(r1Info) + ' · 轮2 npm: ' + roundBadge(r2Info) +
+          '<span class="v">轮1 GitHub: ' + roundBadge(r1Info) + ' · 轮2 生态: ' + roundBadge(r2Info) +
             ' · 轮3 HN: ' + roundBadge(r3HnInfo) + ' · Issues: ' + roundBadge(r3IssInfo) + '</span>' +
         '</div>' +
-        '<h3 style="font-size:12px;color:var(--muted);margin:14px 0 8px">轮 1 · GitHub 候选仓库（6 维评分与绿/黄/红闸门）</h3>' +
+        warningsBanner +
+        '<h3 style="font-size:12px;color:var(--muted);margin:14px 0 8px">轮 1 · GitHub 候选仓库（0–2 六维评分与可改性闸门）</h3>' +
         renderCandidatesHtml(result.candidates || []) +
         '<h3 style="font-size:12px;color:var(--muted);margin:14px 0 8px">轮 2 · npm 包生态匹配</h3>' +
         renderPackagesHtml(packages) +
@@ -421,7 +474,10 @@
           next_action: res.next_action,
           markdown: res.markdown || "",
           candidates: (latestResearch && latestResearch.candidates) || [],
-          rounds: (latestResearch && latestResearch.rounds) || {}
+          rounds: (latestResearch && latestResearch.rounds) || {},
+          warnings: (latestResearch && latestResearch.warnings) || [],
+          packages: (latestResearch && latestResearch.packages) || undefined,
+          manual_checklist: (latestResearch && latestResearch.manual_checklist) || undefined
         };
         renderResearchResult(merged, "本机服务 /api/research");
       }).catch(function () {

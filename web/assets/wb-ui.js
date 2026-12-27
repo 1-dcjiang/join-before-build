@@ -297,11 +297,15 @@
 
     if (css.trim()) {
       var styleBlock = "<style>\n" + css.replace(/<\/style>/gi, "<\\/style>") + "\n</style>\n";
-      html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, styleBlock + "</head>") : (styleBlock + html);
+      html = /<\/head>/i.test(html)
+        ? html.replace(/<\/head>/i, function () { return styleBlock + "</head>"; })
+        : (styleBlock + html);
     }
     if (js.trim()) {
       var scriptBlock = "<script>\n" + js.replace(/<\/script>/gi, "<\\/script>") + "\n</script>\n";
-      html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, scriptBlock + "</body>") : (html + scriptBlock);
+      html = /<\/body>/i.test(html)
+        ? html.replace(/<\/body>/i, function () { return scriptBlock + "</body>"; })
+        : (html + scriptBlock);
     }
     return html;
   }

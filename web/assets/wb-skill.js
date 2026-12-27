@@ -87,17 +87,97 @@
     return out;
   }
 
-  function parseFrontmatter(text) {
+  function parseFrontmatterEntries(text) {
     var norm = String(text || "").replace(/\r\n/g, "\n");
     var m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(norm);
     if (!m) return null;
-    var fm = {};
-    m[1].split("\n").forEach(function (ln) {
+    var lines = m[1].split("\n");
+    var entries = [];
+    var i = 0;
+    while (i < lines.length) {
+      var ln = lines[i];
+      if (!ln.trim() || ln.trim()[0] === "#") {
+        i += 1;
+        continue;
+      }
       var idx = ln.indexOf(":");
       if (idx > 0 && ln[0] !== " " && ln[0] !== "\t") {
-        fm[ln.slice(0, idx).trim()] = ln.slice(idx + 1).trim();
+        var key = ln.slice(0, idx).trim();
+        var rest = ln.slice(idx + 1).trim();
+        var rawLines = [ln];
+        var contLines = [];
+        var j = i + 1;
+        while (j < lines.length) {
+          var nxt = lines[j];
+          if (nxt.trim() === "") {
+            var k = j + 1;
+            while (k < lines.length && lines[k].trim() === "") k += 1;
+            if (k < lines.length && (lines[k][0] === " " || lines[k][0] === "\t")) {
+              rawLines.push(nxt);
+              contLines.push("");
+              j += 1;
+              continue;
+            }
+            break;
+          }
+          if (nxt[0] === " " || nxt[0] === "\t") {
+            rawLines.push(nxt);
+            contLines.push(nxt);
+            j += 1;
+          } else {
+            break;
+          }
+        }
+        var val = rest;
+        if (/^[>|][+-]?$/.test(rest)) {
+          var minIndent = Infinity;
+          contLines.forEach(function (cl) {
+            if (cl.trim()) {
+              var sp = cl.match(/^[ \t]*/)[0].length;
+              if (sp < minIndent) minIndent = sp;
+            }
+          });
+          if (!isFinite(minIndent)) minIndent = 0;
+          var stripped = contLines.map(function (cl) {
+            return cl.trim() ? cl.slice(minIndent) : "";
+          });
+          if (rest[0] === "|") {
+            val = stripped.join("\n").trim();
+          } else {
+            var paras = [];
+            var cur = [];
+            stripped.forEach(function (sl) {
+              if (!sl.trim()) {
+                if (cur.length) { paras.push(cur.join(" ")); cur = []; }
+              } else {
+                cur.push(sl.trim());
+              }
+            });
+            if (cur.length) paras.push(cur.join(" "));
+            val = paras.join("\n").trim();
+          }
+        } else if (contLines.length > 0) {
+          var parts = rest ? [rest] : [];
+          contLines.forEach(function (cl) {
+            if (cl.trim()) parts.push(cl.trim());
+          });
+          val = parts.join(" ").trim();
+        }
+        entries.push({ key: key, value: val, rawLines: rawLines, isMultiline: rawLines.length > 1 || /^[>|][+-]?$/.test(rest) });
+        i = j;
+      } else {
+        i += 1;
       }
-    });
+    }
+    return entries;
+  }
+
+  function parseFrontmatter(text) {
+    var entries = parseFrontmatterEntries(text);
+    if (!entries) return null;
+    var fm = {};
+    entries.forEach(function (e) { fm[e.key] = e.value; });
+    Object.defineProperty(fm, "__entries", { enumerable: false, value: entries });
     return fm;
   }
 
@@ -387,36 +467,64 @@
         actions.push("补齐标准 YAML frontmatter");
       } else {
         var changed = false;
+        var entries = (fm.__entries || []).map(function (e) {
+          return { key: e.key, value: e.value, rawLines: e.rawLines.slice(), isMultiline: e.isMultiline };
+        });
+        function findEntry(key) {
+          for (var ei = 0; ei < entries.length; ei++) {
+            if (entries[ei].key === key) return entries[ei];
+          }
+          return null;
+        }
+
         var fixedName = fm.name ? slugify(fm.name) : slugify(fallbackName || "my-ai-skill");
-        if (fixedName !== fm.name) {
-          fm.name = fixedName;
+        var nameEntry = findEntry("name");
+        if (!nameEntry) {
+          entries.unshift({ key: "name", value: fixedName, rawLines: ["name: " + fixedName] });
+          changed = true;
+          actions.push("修正 name 为 kebab-case：" + fixedName);
+        } else if (fixedName !== fm.name) {
+          nameEntry.value = fixedName;
+          nameEntry.rawLines = ["name: " + fixedName];
           changed = true;
           actions.push("修正 name 为 kebab-case：" + fixedName);
         }
+
+        var descEntry = findEntry("description");
         var fixedDesc = fm.description || ("Execute " + fixedName + " reliably with structured verification.");
-        if (fixedDesc.length > 500) {
-          fixedDesc = fixedDesc.slice(0, 497) + "...";
-          changed = true;
-          actions.push("截断 description 至 500 字符内");
-        } else if (!fm.description) {
+        if (!descEntry || !fm.description) {
+          if (descEntry) {
+            descEntry.value = fixedDesc;
+            descEntry.rawLines = ["description: " + fixedDesc];
+          } else {
+            entries.push({ key: "description", value: fixedDesc, rawLines: ["description: " + fixedDesc] });
+          }
           changed = true;
           actions.push("补齐缺失的 description");
+        } else if (fixedDesc.length > 500) {
+          fixedDesc = fixedDesc.slice(0, 497) + "...";
+          descEntry.value = fixedDesc;
+          descEntry.rawLines = ["description: " + fixedDesc];
+          changed = true;
+          actions.push("截断 description 至 500 字符内");
         }
-        fm.description = fixedDesc;
-        if (!fm.license) {
-          fm.license = "MIT";
+
+        var licEntry = findEntry("license");
+        if (!licEntry || !fm.license) {
+          if (licEntry) {
+            licEntry.value = "MIT";
+            licEntry.rawLines = ["license: MIT"];
+          } else {
+            entries.push({ key: "license", value: "MIT", rawLines: ["license: MIT"] });
+          }
           changed = true;
           actions.push("补齐默认 license: MIT");
         }
+
         if (changed) {
-          var fmLines = ["---", "name: " + fm.name];
-          if (fm.version) fmLines.push("version: " + fm.version);
-          fmLines.push("license: " + fm.license);
-          fmLines.push("description: " + fm.description);
-          Object.keys(fm).forEach(function (k) {
-            if (k !== "name" && k !== "version" && k !== "license" && k !== "description") {
-              fmLines.push(k + ": " + fm[k]);
-            }
+          var fmLines = ["---"];
+          entries.forEach(function (e) {
+            e.rawLines.forEach(function (rl) { fmLines.push(rl); });
           });
           fmLines.push("---");
           files["SKILL.md"] = fmLines.join("\n") + "\n\n" + body.replace(/^\n+/, "");
@@ -425,6 +533,19 @@
     }
 
     return { files: files, actions: actions };
+  }
+
+  function extractInvariantsBlock(text) {
+    var src = String(text || "");
+    var mBegin = /<!--\s*RBB:INVARIANTS:BEGIN\s*-->[\s\S]*?<!--\s*RBB:INVARIANTS:END\s*-->/.exec(src);
+    if (mBegin) {
+      return { block: mBegin[0], start: mBegin.index, end: mBegin.index + mBegin[0].length };
+    }
+    var mPlain = /<!--\s*RBB:INVARIANTS\s*-->[\s\S]*?<!--\s*\/RBB:INVARIANTS\s*-->/.exec(src);
+    if (mPlain) {
+      return { block: mPlain[0], start: mPlain.index, end: mPlain.index + mPlain[0].length };
+    }
+    return null;
   }
 
   function compileForHost(skillMd, host, allFiles) {
@@ -437,6 +558,7 @@
     var variant = h.variant || "skill_dir";
     var budget = h.budget || null;
     var trimmed = [];
+    var guardrailOverflow = false;
     var outText = text;
     var filename = "SKILL.md";
 
@@ -461,11 +583,44 @@
       outText = "<!-- Generated for " + h.name + " (" + h.slug + ") -->\n\n# " + slug + "\n\n" + desc + "\n\n" + body + "\n";
     } else if (variant === "chat_prompt") {
       filename = h.slug + "-prompt.txt";
-      var rawPrompt = "# " + slug + "\n\n" + desc + "\n\n" + body + "\n";
+      var header = "# " + slug + "\n\n" + desc + "\n\n";
+      var rawPrompt = header + body + "\n";
       var limit = (budget && budget.limit) || 1500;
       if (rawPrompt.length > limit) {
-        outText = rawPrompt.slice(0, Math.max(80, limit - 24)).trimEnd() + "\n[trimmed to fit budget]\n";
-        trimmed.push("body-tail");
+        var inv = extractInvariantsBlock(body);
+        if (inv) {
+          var beforeInv = body.slice(0, inv.start).trim();
+          var afterInv = body.slice(inv.end).trim();
+          var coreWithHeader = header + inv.block + "\n";
+          if (coreWithHeader.length > limit) {
+            var compactCore = "# " + slug + "\n\n" + inv.block + "\n";
+            if (compactCore.length <= limit) {
+              outText = compactCore;
+              if (desc || beforeInv || afterInv) trimmed.push("non-invariant-sections");
+            } else {
+              outText = coreWithHeader;
+              if (beforeInv || afterInv) trimmed.push("non-invariant-sections");
+              guardrailOverflow = true;
+            }
+          } else {
+            var remaining = limit - coreWithHeader.length - 44;
+            var extraBefore = "";
+            if (beforeInv && remaining > 40) {
+              extraBefore = beforeInv.slice(0, Math.floor(remaining / 2)).trim();
+            }
+            var tailBudget = remaining - (extraBefore ? extraBefore.length + 2 : 0);
+            var extraAfter = (afterInv && tailBudget > 40) ? afterInv.slice(0, tailBudget).trim() : "";
+            outText = header +
+              (extraBefore ? (extraBefore + "\n\n") : "") +
+              inv.block +
+              (extraAfter ? ("\n\n" + extraAfter) : "") +
+              "\n[trimmed non-invariant sections to fit budget]\n";
+            trimmed.push("body-tail");
+          }
+        } else {
+          outText = rawPrompt.slice(0, Math.max(80, limit - 24)).trimEnd() + "\n[trimmed to fit budget]\n";
+          trimmed.push("body-tail");
+        }
       } else {
         outText = rawPrompt;
       }
@@ -498,6 +653,7 @@
       bytes: utf8Len(outText),
       sha256: sha256(outText),
       trimmed: trimmed,
+      guardrailOverflow: guardrailOverflow,
       budget: {
         field: budget ? budget.field : "file",
         unit: budget ? budget.unit : "chars",
@@ -587,7 +743,7 @@
     steps.push({
       step: 5,
       id: "dry_compile",
-      label: "多宿主沙箱试编译",
+      label: "多宿主静态干运行试编译",
       status: compiledList.length ? "pass" : "fail",
       owner: "author",
       detail: compiledList.length ? ("已试编译 " + compiledList.length + " 个代表宿主（A/B/C/D 全覆盖）") : "缺少 SKILL.md，跳过编译"
@@ -618,7 +774,7 @@
     steps.push({
       step: 7,
       id: "script_smoke",
-      label: "脚本静态护栏检查（不执行第三方代码）",
+      label: "静态干运行检查（不执行第三方代码）",
       status: badScripts.length ? "fail" : "pass",
       owner: "author",
       detail: badScripts.length ? badScripts.join("; ") : ("静态检查 " + scriptFiles.length + " 个脚本文件通过")

@@ -108,7 +108,7 @@ class TestEvidenceHTTPServer(unittest.TestCase):
         self.assertTrue(disc["queries"])
         self.assertEqual(disc["candidates"][0]["repo"], "acme/autoclip")
 
-        # 2. /api/score
+        # 2. /api/score (code not audited yet -> gate is unavailable)
         status, scored = _request_json(
             self.base_url,
             "/api/score",
@@ -116,15 +116,26 @@ class TestEvidenceHTTPServer(unittest.TestCase):
             body={"repo": "acme/autoclip", "need": "video highlight clipper"},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(scored["gate"], "green")
+        self.assertEqual(scored["gate"], "unavailable")
         self.assertIn("activity", scored["evidence"])
 
-        # 3. /api/verdict
-        status, verd = _request_json(
+        # 3. /api/verdict (unaudited candidate -> Unverified/run_audit; green audited -> Join)
+        status, unverified_verd = _request_json(
             self.base_url,
             "/api/verdict",
             method="POST",
             body={"candidates": [scored["candidate"]], "need": "video highlight clipper"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(unverified_verd["verdict"], "Unverified")
+        self.assertEqual(unverified_verd["next_action"]["kind"], "run_audit")
+
+        green_candidate = {**scored["candidate"], "gate": "green"}
+        status, verd = _request_json(
+            self.base_url,
+            "/api/verdict",
+            method="POST",
+            body={"candidates": [green_candidate], "need": "video highlight clipper"},
         )
         self.assertEqual(status, 200)
         self.assertEqual(verd["verdict"], "Join")
@@ -167,6 +178,70 @@ class TestEvidenceHTTPServer(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(bad_ver["ok"])
         self.assertIn("missing_invariants_block", bad_ver["issues"])
+
+    def test_recheck_rate_limit_unavailable_and_archived_stale_and_verdict_warnings(self):
+        # Verdict with empty candidates + warnings -> Unverified (never Build)
+        status, warn_verd = _request_json(
+            self.base_url,
+            "/api/verdict",
+            method="POST",
+            body={
+                "candidates": [],
+                "need": "video highlight clipper",
+                "warnings": ["round1:github(q): rate_limited(http 403)"],
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(warn_verd["verdict"], "Unverified")
+        self.assertEqual(warn_verd["next_action"]["kind"], "manual_checklist")
+
+        _, scored = _request_json(
+            self.base_url,
+            "/api/score",
+            method="POST",
+            body={"repo": "acme/autoclip", "need": "video highlight clipper"},
+        )
+        _, verd = _request_json(
+            self.base_url,
+            "/api/verdict",
+            method="POST",
+            body={"candidates": [scored["candidate"]], "need": "video highlight clipper"},
+        )
+
+        # Rate-limited refresh -> status == "unavailable", stale == False
+        limited_svc = EvidenceService(
+            gh_repo=lambda repo, cache=None: (
+                {
+                    "repo": repo,
+                    "stars": "unavailable",
+                    "pushed_at": "unavailable",
+                    "license": "unavailable",
+                    "error": "rate_limited(http 403)",
+                },
+                "rate_limited(http 403)",
+            )
+        )
+        limited_res = limited_svc.recheck({"markdown": verd["markdown"]})
+        self.assertFalse(limited_res["stale"])
+        self.assertEqual(limited_res["candidates"][0]["status"], "unavailable")
+
+        # Archived flip -> status == "stale", reason includes "archived"
+        archived_svc = EvidenceService(
+            gh_repo=lambda repo, cache=None: (
+                {
+                    "repo": repo,
+                    "stars": 1400,
+                    "pushed_at": "2026-12-20T00:00:00Z",
+                    "license": "MIT",
+                    "archived": True,
+                },
+                None,
+            )
+        )
+        archived_res = archived_svc.recheck({"markdown": verd["markdown"]})
+        self.assertTrue(archived_res["stale"])
+        self.assertEqual(archived_res["candidates"][0]["status"], "stale")
+        self.assertIn("archived", archived_res["candidates"][0]["reason"])
 
     def test_bearer_token_enforcement(self):
         secured = EvidenceHTTPServer(("127.0.0.1", 0), self.svc, auth_token="top-secret")

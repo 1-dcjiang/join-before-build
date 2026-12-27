@@ -102,7 +102,10 @@ class TestMcpServer(unittest.TestCase):
             }
         )
         assert verdict_resp is not None
-        self.assertIn(verdict_resp["result"]["structuredContent"]["verdict"], {"Join", "Extend", "Fork", "Build"})
+        self.assertIn(
+            verdict_resp["result"]["structuredContent"]["verdict"],
+            {"Join", "Extend", "Fork", "Build", "Unverified"},
+        )
 
         # 3. rbb_pack
         pack_resp = self.server.handle_request(

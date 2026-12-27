@@ -111,6 +111,27 @@ def search_repositories(
     return items, None
 
 
+def _has_welcome_open_issue(issues_data: Any) -> bool | str:
+    """Return True only when at least one open non-PR issue carries a PR-welcome label."""
+    if not isinstance(issues_data, list):
+        return "unavailable"
+    for issue in issues_data:
+        if not isinstance(issue, dict) or issue.get("pull_request"):
+            continue
+        label_names = {
+            str(lb.get("name", "")).lower()
+            for lb in (issue.get("labels") or [])
+            if isinstance(lb, dict)
+        }
+        if any(
+            kw in name
+            for name in label_names
+            for kw in ("good first issue", "help wanted", "pr welcome", "contributions welcome")
+        ):
+            return True
+    return False
+
+
 def fetch_repository(
     repo: str,
     *,
@@ -151,15 +172,8 @@ def fetch_repository(
         files = community.get("files") or {}
         has_contributing = bool(files.get("contributing"))
 
-    labels_data, _ = fetcher(f"{API_BASE}/repos/{cleaned}/labels?per_page=30")
-    prs_welcome: bool | str = "unavailable"
-    if isinstance(labels_data, list):
-        label_names = {str(item.get("name", "")).lower() for item in labels_data if isinstance(item, dict)}
-        prs_welcome = any(
-            kw in name
-            for name in label_names
-            for kw in ("good first issue", "help wanted", "pr welcome", "contributions welcome")
-        )
+    issues_data, _ = fetcher(f"{API_BASE}/repos/{cleaned}/issues?state=open&per_page=30")
+    prs_welcome: bool | str = True if has_contributing is True else _has_welcome_open_issue(issues_data)
 
     lic = meta.get("license") or {}
     record = {
