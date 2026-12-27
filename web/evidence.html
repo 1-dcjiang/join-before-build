@@ -51,19 +51,28 @@
     </div>
 
     <div id="workbench-section" class="block">
-      <h2>本机证据台（需启动 <code>python -m server.app</code>）</h2>
+      <h2>调研与裁决工作台（支持本机 <code>127.0.0.1:8787</code> 与浏览器直连免后端模式）</h2>
       <div class="card">
         <div class="path-row">
           <input id="need-input" class="search" type="text" placeholder="输入需求（例如：video highlight clipper）" style="flex:1">
-          <button id="btn-discover" class="btn" type="button">检索并打分</button>
-          <button id="btn-export-md" class="btn" type="button" disabled>导出 verdict.md</button>
+          <button id="btn-discover" class="btn" type="button">三轮调研并打分</button>
+          <button id="btn-copy-md" class="btn" type="button" disabled>复制 verdict.md</button>
+          <button id="btn-export-md" class="btn" type="button" disabled>下载 verdict.md</button>
         </div>
         <div id="workbench-status" class="hint" style="margin:6px 0;font-size:12px;color:var(--muted)">
-          静态离线模式（file://）零网络请求；通过 <code>http://127.0.0.1:8787/evidence.html</code> 访问时可直接调用本机检索与裁决接口。
+          页面加载零网络请求。点击「三轮调研并打分」后，本机服务（<code>http://127.0.0.1:8787</code>）优先调用 <code>/api/*</code>；离线打开（<code>file://</code>）或静态托管时自动切换为浏览器直连 GitHub / npm / HN 三轮调研。
         </div>
+        <details class="trimmed" style="margin:8px 0">
+          <summary>可选：配置本机保存的 GitHub Token（仅存浏览器本地，提升每小时 60 → 5000 次 API 配额）</summary>
+          <div class="path-row" style="margin-top:8px;margin-bottom:0">
+            <input id="gh-token-input" class="search" type="password" autocomplete="off" placeholder="ghp_...（可选，留空也可匿名直连）" style="flex:1">
+            <button id="btn-save-token" class="btn" type="button">保存 Token</button>
+            <button id="btn-clear-token" class="btn" type="button">清除</button>
+          </div>
+        </details>
         <div id="workbench-output"></div>
         <details class="trimmed" style="margin-top:12px">
-          <summary>深度审计候选仓库（7 项可改性检测 + 红旗/Prompt 注入扫描 + 许可证台账）</summary>
+          <summary>深度审计候选仓库（7 项可改性检测 + 红旗/Prompt 注入扫描 + 许可证台账，需本机服务）</summary>
           <div class="path-row" style="margin-top:8px">
             <input id="audit-repo-input" class="search" type="text" placeholder="GitHub 仓库（owner/name）或本地路径" style="flex:1">
             <button id="btn-audit" class="btn" type="button">执行深度审计</button>
@@ -71,7 +80,7 @@
           <div id="audit-output" style="margin-top:8px"></div>
         </details>
         <details class="trimmed" style="margin-top:12px">
-          <summary>粘贴已有 verdict.md 回填复核过期状态</summary>
+          <summary>粘贴已有 verdict.md 回填复核过期状态（支持浏览器直连实时核查）</summary>
           <textarea id="recheck-input" class="search" rows="5" style="margin-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder="粘贴包含 RBB:VERDICT:JSON 块的 verdict.md"></textarea>
           <div style="margin-top:8px">
             <button id="btn-recheck" class="btn" type="button">回填复核</button>
@@ -84,6 +93,8 @@
 </div>
 
 <script src="assets/evidence.js"></script>
+<script src="assets/studio-core.js"></script>
+<script src="assets/browser-research.js"></script>
 <script src="assets/evidence-ui.js"></script>
 </body>
 </html>

@@ -78,20 +78,26 @@ tests/fixtures/gh_search_repos.json    recorded `gh search repos --json` output 
 CHANGELOG.md                           version history
 ```
 
-## Rule compare console
+## Turnkey Multi-Workbench Studio & Rule Console
 
-`web/` is a static, zero-dependency site (`file://` and GitHub Pages ready, zero external CDN requests) backed by the compiled 54-host registry (`hosts.registry.json`):
+`web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host registry (`hosts.registry.json`) and 6 browser-native engines:
 
-- `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, downloadable artifacts, real SHA-256 self-check, and quick C-class paste drawer.
+- `web/workshop.html` — **Multi-Workbench AI Studio** (switch between **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, and **Plugin · 6 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify**; local-only BYOK API configuration for DeepSeek / OpenAI / OpenRouter / Gemini / Anthropic / Ollama / Custom; 1-click AI Bridge snippets so your own Claude Code / Cursor / Codex / DSH / Chat AI can drive the tool; multi-file editor, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles).
+- `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, 1-click `.zip` install bundle download, real SHA-256 self-check, and quick C-class paste drawer.
 - `web/compare.html` — segment-aligned diff across hosts. A green banner means the rule body is verbatim-identical everywhere and only packaging differs; a red banner means a rule body was edited.
-- `web/evidence.html` — offline verification evidence board + optional local workbench when served via `python -m server.app`.
-- `web/workshop.html` — Universal AI Skill Workshop (one-sentence scaffold, strict multi-host check, 7-step dry-run sandbox, and 54-host packager for DSH, Claude Code, Codex, Cursor, ChatGPT/GPTs, Gemini, DeepSeek, Doubao, Dify, etc.).
+- `web/evidence.html` — offline verification evidence board + browser-direct 3-round research (GitHub / npm / HN + `verdict.md` export & staleness recheck even under `file://`) + optional local server mode via `python start.py`.
 
-Open locally:
+Open directly in a browser (zero backend needed) or launch the local turnkey Studio (`127.0.0.1:8787`):
 
 ```bash
-open web/index.html        # macOS
-start web\index.html       # Windows
+# Option 1: Zero-backend static open
+open web/workshop.html     # macOS
+start web\workshop.html    # Windows
+
+# Option 2: Turnkey local server + auto-open Studio + MCP configs
+start.cmd                  # Windows (double-click or CLI)
+./start.sh                 # macOS / Linux
+python start.py --print-mcp  # Print ready-to-paste Claude / Cursor / Codex / DSH MCP configs
 ```
 
 ## Compiler, local evidence workbench & MCP
