@@ -80,6 +80,8 @@ class TestThreeRoundResearch(unittest.TestCase):
         self.assertEqual(len(dossier["rounds"]["round3_people"]["discussions"]), 1)
         self.assertGreaterEqual(len(dossier["manual_checklist"]), 7)
         self.assertTrue(dossier["needs_wider_search"])
+        self.assertTrue(dossier["search_complete"])
+        self.assertFalse(dossier["search_failed"])
 
     def test_offline_degradation_never_invents_candidates_and_returns_checklist(self):
         dossier = run_three_round_research(
@@ -92,19 +94,21 @@ class TestThreeRoundResearch(unittest.TestCase):
             hn_search=lambda q, **kw: ([], "network_error(URLError)"),
         )
         self.assertEqual(dossier["candidates"], [])
+        self.assertFalse(dossier["search_complete"])
         self.assertTrue(dossier["search_failed"])
         self.assertTrue(dossier["warnings"])
         self.assertGreaterEqual(len(dossier["manual_checklist"]), 7)
         verdict = decide_verdict(
             dossier["candidates"],
             need="obsidian note sync",
+            search_complete=dossier["search_complete"],
             search_failed=dossier["search_failed"],
             warnings=dossier["warnings"],
         )
         self.assertEqual(verdict["verdict"], "Unverified")
         self.assertEqual(verdict["next_action"]["kind"], "manual_checklist")
 
-    def test_chinese_query_without_hints_scores_zero_fit_on_unrelated_repo(self):
+    def test_chinese_query_without_hints_marks_fit_unavailable_and_unverified(self):
         dossier = run_three_round_research(
             "给猫咪算命的占卜小程序",
             gh_search=lambda q, **kw: (
@@ -131,9 +135,75 @@ class TestThreeRoundResearch(unittest.TestCase):
         )
         self.assertEqual(len(dossier["candidates"]), 1)
         cand = dossier["candidates"][0]
-        self.assertEqual(cand["scores"]["fit"], 0)
+        self.assertEqual(cand["scores"]["fit"], "unavailable")
         self.assertEqual(cand["gate"], "unavailable")
-        self.assertNotEqual(decide_verdict(dossier["candidates"], need=dossier["need"])["verdict"], "Join")
+        verdict = decide_verdict(
+            dossier["candidates"],
+            need=dossier["need"],
+            search_complete=dossier["search_complete"],
+            search_failed=dossier["search_failed"],
+            warnings=dossier["warnings"],
+        )
+        self.assertEqual(verdict["verdict"], "Unverified")
+        self.assertNotEqual(verdict["verdict"], "Join")
+        self.assertNotEqual(verdict["verdict"], "Build")
+
+    def test_mixed_cjk_ascii_query_with_tool_hint_still_marks_unmatched_english_unavailable(self):
+        dossier = run_three_round_research(
+            "做一个 markdown 表格工具",
+            gh_search=lambda q, **kw: (
+                [
+                    {
+                        "repo": "owner/table-generator",
+                        "url": "https://github.com/owner/table-generator",
+                        "description": "Generate HTML tables",
+                        "stars": 500,
+                        "pushed_at": "2026-12-20T00:00:00Z",
+                        "license": "MIT",
+                        "open_issues": 4,
+                        "archived": False,
+                        "topics": ["tables"],
+                    }
+                ],
+                None,
+            ),
+            gh_issues=lambda q, **kw: ([], None),
+            npm_search=lambda q, **kw: ([], None),
+            crates_search=lambda q, **kw: ([], None),
+            pypi_lookup=lambda n, **kw: (None, None),
+            hn_search=lambda q, **kw: ([], None),
+        )
+        cand = dossier["candidates"][0]
+        self.assertEqual(cand["scores"]["fit"], "unavailable")
+        verdict = decide_verdict(
+            dossier["candidates"],
+            need=dossier["need"],
+            search_complete=dossier["search_complete"],
+            search_failed=dossier["search_failed"],
+            warnings=dossier["warnings"],
+        )
+        self.assertEqual(verdict["verdict"], "Unverified")
+
+    def test_round2_failure_sets_search_failed_true(self):
+        dossier = run_three_round_research(
+            "pomodoro timer",
+            gh_search=lambda q, **kw: ([], None),
+            gh_issues=lambda q, **kw: ([], None),
+            npm_search=lambda q, **kw: ([], "network_error(URLError)"),
+            crates_search=lambda q, **kw: ([], None),
+            pypi_lookup=lambda n, **kw: (None, None),
+            hn_search=lambda q, **kw: ([], None),
+        )
+        self.assertFalse(dossier["search_complete"])
+        self.assertTrue(dossier["search_failed"])
+        verdict = decide_verdict(
+            dossier["candidates"],
+            need=dossier["need"],
+            search_complete=dossier["search_complete"],
+            search_failed=dossier["search_failed"],
+            warnings=dossier["warnings"],
+        )
+        self.assertEqual(verdict["verdict"], "Unverified")
 
 
 if __name__ == "__main__":

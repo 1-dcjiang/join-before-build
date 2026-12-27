@@ -8,7 +8,12 @@ import unittest
 from pathlib import Path
 
 from server.cache import DiskCache
-from server.providers.github import build_queries, fetch_repository, search_repositories
+from server.providers.github import (
+    build_queries,
+    fetch_repository,
+    fetch_repository_deep,
+    search_repositories,
+)
 from server.providers.licenses import assess_license
 from server.providers.packages import lookup_pypi, search_npm
 from server.scoring import (
@@ -94,7 +99,7 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         self.assertEqual(pkg["version"], "2.0.0")
 
     def test_verdict_rules_and_schema_compliance(self):
-        now = dt.datetime(2026, 12, 26, tzinfo=dt.UTC)
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
         base_raw = {
             "repo": "acme/autoclip",
             "url": "https://github.com/acme/autoclip",
@@ -127,8 +132,12 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         red_cand = {**green_cand, "gate": "red"}
         self.assertEqual(decide_verdict([red_cand], need="video highlight clipper")["verdict"], "Fork")
 
-        # No candidates and no search errors -> Build with explicit reason.
-        empty_dec = decide_verdict([], need="unique internal tool")
+        # No candidates: fail-closed to Unverified by default; Build only when search_complete=True.
+        empty_unverified = decide_verdict([], need="unique internal tool")
+        self.assertEqual(empty_unverified["verdict"], "Unverified")
+        self.assertEqual(empty_unverified["next_action"]["kind"], "manual_checklist")
+
+        empty_dec = decide_verdict([], need="unique internal tool", search_complete=True)
         self.assertEqual(empty_dec["verdict"], "Build")
         self.assertIn("不可复用原因 / Not reusable because:", empty_dec["reason"])
 
@@ -163,8 +172,31 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         self.assertEqual(dec2["verdict"], "Unverified")
         self.assertEqual(dec2["next_action"]["kind"], "manual_checklist")
 
-    def test_chinese_query_with_unrelated_popular_repo_scores_fit_zero_and_no_join(self):
-        now = dt.datetime(2026, 12, 26, tzinfo=dt.UTC)
+        # Non-empty mismatched/unlicensed candidates with search failure MUST NOT return Build -> Unverified.
+        mismatched = score_candidate(
+            {
+                "repo": "acme/unrelated",
+                "description": "totally different domain",
+                "stars": 100,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 1,
+            },
+            need="video clipper",
+            gate_override="green",
+        )
+        self.assertEqual(mismatched["scores"]["fit"], 0)
+        dec3 = decide_verdict([mismatched], need="video clipper", search_failed=True)
+        self.assertEqual(dec3["verdict"], "Unverified")
+        dec4 = decide_verdict(
+            [mismatched],
+            need="video clipper",
+            warnings=["round2:npm: network_error(URLError)"],
+        )
+        self.assertEqual(dec4["verdict"], "Unverified")
+
+    def test_chinese_query_with_english_repo_scores_fit_unavailable_and_unverified(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
         unrelated = score_candidate(
             {
                 "repo": "facebook/react",
@@ -181,13 +213,116 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
             gate_override="green",
             now=now,
         )
-        self.assertEqual(unrelated["scores"]["fit"], 0)
-        dec = decide_verdict([unrelated], need="帮我做一个给猫咪算命的占卜小程序")
+        self.assertEqual(unrelated["scores"]["fit"], "unavailable")
+        self.assertIn("unavailable", unrelated["evidence"]["fit"])
+        dec = decide_verdict([unrelated], need="帮我做一个给猫咪算命的占卜小程序", search_complete=True)
         self.assertNotEqual(dec["verdict"], "Join")
-        self.assertEqual(dec["verdict"], "Build")
+        self.assertNotEqual(dec["verdict"], "Build")
+        self.assertEqual(dec["verdict"], "Unverified")
+
+        relevant_english = score_candidate(
+            {
+                "repo": "actualbudget/actual",
+                "description": "A local-first personal finance app",
+                "stars": 18000,
+                "pushed_at": "2026-12-25T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 50,
+                "topics": ["finance", "budgeting"],
+            },
+            need="帮我做一个本地个人记账软件",
+            now=now,
+        )
+        self.assertEqual(relevant_english["scores"]["fit"], "unavailable")
+        dec_rel = decide_verdict([relevant_english], need="帮我做一个本地个人记账软件", search_complete=True)
+        self.assertEqual(dec_rel["verdict"], "Unverified")
+
+    def test_fit_stopwords_and_word_boundary_matching(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        tool_repo = {
+            "repo": "acme/tool",
+            "description": "A generic tool to format go-like syntax",
+            "stars": 500,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 3,
+            "topics": ["golang", "argo"],
+        }
+        # Stopword "to" must NEVER match "tool"
+        stopword_scored = score_candidate(tool_repo, need="to", now=now)
+        self.assertEqual(stopword_scored["scores"]["fit"], 0)
+
+        # Word boundary prevents "go" from matching "golang" or "argo"
+        boundary_scored = score_candidate(
+            {
+                "repo": "acme/argo",
+                "description": "golang workflow engine",
+                "stars": 500,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 3,
+                "topics": ["golang"],
+            },
+            need="go",
+            now=now,
+        )
+        self.assertEqual(boundary_scored["scores"]["fit"], 0)
+
+    def test_gate_unavailable_consistently_returns_unverified_for_low_and_high_scores(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        low_score = score_candidate(
+            {
+                "repo": "acme/small-plugin",
+                "description": "video clipper plugin",
+                "stars": 12,
+                "pushed_at": "2025-02-01T00:00:00Z",  # > 365d -> activity=0
+                "license": "MIT",
+                "open_issues": "unavailable",
+                "topics": ["plugin"],
+            },
+            need="video clipper",
+            now=now,
+        )
+        self.assertEqual(low_score["gate"], "unavailable")
+        dec_low = decide_verdict([low_score], need="video clipper", search_complete=True)
+        self.assertEqual(dec_low["verdict"], "Unverified")
+        self.assertEqual(dec_low["next_action"]["kind"], "run_audit")
+
+    def test_deep_fetch_releases_failure_returns_unavailable_and_collects_warnings(self):
+        def partial_fail_fetcher(url: str):
+            if url.endswith("/repos/acme/clipper"):
+                return {
+                    "full_name": "acme/clipper",
+                    "html_url": "https://github.com/acme/clipper",
+                    "stargazers_count": 200,
+                    "pushed_at": "2026-12-20T00:00:00Z",
+                    "license": {"spdx_id": "MIT"},
+                    "open_issues_count": 2,
+                    "archived": False,
+                }, None
+            if "/releases" in url:
+                return None, "rate_limited(http 403)"
+            if "/pulls" in url:
+                return None, "network_error(TimeoutError)"
+            if "/actions/runs" in url:
+                return {"workflow_runs": []}, None
+            if url.endswith("/contents"):
+                return [{"name": "README.md"}], None
+            if url.endswith("/readme"):
+                return None, "http_404"
+            return {}, None
+
+        deep, err = fetch_repository_deep("acme/clipper", fetcher=partial_fail_fetcher)
+        self.assertIsNone(err)
+        self.assertEqual(deep["releases_count"], "unavailable")
+        self.assertEqual(deep["latest_release"], "unavailable")
+        self.assertEqual(deep["recent_merged_prs"], "unavailable")
+        self.assertTrue(any("releases:" in w for w in deep["warnings"]))
+        self.assertTrue(any("pulls:" in w for w in deep["warnings"]))
+        self.assertTrue(any("readme:" in w for w in deep["warnings"]))
 
     def test_unlicensed_first_repo_does_not_mask_second_mit_repo_and_agpl_scores_one(self):
-        now = dt.datetime(2026, 12, 26, tzinfo=dt.UTC)
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
         noassert = score_candidate(
             {
                 "repo": "big/unlicensed",
@@ -283,7 +418,7 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         self.assertTrue(contrib["prs_welcome"])
 
     def test_recheck_unavailable_and_archived_change(self):
-        now = dt.datetime(2026, 12, 26, tzinfo=dt.UTC)
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
         cand = score_candidate(
             {
                 "repo": "acme/autoclip",
@@ -325,6 +460,111 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         self.assertTrue(archived_check["stale"])
         self.assertEqual(archived_check["candidates"][0]["status"], "stale")
         self.assertIn("archived", archived_check["candidates"][0]["reason"])
+
+    def test_search_incomplete_nonempty_candidate_blocks_build(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        bad_cand = score_candidate(
+            {
+                "repo": "acme/unrelated",
+                "description": "totally different domain",
+                "stars": 100,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 1,
+            },
+            need="video clipper",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(bad_cand["scores"]["fit"], 0)
+        dec = decide_verdict(
+            [bad_cand],
+            need="video clipper",
+            search_complete=False,
+            search_failed=False,
+        )
+        self.assertEqual(dec["verdict"], "Unverified")
+
+    def test_mixed_cjk_ascii_fit_snake_case_and_rank_order(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        table_gen = score_candidate(
+            {
+                "repo": "owner/table-generator",
+                "description": "CLI table-generator for HTML and CSV",
+                "stars": 400,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 5,
+            },
+            need="做一个 markdown 表格工具",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(table_gen["scores"]["fit"], "unavailable")
+        self.assertEqual(
+            decide_verdict([table_gen], need="做一个 markdown 表格工具", search_complete=True)["verdict"],
+            "Unverified",
+        )
+
+        md_match = score_candidate(
+            {
+                "repo": "owner/markdown_table_gen",
+                "description": "Generate markdown tables easily",
+                "stars": 400,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 5,
+            },
+            need="做一个 markdown 表格工具",
+            now=now,
+        )
+        self.assertEqual(md_match["scores"]["fit"], 2)
+
+        pomodoro = score_candidate(
+            {
+                "repo": "owner/pomodoro_timer",
+                "description": "Simple terminal timer",
+                "stars": 250,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 2,
+            },
+            need="pomodoro",
+            now=now,
+        )
+        self.assertEqual(pomodoro["scores"]["fit"], 2)
+
+        fit_zero = score_candidate(
+            {
+                "repo": "acme/unrelated",
+                "description": "unrelated project",
+                "stars": 99999,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 10,
+            },
+            need="pomodoro",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(fit_zero["scores"]["fit"], 0)
+        dec = decide_verdict([fit_zero, table_gen], need="做一个 markdown 表格工具", search_complete=True)
+        self.assertEqual(dec["verdict"], "Unverified")
+        self.assertIn("owner/table-generator", dec["reason"])
+
+    def test_extract_verdict_from_browser_exported_markdown(self):
+        record = build_verdict_record(
+            need="video clipper",
+            queries=["video clipper"],
+            candidates=[],
+            generated_at="2026-12-26T00:00:00Z",
+            search_complete=True,
+        )
+        browser_md = (
+            "# Reuse-Before-Build Verdict: Build\n\n"
+            f"<!-- RBB:VERDICT:JSON {json.dumps(record, ensure_ascii=False)} -->\n"
+        )
+        self.assertEqual(extract_verdict_from_markdown(browser_md), record)
 
 
 if __name__ == "__main__":

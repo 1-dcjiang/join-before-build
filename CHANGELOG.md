@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1 — 2026-12-27
+
+补齐 `v1.3.0` 复审发现的全部调用链、打分一致性、工作区安全边界与正典细节问题：
+
+- **A1 / A2 / A3（全链路 fail-closed 与两端对齐）**：
+  - 候选为空默认返回 `Unverified`，仅当调用方显式确认 `search_complete=True` 且无失败/限流警告时才允许 `Build`；部分检索失败时同样禁止 `Build`。补齐 `evidence-ui.js` 与 MCP `rbb_verdict` 的 `search_complete` / `search_failed` / `warnings` 透传与端到端调用链测试。
+  - 修复中文整句需求对比纯英文仓库误判 `Build`：新增英文词边界 + 停用词过滤，跨语种 0 命中记 `fit = unavailable` 并返回 `Unverified`；网页端与服务端统一排序键，取消浏览器端 `has_issues && allow_forking` 误抬 `prs_welcome`。
+- **B1–B8（本机安全边界、UI 状态与正典无重叠）**：
+  - `/api/audit` 与 MCP 新增 `--workspace` / `RBB_WORKSPACE` 工作区根限定，并在 `resolve` 前拦截 UNC 路径；`--allow-lan` 新增 `--allowed-host` 并自动放行实际命中网卡 IP；`evidence-ui.js` 复核限流显示“无法复核”而非绿色“仍为最新”；`workshop.js` 真实展示超预算 / 护栏溢出与接口报错；内联无名 Skill 改用 `rbb-ws-api-skill` 避免下划线 400。
+  - 消除 `SKILL.md` / `zh-guide.md` / `repo-triage.md` 判定表最后两处重叠并明确定义 `Unverified` 状态；同步 `_common.py` 与 `host-adapters.md` 精简提示（新增快速档豁免与 `<3` 候选降级，`prompt-digests.json` 登记 v1.3.1）；`verify_localized.py` 移除文件自声明绕过并改为显式 `--compact` 参数（契约升至 v8）。
+- **兼容性与轻项修复**：全仓清除 `dt.UTC` 保持 Python 3.10+ 兼容；`canonical.py` 支持带引号 `name: "my-skill"`；`packager.py` 扩充敏感文件黑名单并限定单文件入口仅认 `SKILL.md`；`github.py` 拉取 releases 失败标 `unavailable`；浏览器支持跨格式解析服务端导出的 `verdict.md`；`test_web_contract.py` 缺 `node` 时改为 `skipTest`；离线测试增至 **212 项**。
+
 ## 1.3.0 — 2026-12-27
 
 从纯规则包升级为「**54 宿主编译器 + 证据台 + MCP + 多工作台 AI 前端工坊**」，保持零 npm、零打包器、零外部 CDN 请求与纯 Python 标准库运行时。

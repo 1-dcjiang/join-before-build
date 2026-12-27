@@ -123,15 +123,36 @@ class TestCompileInvariants(unittest.TestCase):
             rel = entry["path"].removeprefix("dist/")
             target = tmp / Path(rel)
             if variant == "skill_dir":
-                # Class A ships verbatim canonical SKILL.md; verify invariants hash directly.
+                # Class A ships verbatim canonical SKILL.md; verify via packaged verify_localized.py with NO --compact.
                 self.assertEqual(
                     target.read_text(encoding="utf-8"),
                     self.sources.skill_md,
                 )
+                with self.subTest(slug=entry["slug"], variant=variant):
+                    proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(target.parent / "scripts" / "verify_localized.py"),
+                            str(target),
+                            "--canonical",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(
+                        proc.returncode,
+                        0,
+                        f"{entry['slug']} ({variant}) 未通过 verify_localized.py：\n{proc.stdout}\n{proc.stderr}",
+                    )
+                    self.assertIn("PASS", proc.stdout)
                 continue
             with self.subTest(slug=entry["slug"], variant=variant):
                 proc = subprocess.run(
-                    [sys.executable, str(VERIFY_SCRIPT), str(target)],
+                    [sys.executable, str(VERIFY_SCRIPT), str(target), "--compact"],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",

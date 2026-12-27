@@ -185,6 +185,17 @@
     return typeof val === "number" && !isNaN(val) ? String(val) : "unavailable";
   }
 
+  function formatEvidence(ev) {
+    if (!ev) return "";
+    if (typeof ev === "string") return ev;
+    if (typeof ev === "object" && !Array.isArray(ev)) {
+      return Object.keys(ev).map(function (k) {
+        return k + ": " + String(ev[k] == null ? "" : ev[k]);
+      }).join(" · ");
+    }
+    return JSON.stringify(ev);
+  }
+
   function renderCandidatesHtml(candidates) {
     if (!candidates || !candidates.length) {
       return '<p class="empty" style="padding:8px 0">未检索到匹配的 GitHub 仓库候选（请核对下方 7 项离线人工清单或配置 GitHub Token 重试）。</p>';
@@ -215,7 +226,7 @@
         '</div>' +
         '<div class="verify-row" style="margin-bottom:0">' +
           '<span class="k">客观证据</span>' +
-          '<span class="v">' + esc(typeof c.evidence === "string" ? c.evidence : JSON.stringify(c.evidence || "")) + '</span>' +
+          '<span class="v">' + esc(formatEvidence(c.evidence)) + '</span>' +
         '</div>' +
       '</div>';
     }).join("");
@@ -387,8 +398,9 @@
         el("recheck-output").innerHTML = '<span class="tag warn">解析失败</span> 未检测到合法的 <code>RBB:VERDICT:JSON</code> 块。';
         return;
       }
+      var itemsUnavailable = Boolean(res.unavailable) || (res.items.length > 0 && res.items.some(function (it) { return it && it.status === "unavailable"; }));
       var rows = res.items.map(function (it) {
-        var cls = it.status === "fresh" ? "ok" : (it.status === "stale" ? "warn" : "");
+        var cls = it.status === "fresh" ? "ok" : ((it.status === "stale" || it.status === "unavailable") ? "warn" : "");
         var starsDiff = (it.stars_before != null ? it.stars_before : "?") + " → " + (it.stars_now != null ? it.stars_now : "?");
         var pushDiff = (it.pushed_at_before || "?").slice(0, 10) + " → " + (it.pushed_at_now ? it.pushed_at_now.slice(0, 10) : "?");
         return '<div class="verify-row" style="margin-bottom:6px">' +
@@ -399,15 +411,33 @@
         '</div>';
       }).join("");
       el("recheck-output").innerHTML =
-        '<div style="margin-bottom:6px"><span class="tag">' + esc(modeLabel) + '</span> 核查时间：' + esc(res.generated_at || "—") + '</div>' +
+        '<div style="margin-bottom:6px">' +
+          (res.items.length === 0 ? '<span class="tag">无候选可复核</span> ' : '') +
+          (itemsUnavailable ? '<span class="tag warn">无法复核（限流或网络不可用）</span> ' : '') +
+          '<span class="tag">' + esc(modeLabel) + '</span> 核查时间：' + esc(res.generated_at || "—") +
+        '</div>' +
         (rows || '<p class="empty">无候选条目。</p>');
       return;
     }
 
+    var cands = Array.isArray(res && res.candidates) ? res.candidates : [];
+    var allUnavailable = cands.length > 0 && cands.every(function (it) { return it && it.status === "unavailable"; });
+    var anyUnavailable = Boolean(res && res.unavailable) || cands.some(function (it) { return it && it.status === "unavailable"; });
+    var statusBadge;
+    if (res && res.stale) {
+      statusBadge = '<span class="tag warn">已过期</span>' +
+        (anyUnavailable ? ' <span class="tag warn">无法复核（限流或网络不可用）</span>' : '');
+    } else if (anyUnavailable || allUnavailable) {
+      statusBadge = '<span class="tag warn">无法复核（限流或网络不可用）</span>';
+    } else if (cands.length === 0) {
+      statusBadge = '<span class="tag">无候选可复核</span>';
+    } else {
+      statusBadge = '<span class="tag ok">仍为最新</span>';
+    }
     el("recheck-output").innerHTML =
-      '<span class="tag ' + (res.stale ? "warn" : "ok") + '">' + (res.stale ? "已过期" : "仍为最新") + '</span> ' +
+      statusBadge + ' ' +
       '<span class="tag">' + esc(modeLabel) + '</span> ' +
-      esc(JSON.stringify(res.candidates || []));
+      esc(JSON.stringify(cands));
   }
 
   function bindWorkbench() {
@@ -460,10 +490,18 @@
       var latestResearch = null;
       postJson("/api/research", { need: need, limit: 6 }).then(function (disc) {
         latestResearch = disc;
+        var discWarnings = Array.isArray(disc.warnings) ? disc.warnings : [];
+        var discFailed = Boolean(disc.search_failed);
+        var discComplete = disc.search_complete != null
+          ? Boolean(disc.search_complete)
+          : (!discFailed && discWarnings.length === 0);
         return postJson("/api/verdict", {
           candidates: disc.candidates || [],
           need: need,
-          queries: disc.queries || []
+          queries: disc.queries || [],
+          search_complete: discComplete,
+          search_failed: discFailed,
+          warnings: discWarnings
         });
       }).then(function (res) {
         el("workbench-status").textContent = "本机三轮调研与裁决完成：" + (res.verdict || "—");

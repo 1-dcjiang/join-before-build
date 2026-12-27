@@ -30,7 +30,7 @@ import tempfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 from urllib.parse import unquote, urlparse
 
 from compiler.budgets import measure_field
@@ -71,6 +71,28 @@ WEB_DIR = ROOT / "web"
 MAX_BODY_BYTES = 1_048_576
 _GATE_SEVERITY = {"unavailable": 0, "green": 1, "yellow": 2, "red": 3}
 _HOST_HEADER_RE = re.compile(r"^([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?$")
+_DRIVE_REL_RE = re.compile(r"^[A-Za-z]:(?![\\/])")
+
+
+def validate_workspace_path(raw: str, workspace_root: Path) -> Path:
+    """Validate and resolve a user-supplied path strictly within `workspace_root`."""
+    s = raw.strip()
+    if not s:
+        raise ValueError("`path` must not be empty")
+    if "\x00" in s:
+        raise PermissionError("NUL bytes are forbidden in path")
+    if len(s) >= 2 and s[0] in ("\\", "/") and s[1] in ("\\", "/"):
+        raise PermissionError("UNC paths are forbidden")
+    if _DRIVE_REL_RE.match(s):
+        raise PermissionError("drive-relative paths are forbidden")
+    if s.startswith("\\") or (os.name == "nt" and s.startswith("/")):
+        raise PermissionError("drive-less rooted paths are forbidden")
+    ws_root = workspace_root.resolve()
+    candidate = Path(s)
+    resolved = candidate.resolve() if candidate.is_absolute() else (ws_root / candidate).resolve()
+    if not resolved.is_relative_to(ws_root):
+        raise PermissionError("path must stay within workspace root")
+    return resolved
 
 
 def _worst_gate(first: str, second: str) -> str:
@@ -173,6 +195,7 @@ class EvidenceService:
         self,
         *,
         root: Path = ROOT,
+        workspace_root: Path | str | None = None,
         cache: DiskCache | None = None,
         gh_search=search_repositories,
         gh_repo=fetch_repository,
@@ -183,7 +206,21 @@ class EvidenceService:
         pypi_lookup=lookup_pypi,
         hn_search=search_hacker_news,
     ) -> None:
-        self.root = root
+        self.root = Path(root)
+        env_ws = os.environ.get("RBB_WORKSPACE", "").strip()
+        raw_ws = workspace_root if workspace_root is not None else (env_ws or None)
+        if raw_ws is not None:
+            ws_text = str(raw_ws).strip()
+            if (
+                "\x00" in ws_text
+                or (len(ws_text) >= 2 and ws_text[0] in ("\\", "/") and ws_text[1] in ("\\", "/"))
+                or _DRIVE_REL_RE.match(ws_text)
+            ):
+                msg = "UNC paths, drive-relative paths, and NUL bytes are forbidden in workspace_root"
+                raise ValueError(msg)
+            self.workspace_root = Path(ws_text).resolve()
+        else:
+            self.workspace_root = Path(root).resolve()
         self.cache = cache if cache is not None else DiskCache()
         self._gh_search = gh_search
         self._gh_repo = gh_repo
@@ -220,12 +257,23 @@ class EvidenceService:
             "warning": err,
         }
 
+    def resolve_workspace_path(self, raw_path: Any) -> str:
+        """Resolve a local path strictly inside `self.workspace_root`, rejecting unsafe paths pre-resolve."""
+        if raw_path is None:
+            return ""
+        if not isinstance(raw_path, str):
+            raise ValueError("`path` must be a string")
+        if not raw_path.strip():
+            return ""
+        return str(validate_workspace_path(raw_path, self.workspace_root))
+
     def verdict(
         self,
         candidates: list[dict[str, Any]],
         need: str = "",
         queries: list[str] | None = None,
         *,
+        search_complete: bool | None = None,
         search_failed: bool = False,
         warnings: list[str] | None = None,
     ) -> dict[str, Any]:
@@ -233,6 +281,7 @@ class EvidenceService:
             need=need,
             queries=queries or [],
             candidates=candidates,
+            search_complete=search_complete,
             search_failed=search_failed,
             warnings=warnings,
         )
@@ -304,6 +353,7 @@ class EvidenceService:
                 "root_entries": deep.get("root_entries", []),
                 "candidate": scored,
                 "warning": err,
+                "warnings": list(deep.get("warnings") or []),
             }
             report["gate"] = _worst_gate(report["gate"], scored["gate"])
 
@@ -342,8 +392,9 @@ class EvidenceService:
         if not skill_md.strip():
             msg = "Provide either `path` (skill directory) or `skill_md` (SKILL.md content)"
             raise ValueError(msg)
-        with tempfile.TemporaryDirectory(prefix="rbb_ws_api_") as tmp:
-            root_dir = Path(tmp)
+        with tempfile.TemporaryDirectory(prefix="rbb-ws-api-") as tmp:
+            root_dir = Path(tmp) / "rbb-ws-api-skill"
+            root_dir.mkdir()
             (root_dir / "SKILL.md").write_text(skill_md, encoding="utf-8", newline="\n")
             return fn(root_dir)
 
@@ -394,10 +445,21 @@ class EvidenceHTTPServer(ThreadingHTTPServer):
         *,
         auth_token: str = "",
         allow_lan: bool = False,
+        allowed_hosts: Sequence[str] | None = None,
     ) -> None:
         self.service = service
         self.auth_token = auth_token
         self.allow_lan = allow_lan
+        normalized_hosts: set[str] = set()
+        for raw_host in allowed_hosts or ():
+            parsed = _parse_host_header(str(raw_host))
+            if parsed:
+                normalized_hosts.add(parsed)
+            else:
+                cleaned = str(raw_host).strip().strip("[]").lower()
+                if cleaned:
+                    normalized_hosts.add(cleaned)
+        self.allowed_hosts = normalized_hosts
         super().__init__(server_address, EvidenceRequestHandler)
 
 
@@ -419,11 +481,22 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
 
     def _allowed_hosts(self) -> set[str]:
         hosts = {"127.0.0.1", "localhost", "::1"}
+        hosts.update(self.server.allowed_hosts)
         bound = str(self.server.server_address[0]).strip().strip("[]").lower()
-        if bound and bound != "0.0.0.0":
+        if bound and bound not in {"0.0.0.0", "::"}:
             hosts.add(bound)
         if self.server.allow_lan:
             hosts.add("0.0.0.0")
+            try:
+                sock_name = self.connection.getsockname()
+            except (OSError, AttributeError):
+                sock_name = None
+            if isinstance(sock_name, tuple) and sock_name:
+                local_ip = str(sock_name[0]).split("%", 1)[0].strip("[]").lower()
+                if local_ip:
+                    hosts.add(local_ip)
+                    if local_ip.startswith("::ffff:"):
+                        hosts.add(local_ip[len("::ffff:") :])
             hostname = socket.gethostname().strip().lower()
             if hostname:
                 hosts.add(hostname)
@@ -436,9 +509,14 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     pass
         return hosts
 
+    def _is_allowed_host(self, raw_host: str) -> bool:
+        parsed_host = _parse_host_header(raw_host)
+        if parsed_host is None:
+            return False
+        return parsed_host in self._allowed_hosts()
+
     def _check_host(self) -> bool:
-        parsed_host = _parse_host_header(self.headers.get("Host") or "")
-        if parsed_host is None or parsed_host not in self._allowed_hosts():
+        if not self._is_allowed_host(self.headers.get("Host") or ""):
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden host"})
             return False
         return True
@@ -593,10 +671,12 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     msg = "`candidates` must be a list"
                     raise ValueError(msg)
                 warnings_arg = body.get("warnings")
+                raw_sc = body.get("search_complete")
                 out = svc.verdict(
                     cands,
                     need=str(body.get("need") or ""),
                     queries=body.get("queries") if isinstance(body.get("queries"), list) else None,
+                    search_complete=None if raw_sc is None else bool(raw_sc),
                     search_failed=bool(body.get("search_failed", False)),
                     warnings=[str(w) for w in warnings_arg] if isinstance(warnings_arg, list) else None,
                 )
@@ -605,9 +685,11 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/recheck":
                 out = svc.recheck(body)
             elif path == "/api/audit":
+                raw_local_path = body.get("path")
+                safe_path = svc.resolve_workspace_path(raw_local_path) if raw_local_path not in (None, "") else ""
                 out = svc.audit(
                     repo=str(body.get("repo") or ""),
-                    path=str(body.get("path") or ""),
+                    path=safe_path,
                     readme=str(body.get("readme") or ""),
                     need=str(body.get("need") or ""),
                 )
@@ -646,6 +728,9 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown endpoint: {path}"})
                 return
+        except PermissionError as exc:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": str(exc)})
+            return
         except (TypeError, ValueError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
@@ -667,6 +752,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787, help="Port to bind (default: 8787)")
     parser.add_argument("--allow-lan", action="store_true", help="Bind 0.0.0.0 (requires --token)")
     parser.add_argument("--token", default="", help="Bearer token (required with --allow-lan)")
+    parser.add_argument(
+        "--workspace",
+        default="",
+        help="Allowed workspace root for local audits (default: RBB_WORKSPACE or repo root)",
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="Additional allowed Host header value (repeatable)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -675,15 +771,17 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             token=args.token,
         )
+        service = EvidenceService(workspace_root=args.workspace or None)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
     httpd = EvidenceHTTPServer(
         (host, port),
-        EvidenceService(),
+        service,
         auth_token=token,
         allow_lan=args.allow_lan,
+        allowed_hosts=args.allowed_host,
     )
     print(f"reuse-before-build evidence server listening on http://{host}:{port}")
     try:

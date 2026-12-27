@@ -136,6 +136,10 @@
           "evidence": {
             "type": "object",
             "additionalProperties": { "type": "string" }
+          },
+          "found_via": {
+            "type": "array",
+            "items": { "type": "string" }
           }
         }
       }

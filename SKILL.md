@@ -1,6 +1,6 @@
 ---
 name: reuse-before-build
-version: 1.3.0
+version: 1.3.1
 license: MIT
 description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、向上游提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open an upstream PR”.
 ---
@@ -70,11 +70,11 @@ Score with [references/repo-triage.md](references/repo-triage.md): activity, mai
 | Verdict | Condition | Next |
 |---|---|---|
 | **Join** (preferred) | Total ≥ 8, license score ≥ 1, requirement fits as an incremental feature or fix, **modifiability green only** | Contribution protocol |
-| **Extend** | Total 6–7 **with** a plugin/extension/theme mechanism, **or modifiability is yellow**, or total ≥ 8 (green) cannot merge incrementally when a plugin seam exists; **license score ≥ 1** | Ship as an official extension behind a stable seam; still joining the ecosystem |
-| **Fork** | Total ≤ 5 but direction and license allow; total 6–7 **without** a plugin mechanism; maintainer gone; total ≥ 8 (green) cannot merge incrementally (no plugin seam); **or modifiability is red** while license allows and user accepts maintaining a fork (**all require license score ≥ 1**) | Fork, keep syncing upstream, PR the improvement back |
-| **Build** | No equivalent, license forbids it (including license score = 0 / no LICENSE), requirement is fundamentally different **or direction is explicitly opposite**, or every candidate is red and user declines maintaining a fork | Build new — reason first |
+| **Extend** | **License score ≥ 1** AND (**modifiability is yellow** [unless the seam cannot carry the requirement, in which case Fork/Build applies], OR **modifiability green** with Total 6–7 **with** a plugin/extension/theme mechanism or total ≥ 8 unable to merge incrementally when a plugin seam exists) — **explicitly excludes red** | Ship as an official extension behind a stable seam; still joining the ecosystem |
+| **Fork** | **License score ≥ 1** AND (**modifiability is red** while license allows and user accepts maintaining a fork, OR **modifiability green** with Total ≤ 5 and direction allows, Total 6–7 **without** a plugin mechanism, maintainer gone, or total ≥ 8 unable to merge incrementally without a plugin seam) — **explicitly excludes yellow** (yellow stays Extend unless the seam cannot carry the requirement, in which case Fork/Build applies) | Fork, keep syncing upstream, PR the improvement back |
+| **Build** | No equivalent, license forbids it (including license score = 0 / no LICENSE), requirement is fundamentally different **or direction is explicitly opposite**, every candidate is red and user declines maintaining a fork, or a yellow seam cannot carry the requirement and Fork is not viable | Build new — reason first |
 
-There is no fifth verdict and no score band without a row: a 5-or-below repo that is still active is **Fork**, not Join; a 6–7 repo without a plugin mechanism is also **Fork**, not Extend; yellow is never Join, even at 12/12.
+There is no fifth verdict and no score band without a row: the four actionable verdicts are **Join / Extend / Fork / Build** (there is no fifth actionable verdict); when search fails/is offline or the modifiability gate is `unavailable` (code unread), output status **`Unverified`** with the search checklist or audit step instead of guessing a verdict. A 5-or-below green repo that is still active is **Fork**, not Join; a 6–7 green repo without a plugin mechanism is also **Fork**, not Extend; yellow is never Join, even at 12/12; red is never Join or Extend.
 
 For every rejected candidate, write one line on why you dropped it. Users ask.
 

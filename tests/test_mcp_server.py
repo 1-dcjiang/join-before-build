@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from mcp.server import RbbMcpServer
+from mcp.server import SERVER_VERSION, RbbMcpServer
 from server.app import EvidenceService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +52,8 @@ class TestMcpServer(unittest.TestCase):
         init = self.server.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         assert init is not None
         self.assertEqual(init["result"]["serverInfo"]["name"], "reuse-before-build")
+        self.assertEqual(init["result"]["serverInfo"]["version"], SERVER_VERSION)
+        self.assertEqual(SERVER_VERSION, "1.3.1")
 
         notif = self.server.handle_request({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertIsNone(notif)
@@ -167,18 +171,232 @@ class TestMcpServer(unittest.TestCase):
 
     def test_rbb_audit_rejects_path_outside_workspace(self):
         outside = str(Path(tempfile.gettempdir()) / "outside-repo")
+        for bad in (
+            outside,
+            "\\\\evil\\share\\repo",
+            "//evil/share/repo",
+            "\\/evil\\share",
+            "/\\evil/share",
+            "D:foo",
+            "bad\x00path",
+        ):
+            for tool_name in ("rbb_audit", "rbb_workshop_check"):
+                resp = self.server.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 21,
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": {"path": bad}},
+                    }
+                )
+                assert resp is not None
+                self.assertTrue(resp["result"]["isError"], (tool_name, bad))
+
+    def test_rbb_verdict_search_complete_false_blocks_build(self):
+        bad_cand = {
+            "repo": "acme/unrelated",
+            "url": "https://github.com/acme/unrelated",
+            "stars": 100,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 1,
+            "prs_welcome": False,
+            "scores": {
+                "activity": 2,
+                "responsiveness": 1,
+                "license": 2,
+                "contribution": 0,
+                "fit": 0,
+                "quality": 1,
+            },
+            "gate": "green",
+            "evidence": {"fit": "matched 0/2 terms (none)"},
+        }
         resp = self.server.handle_request(
             {
                 "jsonrpc": "2.0",
-                "id": 21,
+                "id": 22,
                 "method": "tools/call",
-                "params": {"name": "rbb_audit", "arguments": {"path": outside}},
+                "params": {
+                    "name": "rbb_verdict",
+                    "arguments": {
+                        "candidates": [bad_cand],
+                        "need": "video clipper",
+                        "search_complete": False,
+                        "search_failed": False,
+                    },
+                },
             }
         )
         assert resp is not None
-        self.assertTrue(resp["result"]["isError"])
-        err = json.loads(resp["result"]["content"][0]["text"])
-        self.assertIn("path must stay within workspace root", err["error"])
+        self.assertFalse(resp["result"]["isError"])
+        self.assertEqual(resp["result"]["structuredContent"]["verdict"], "Unverified")
+
+    def test_workspace_flag_and_rbb_workspace_env_var(self):
+        ws = Path(tempfile.mkdtemp(prefix="rbb_mcp_ws_"))
+        self.addCleanup(shutil.rmtree, ws, True)
+        repo_dir = ws / "demo-repo"
+        repo_dir.mkdir()
+        (repo_dir / "main.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+
+        requests = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "rbb_audit", "arguments": {"path": str(repo_dir)}},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": "rbb_audit", "arguments": {"path": str(ROOT)}},
+                    }
+                ),
+            ]
+        ) + "\n"
+        proc = subprocess.run(
+            [sys.executable, "-m", "mcp.server", "--workspace", str(ws)],
+            cwd=str(ROOT),
+            input=requests,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertFalse(lines[0]["result"]["isError"], lines[0])
+        self.assertTrue(lines[1]["result"]["isError"], lines[1])
+
+        old_ws = os.environ.get("RBB_WORKSPACE")
+        os.environ["RBB_WORKSPACE"] = str(ws)
+        try:
+            env_srv = RbbMcpServer(EvidenceService(root=ROOT))
+            self.assertEqual(env_srv.service.workspace_root, ws.resolve())
+        finally:
+            if old_ws is None:
+                os.environ.pop("RBB_WORKSPACE", None)
+            else:
+                os.environ["RBB_WORKSPACE"] = old_ws
+
+    def test_offline_and_partial_rbb_candidates_to_rbb_verdict_never_build(self):
+        offline_srv = RbbMcpServer(
+            EvidenceService(
+                root=ROOT,
+                gh_search=lambda q, **kw: ([], "network_error(URLError)"),
+                gh_issues=lambda q, **kw: ([], "network_error(URLError)"),
+                npm_search=lambda q, **kw: ([], "network_error(URLError)"),
+                crates_search=lambda q, **kw: ([], "network_error(URLError)"),
+                pypi_lookup=lambda n, **kw: (None, "network_error(URLError)"),
+                hn_search=lambda q, **kw: ([], "network_error(URLError)"),
+            )
+        )
+        cands_resp = offline_srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 30,
+                "method": "tools/call",
+                "params": {"name": "rbb_candidates", "arguments": {"need": "unique internal sync tool"}},
+            }
+        )
+        assert cands_resp is not None
+        cands_payload = cands_resp["result"]["structuredContent"]
+        self.assertFalse(cands_payload["search_complete"])
+        self.assertTrue(cands_payload["search_failed"])
+        self.assertEqual(cands_payload["candidates"], [])
+
+        verd_resp = offline_srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": {
+                    "name": "rbb_verdict",
+                    "arguments": {
+                        "need": "unique internal sync tool",
+                        "candidates": cands_payload["candidates"],
+                        "queries": cands_payload["queries"],
+                        "search_complete": cands_payload["search_complete"],
+                        "search_failed": cands_payload["search_failed"],
+                        "warnings": cands_payload["warnings"],
+                    },
+                },
+            }
+        )
+        assert verd_resp is not None
+        self.assertEqual(verd_resp["result"]["structuredContent"]["verdict"], "Unverified")
+
+        # Partial failure with non-empty mismatched candidate -> still Unverified, NEVER Build.
+        calls = {"n": 0}
+
+        def partial_gh_search(query: str, *, limit: int = 6, cache=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return [
+                    {
+                        "repo": "acme/unrelated",
+                        "url": "https://github.com/acme/unrelated",
+                        "description": "unrelated library",
+                        "stars": 100,
+                        "pushed_at": "2026-12-20T00:00:00Z",
+                        "license": "MIT",
+                        "open_issues": 1,
+                        "archived": False,
+                        "topics": [],
+                    }
+                ], None
+            return [], "rate_limited(http 403)"
+
+        partial_srv = RbbMcpServer(
+            EvidenceService(
+                root=ROOT,
+                gh_search=partial_gh_search,
+                gh_issues=lambda *a, **kw: ([], None),
+                npm_search=lambda *a, **kw: ([], None),
+                crates_search=lambda *a, **kw: ([], None),
+                pypi_lookup=lambda *a, **kw: (None, None),
+                hn_search=lambda *a, **kw: ([], None),
+            )
+        )
+        p_cands = partial_srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "tools/call",
+                "params": {"name": "rbb_candidates", "arguments": {"need": "custom telemetry router"}},
+            }
+        )
+        assert p_cands is not None
+        p_payload = p_cands["result"]["structuredContent"]
+        self.assertFalse(p_payload["search_complete"])
+        self.assertTrue(p_payload["search_failed"])
+        p_verd = partial_srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 33,
+                "method": "tools/call",
+                "params": {
+                    "name": "rbb_verdict",
+                    "arguments": {
+                        "need": "custom telemetry router",
+                        "candidates": p_payload["candidates"],
+                        "queries": p_payload["queries"],
+                        "search_complete": p_payload["search_complete"],
+                        "search_failed": p_payload["search_failed"],
+                        "warnings": p_payload["warnings"],
+                    },
+                },
+            }
+        )
+        assert p_verd is not None
+        self.assertEqual(p_verd["result"]["structuredContent"]["verdict"], "Unverified")
 
     def test_unexpected_exception_returns_jsonrpc_internal_error_without_crash(self):
         def boom(*args, **kwargs):

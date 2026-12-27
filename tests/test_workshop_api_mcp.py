@@ -133,6 +133,16 @@ class TestWorkshopApiAndMcp(unittest.TestCase):
             err = json.loads(resp["result"]["content"][0]["text"])
             self.assertIn("path must stay within workspace root", err["error"])
 
+    def test_inline_skill_without_name_packs_with_kebab_case_temp_dir(self):
+        unnamed_skill = "---\ndescription: Unnamed inline skill\n---\n\n# Inline\n"
+        st, packed = _http_json(
+            self.base_url,
+            "/api/workshop/pack",
+            {"skill_md": unnamed_skill, "hosts": ["chatgpt"]},
+        )
+        self.assertEqual(st, 200, packed)
+        self.assertTrue(packed["manifest"]["skill"].startswith("rbb-ws-api-"))
+
 
 if __name__ == "__main__":
     unittest.main()

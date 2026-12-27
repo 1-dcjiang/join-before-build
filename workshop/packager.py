@@ -15,7 +15,20 @@ REGISTRY_PATH = ROOT / "hosts.registry.json"
 ZIP_FIXED_TIME = (2026, 12, 25, 0, 0, 0)
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SKIP_DIRS = frozenset({".git", ".ssh", ".env", "__pycache__", "dist", "node_modules", ".venv"})
-SENSITIVE_EXTENSIONS = frozenset({".pem", ".key", ".p12", ".pfx"})
+SENSITIVE_EXTENSIONS = frozenset({".pem", ".key", ".p12", ".pfx", ".kubeconfig"})
+SENSITIVE_FILENAMES = frozenset(
+    {
+        ".env",
+        ".git",
+        ".ssh",
+        "token.json",
+        ".mcp.json",
+        "settings.local.json",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+    }
+)
 ALLOWED_TEXT_EXTENSIONS = frozenset(
     {
         ".md",
@@ -91,9 +104,11 @@ def _is_sensitive_rel_parts(rel_parts: tuple[str, ...]) -> bool:
         if low in SKIP_DIRS or low.startswith(".env.") or "credentials" in low or "secret" in low:
             return True
     name_low = rel_parts[-1].lower()
-    if name_low in {".env", ".git", ".ssh"} or name_low.startswith(".env."):
+    if name_low in SENSITIVE_FILENAMES or name_low.startswith(".env."):
         return True
     if any(name_low.endswith(ext) for ext in SENSITIVE_EXTENSIONS):
+        return True
+    if name_low.startswith("service-account") and name_low.endswith(".json"):
         return True
     if name_low.startswith(("id_rsa", "id_ed25519")):
         return True
@@ -220,12 +235,18 @@ def compile_generic_skill(
 ) -> dict[str, Any]:
     """Compile any AI skill directory or SKILL.md into artifacts for the requested host slugs."""
     raw_target = Path(skill_path)
+    if raw_target.is_file() and raw_target.name != "SKILL.md":
+        msg = f"File target must be named SKILL.md, got: {raw_target.name!r}"
+        raise ValueError(msg)
     raw_skill_md = raw_target if raw_target.is_file() else (raw_target / "SKILL.md")
     if raw_skill_md.is_symlink():
         msg = f"Refusing symlinked SKILL.md: {raw_skill_md}"
         raise ValueError(msg)
 
     target = raw_target.resolve()
+    if target.is_file() and target.name != "SKILL.md":
+        msg = f"File target must be named SKILL.md, got: {target.name!r}"
+        raise ValueError(msg)
     skill_root = target.parent if target.is_file() else target
     skill_md_path = target if target.is_file() else (target / "SKILL.md")
     if not skill_md_path.is_file():

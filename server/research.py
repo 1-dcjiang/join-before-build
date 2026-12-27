@@ -24,7 +24,7 @@ from server.providers.github import search_issues, search_repositories
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.scoring import score_candidate
 
-USER_AGENT = "reuse-before-build-evidence/1.3.0"
+USER_AGENT = "reuse-before-build-evidence/1.3.1"
 
 ZH_EN_HINTS: dict[str, list[str]] = {
     "视频": ["video", "ffmpeg", "clip"],
@@ -215,11 +215,11 @@ def run_three_round_research(
     # Round 1: GitHub repositories + awesome-lists
     merged_repos: dict[str, dict[str, Any]] = {}
     provenance: dict[str, list[str]] = {}
-    round1_errors = 0
+    total_errors = 0
     for q in expanded["queries"][:3]:
         rows, err = gh_search(q, limit=cap, cache=cache)
         if err:
-            round1_errors += 1
+            total_errors += 1
             warnings.append(f"round1:github({q}): {err}")
         for row in rows:
             key = row["repo"].lower()
@@ -230,9 +230,11 @@ def run_three_round_research(
     # Round 2: Ecosystem packages (npm + crates.io + direct PyPI candidate check)
     npm_pkgs, npm_err = npm_search(core_query, limit=min(4, cap), cache=cache)
     if npm_err:
+        total_errors += 1
         warnings.append(f"round2:npm: {npm_err}")
     crates_pkgs, crates_err = crates_search(core_query, limit=min(4, cap), cache=cache)
     if crates_err:
+        total_errors += 1
         warnings.append(f"round2:crates.io: {crates_err}")
 
     pypi_pkgs: list[dict] = []
@@ -242,14 +244,17 @@ def run_three_round_research(
         if pkg is not None:
             pypi_pkgs.append(pkg)
         elif pypi_err and pypi_err != "http_404":
+            total_errors += 1
             warnings.append(f"round2:pypi({candidate_pkg}): {pypi_err}")
 
     # Round 3: People / issue archaeology (GitHub issues + Hacker News)
     issues, issue_err = gh_issues(core_query, limit=5, cache=cache)
     if issue_err:
+        total_errors += 1
         warnings.append(f"round3:github_issues: {issue_err}")
     discussions, hn_err = hn_search(core_query, limit=5, cache=cache)
     if hn_err:
+        total_errors += 1
         warnings.append(f"round3:hacker_news: {hn_err}")
 
     # Boost PR-welcome signal if round-3 issue archaeology found an open PR-welcome issue on a candidate.
@@ -259,13 +264,14 @@ def run_three_round_research(
         enriched = dict(raw)
         if key in issue_welcome_repos:
             enriched["prs_welcome"] = True
-        scored = score_candidate(enriched, need=core_query)
+        scored = score_candidate(enriched, need=cleaned)
         scored["found_via"] = provenance.get(key, [])
         candidates.append(scored)
 
     checklist = build_manual_checklist(expanded, lang=lang)
     needs_more_breadth = len(candidates) < 3
-    search_failed = bool(round1_errors > 0 and not merged_repos)
+    search_complete = bool(total_errors == 0)
+    search_failed = bool(total_errors > 0)
 
     return {
         "need": cleaned,
@@ -288,6 +294,7 @@ def run_three_round_research(
         "packages": [*npm_pkgs, *crates_pkgs, *pypi_pkgs],
         "manual_checklist": checklist,
         "needs_wider_search": needs_more_breadth,
+        "search_complete": search_complete,
         "search_failed": search_failed,
         "warnings": warnings,
     }

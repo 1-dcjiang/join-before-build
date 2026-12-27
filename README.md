@@ -1,6 +1,6 @@
 # reuse-before-build
 
-**Version 1.3.0** · MIT · [CHANGELOG](CHANGELOG.md)
+**Version 1.3.1** · MIT · [CHANGELOG](CHANGELOG.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -102,7 +102,7 @@ python start.py --print-mcp  # Print ready-to-paste Claude / Cursor / Codex / DS
 
 ## Compiler, local evidence workbench & MCP
 
-Zero third-party runtime dependencies (pure Python standard library):
+Requires **Python 3.10+** with zero third-party runtime dependencies (pure Python standard library):
 
 ```bash
 # 1. Compile all 54 hosts into dist/<slug>/ + dist/manifest.json (and verify invariants/budgets)
@@ -118,6 +118,8 @@ python -m mcp.server
 # 4. Run the full end-to-end verification gate
 python scripts/full_verify.py
 ```
+
+> **Upgrading from an older version:** if you have a pre-existing `dist/` directory lacking the `.rbb-compiled-dist` marker, delete `dist/` once before re-running `python -m compiler.compile` (the compiler refuses to overwrite an unmarked non-empty directory by design).
 
 **Note on `file://`:** mobile browsers block script loading from `file://`, so a phone opening a copied file renders styles but no host list. Serve over http(s) for mobile checks.
 
@@ -234,7 +236,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **191 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **212 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 
 ## Three red lines
 
@@ -250,7 +252,7 @@ MIT, see [LICENSE](LICENSE).
 
 # 先复用，再新建（中文）
 
-**版本 1.3.0** · MIT · [变更记录](CHANGELOG.md)
+**版本 1.3.1** · MIT · [变更记录](CHANGELOG.md)
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 

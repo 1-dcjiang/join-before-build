@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 import argparse
 import hashlib
@@ -52,7 +52,7 @@ CANONICAL_DECLARATION_KEYS = ("host", "kept", "changed", "unsupported")
 CANONICAL_DECLARATION_WITHIN_LAST = 8
 # 关键章节的正文基线也钉在代码里：只改同目录契约里的 critical_sections 放不进来(1.2.13)。
 CANONICAL_SECTION_SHA256 = {
-    "step2": "247932ba6e71f35330ad27c8355ccf2b0cfab428f3aad761e0eb447ba875a1bd",
+    "step2": "bc1a02c13082cbca140905dcb3a7e91c61f9578d0b10d3ddd101357a18d7396e",
     "step3": "6bba58cd17a327df6284844010f17ba8a72e59e588c8bf4e31e7499caace8d76",
     "hard_constraints": "265aaa322d6110c50287c88938d0c932548973e4a6528311668019f00f2a3a21",
     "untrusted": "c878e673c7ca0394c4d211114dfdb589df4238735d4806b5a08d28dacabc984f",
@@ -245,7 +245,10 @@ def parse_frontmatter(text: str) -> dict | None:
             for line in lines[1:i]:
                 if ":" in line and not line.startswith((" ", "\t")):
                     k, v = line.split(":", 1)
-                    data[k.strip()] = v.strip()
+                    val = v.strip()
+                    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                        val = val[1:-1]
+                    data[k.strip()] = val
             return data
     return None
 
@@ -428,13 +431,6 @@ def check_contract_baseline(contract: dict) -> list[str]:
     return missing
 
 
-_COMPACT_VARIANT_RE = re.compile(
-    r"\bchanged=(?:chat_prompt|agents_md|claude_md|cursor_mdc|system_prompt|"
-    r"repo-rule-file|claude-md-memory-file|cursor-mdc-frontmatter|system-prompt)\b",
-    re.IGNORECASE,
-)
-
-
 def find_declaration_line(text: str, decl: dict) -> str | None:
     """在最后 N 个非空、非代码行里定位 localized: 声明行。"""
     prefix = decl.get("prefix", "localized:")
@@ -455,12 +451,6 @@ def find_declaration_line(text: str, decl: dict) -> str | None:
     return None
 
 
-def is_compact_variant(text: str, decl: dict) -> bool:
-    """编译产出的精简宿主变体会在 declared changed= 中标出变体类别。"""
-    line = find_declaration_line(text, decl)
-    return bool(line and _COMPACT_VARIANT_RE.search(line))
-
-
 def check_declaration(text: str, decl: dict) -> list[str]:
     """声明行必须是文件末尾那条；代码围栏里的示例行不算（SKILL.md 自己就有一段示例）。"""
     keys = decl.get("keys", [])
@@ -477,6 +467,8 @@ def main() -> int:
                     help="契约文件路径；只允许包内 localization.contract.json")
     ap.add_argument("--canonical", action="store_true",
                     help="仅用于包内参考件；对其它路径会被拒绝（rc 2）")
+    ap.add_argument("--compact", action="store_true",
+                    help="仅用于精简编译产物（chat_prompt/agents_md/claude_md/cursor_mdc/system_prompt），跳过关键章节完整性校验")
     ap.add_argument("--print-hash", action="store_true",
                     help="只打印不变块哈希（用于更新契约），不做校验")
     ap.add_argument("--quiet", action="store_true", help="只输出结果行")
@@ -556,6 +548,9 @@ def main() -> int:
               "不能用 --canonical；本地化副本必须带 localized: 声明行完整校验。",
               file=sys.stderr)
         return 2
+    if args.compact and (args.canonical or is_ref):
+        print("REFUSED  --compact 不能用于包内正典或参考件。", file=sys.stderr)
+        return 2
 
     missing: list[str] = []
     notes: list[str] = []
@@ -586,12 +581,13 @@ def main() -> int:
 
     missing += check_anchors(text, contract.get("must_have", []), "anchor")
 
-    # 第 5 道闸：正典 SKILL.md 校验关键章节正文哈希；非正典完整副本（含 zh-guide.md 与未声明精简变体的本地化件）校验关键章节长度与锚点。
+    # 第 5 道闸：正典 SKILL.md 校验关键章节正文哈希；非正典完整副本（含 zh-guide.md 与未显式传 --compact 的本地化件）
+    # 校验关键章节长度与锚点；仅调用方显式传入 --compact 时才对精简编译产物跳过完整章节检查。
     primary_file = os.path.normcase(os.path.abspath(
         os.path.join(base, block_cfg.get("canonical_file", "SKILL.md"))))
     if os.path.normcase(os.path.abspath(args.file)) == primary_file:
         missing += check_critical_sections(text, contract.get("critical_sections", []), True)
-    elif not is_compact_variant(text, contract.get("declaration", {})):
+    elif not args.compact:
         missing += check_critical_sections(text, contract.get("critical_sections", []), False)
 
     if not (args.canonical or is_ref):

@@ -15,7 +15,7 @@ def deterministic_timestamp(root: Path) -> str:
     """Return a deterministic ISO-8601 UTC timestamp for reproducible builds."""
     epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
     if epoch.isdigit():
-        ts = dt.datetime.fromtimestamp(int(epoch), tz=dt.UTC)
+        ts = dt.datetime.fromtimestamp(int(epoch), tz=dt.timezone.utc)
         return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     try:
@@ -29,7 +29,7 @@ def deterministic_timestamp(root: Path) -> str:
         )
         raw = proc.stdout.strip()
         if proc.returncode == 0 and raw:
-            parsed = dt.datetime.fromisoformat(raw).astimezone(dt.UTC)
+            parsed = dt.datetime.fromisoformat(raw).astimezone(dt.timezone.utc)
             return parsed.strftime("%Y-%m-%dT%H:%M:%SZ")
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
