@@ -111,10 +111,12 @@
     var r = repo || {};
     var fullName = cleanStr(r.full_name || r.repo || r.name, "unavailable");
     var url = cleanStr(r.html_url || r.url, "");
-    var stars = typeof r.stargazers_count === "number" ? r.stargazers_count : (typeof r.stars === "number" ? r.stars : null);
+    var starsNum = typeof r.stargazers_count === "number" ? r.stargazers_count : (typeof r.stars === "number" ? r.stars : null);
+    var stars = starsNum != null ? starsNum : "unavailable";
     var pushedAt = cleanStr(r.pushed_at || r.updated_at, "unavailable");
     var license = pickLicense(r.license);
-    var openIssues = typeof r.open_issues_count === "number" ? r.open_issues_count : (typeof r.open_issues === "number" ? r.open_issues : null);
+    var openIssuesNum = typeof r.open_issues_count === "number" ? r.open_issues_count : (typeof r.open_issues === "number" ? r.open_issues : null);
+    var openIssues = openIssuesNum != null ? openIssuesNum : "unavailable";
     var archived = r.archived === true;
     var prsWelcome = typeof r.prs_welcome === "boolean" ? r.prs_welcome : "unavailable";
 
@@ -125,11 +127,11 @@
       responsiveness = 0;
     } else if (prsWelcome === true && activity === 2) {
       responsiveness = 2;
-    } else if (openIssues != null && stars != null) {
-      var ratio = openIssues / Math.max(stars, 10);
+    } else if (openIssuesNum != null && starsNum != null) {
+      var ratio = openIssuesNum / Math.max(starsNum, 10);
       responsiveness = (ageDays != null && ageDays <= 90 && ratio < 0.15) ? 2 : ((ratio < 0.5 || (ageDays != null && ageDays <= 180)) ? 1 : 0);
-    } else if (openIssues != null) {
-      responsiveness = (openIssues <= 200 && (ageDays == null || ageDays <= 180)) ? 1 : 0;
+    } else if (openIssuesNum != null) {
+      responsiveness = (openIssuesNum <= 200 && (ageDays == null || ageDays <= 180)) ? 1 : 0;
     } else if (ageDays != null && ageDays <= 180) {
       responsiveness = 1;
     }
@@ -148,42 +150,54 @@
 
     var needInfo = extractNeedTokens(need);
     var cleanedNeed = cleanStr(need);
-    var hits = 0;
-    needInfo.ascii.forEach(function (t) { if (hayAsciiSet[t]) hits += 1; });
-    needInfo.cjk.forEach(function (t) { if (hay.indexOf(t) !== -1) hits += 1; });
+    var asciiHits = 0;
+    var cjkHits = 0;
+    needInfo.ascii.forEach(function (t) { if (hayAsciiSet[t]) asciiHits += 1; });
+    needInfo.cjk.forEach(function (t) { if (hay.indexOf(t) !== -1) cjkHits += 1; });
+    var hits = asciiHits + cjkHits;
+    var needHasCjk = needInfo.hasCjk;
+    var haystackHasCjk = CJK_CHAR_RE.test(repoTextRaw);
 
     var fitStatus = "ok";
     var fit;
     var fitEvidence = "";
     if (!cleanedNeed) {
       fit = 1;
-    } else if (needInfo.hasCjk && needInfo.ascii.length === 0 && !CJK_CHAR_RE.test(repoTextRaw) && hits === 0) {
+      fitEvidence = "no need keywords supplied; baseline fit=1";
+    } else if (needHasCjk && !haystackHasCjk && hits === 0) {
       fitStatus = "unavailable";
       fit = "unavailable";
       fitEvidence = "unavailable: 中文需求对比纯英文仓库，请人工核对匹配度";
+    } else if (needHasCjk && !haystackHasCjk && asciiHits > 0) {
+      fit = (asciiHits / needInfo.ascii.length) >= 0.5 ? 2 : 1;
+      fitEvidence = "matched " + asciiHits + "/" + needInfo.ascii.length + " ascii terms";
     } else if (!needInfo.all.length) {
       fit = 0;
+      fitEvidence = "matched 0/0 meaningful terms (stopwords only)";
     } else {
       fit = (hits / needInfo.all.length) >= 0.5 ? 2 : (hits > 0 ? 1 : 0);
+      fitEvidence = "matched " + hits + "/" + needInfo.all.length + " terms";
     }
 
-    var quality = (archived || stars == null) ? 0 : ((stars >= 200 && ageDays != null && ageDays <= 180 && cleanStr(r.description)) ? 2 : ((stars >= 20 || cleanStr(r.description)) ? 1 : 0));
+    var quality = (archived || starsNum == null) ? 0 : ((starsNum >= 200 && ageDays != null && ageDays <= 180 && cleanStr(r.description)) ? 2 : ((starsNum >= 20 || cleanStr(r.description)) ? 1 : 0));
 
     var scores = { activity: activity, responsiveness: responsiveness, license: licenseScore, contribution: contribution, fit: fit, quality: quality };
-    var gate = (r.code_inspected === true && /^(green|yellow|red)$/.test(cleanStr(r.gate))) ? cleanStr(r.gate) : "unavailable";
+    var gate = (r.code_inspected === true && /^(green|yellow|red)$/.test(cleanStr(r.gate)))
+      ? cleanStr(r.gate)
+      : (archived ? "red" : "unavailable");
 
-    var ev = [
-      "stars=" + (stars != null ? stars : "unavailable"), "pushed_at=" + pushedAt,
-      "license=" + license, "open_issues=" + (openIssues != null ? openIssues : "unavailable"),
-      "prs_welcome=" + String(prsWelcome)
-    ];
-    if (fitEvidence) ev.push(fitEvidence);
-    if (archived) ev.push("archived=true");
-    if (r.language) ev.push("lang=" + r.language);
+    var evidence = {
+      activity: archived ? ("archived=true, pushed_at=" + pushedAt) : (ageDays == null ? "pushed_at=unavailable" : ("pushed_at=" + pushedAt + " (" + ageDays + "d ago)")),
+      responsiveness: archived ? "archived repository" : (r.has_issues === false ? "has_issues=false" : ("open_issues=" + String(openIssues) + ", prs_welcome=" + String(prsWelcome))),
+      license: license === "unavailable" ? "license=unavailable" : (license + " (score=" + licenseScore + ")"),
+      contribution: archived ? "archived=true" : ("has_contributing=" + String(hasContrib) + ", prs_welcome=" + String(prsWelcome)),
+      fit: fitEvidence,
+      quality: "stars=" + String(stars) + (archived ? ", archived=true" : "") + (r.language ? (", lang=" + r.language) : "")
+    };
 
     return {
       repo: fullName, url: url, stars: stars, pushed_at: pushedAt, license: license,
-      open_issues: openIssues, prs_welcome: prsWelcome, fit_status: fitStatus, scores: scores, gate: gate, evidence: ev.join(", ")
+      open_issues: openIssues, prs_welcome: prsWelcome, fit_status: fitStatus, scores: scores, gate: gate, evidence: evidence
     };
   }
 
@@ -195,6 +209,24 @@
     return !s ? 0 : numVal(s.activity) + numVal(s.responsiveness) + numVal(s.license) + numVal(s.contribution) + numVal(s.fit) + numVal(s.quality);
   }
 
+  function getFitTier(c, s) {
+    var f = s && s.fit;
+    if (typeof f === "number" && f >= 1) return 2;
+    if ((c && c.fit_status === "unavailable") || f === "unavailable") return 1;
+    return 0;
+  }
+
+  function formatEvidenceText(ev) {
+    if (!ev) return "";
+    if (typeof ev === "string") return ev;
+    if (typeof ev === "object") {
+      return Object.keys(ev).map(function (k) {
+        return k + ": " + cleanStr(ev[k]);
+      }).join("; ");
+    }
+    return cleanStr(ev);
+  }
+
   function rankCandidates(list) {
     var order = { green: 3, yellow: 2, unavailable: 1, red: 0 };
     return (list || []).slice().sort(function (a, b) {
@@ -204,12 +236,12 @@
       var bLic = (typeof bScores.license === "number" && bScores.license >= 1) ? 1 : 0;
       if (bLic !== aLic) return bLic - aLic;
 
-      var aFitOk = ((a && a.fit_status === "unavailable") || aScores.fit === "unavailable" || (typeof aScores.fit === "number" && aScores.fit >= 1)) ? 1 : 0;
-      var bFitOk = ((b && b.fit_status === "unavailable") || bScores.fit === "unavailable" || (typeof bScores.fit === "number" && bScores.fit >= 1)) ? 1 : 0;
-      if (bFitOk !== aFitOk) return bFitOk - aFitOk;
+      var aFitTier = getFitTier(a, aScores);
+      var bFitTier = getFitTier(b, bScores);
+      if (bFitTier !== aFitTier) return bFitTier - aFitTier;
 
-      var aFitNum = typeof aScores.fit === "number" ? aScores.fit : 0;
-      var bFitNum = typeof bScores.fit === "number" ? bScores.fit : 0;
+      var aFitNum = typeof aScores.fit === "number" ? aScores.fit : -1;
+      var bFitNum = typeof bScores.fit === "number" ? bScores.fit : -1;
       if (bFitNum !== aFitNum) return bFitNum - aFitNum;
 
       var aGate = Object.prototype.hasOwnProperty.call(order, a && a.gate) ? order[a.gate] : 0;
@@ -226,7 +258,7 @@
   }
 
   function hasPluginHint(c) {
-    var hay = [cleanStr(c && c.repo), cleanStr(c && c.evidence)].join(" ").toLowerCase();
+    var hay = [cleanStr(c && c.repo), formatEvidenceText(c && c.evidence)].join(" ").toLowerCase();
     return /\b(plugin|plugins|extension|extensions|addon|theme|sdk|hooks)\b/.test(hay);
   }
 
@@ -242,7 +274,7 @@
     var r1Failed = o.round1Ok === false || Boolean(o.searchFailed) ||
       (rounds.github && rounds.github.status !== "ok") ||
       (rounds.round1_github_repos && rounds.round1_github_repos.status !== "ok");
-    var searchPartialOrFailed = Boolean(o.searchFailed) || hasWarnings || r1Failed || hasRoundError;
+    var searchPartialOrFailed = Boolean(o.searchFailed) || hasWarnings || r1Failed || hasRoundError || (o.searchComplete === false);
 
     if (!ranked.length) {
       var canConcludeBuild = Boolean(o.searchComplete === true && !o.searchFailed && !r1Failed && !hasRoundError && !hasWarnings);
@@ -337,7 +369,7 @@
     if (gate === "red") {
       return {
         verdict: "Fork",
-        reason: top.repo + " failed modifiability gate=red (" + top.evidence + "); license " + top.license + " permits fork instead of Join.",
+        reason: top.repo + " failed modifiability gate=red (" + formatEvidenceText(top.evidence) + "); license " + top.license + " permits fork instead of Join.",
         next_action: { kind: "fork", text: "Fork " + top.repo + ", keep upstream remote, apply targeted patch with tests, and PR improvements back." }
       };
     }
@@ -361,11 +393,32 @@
     var v = verdictObj || {};
     var cands = Array.isArray(v.candidates) ? v.candidates : [];
     var na = v.next_action || { kind: "none", text: "unavailable" };
+    var queries = Array.isArray(v.queries)
+      ? v.queries.map(function (q) { return cleanStr(q); }).filter(Boolean)
+      : (cleanStr(v.need) ? [cleanStr(v.need)] : []);
     var payload = {
-      version: v.version || 1, need: cleanStr(v.need), generated_at: cleanStr(v.generated_at, new Date().toISOString()),
-      verdict: cleanStr(v.verdict, "Unverified"), reason: cleanStr(v.reason), next_action: na,
+      version: v.version || 1,
+      need: cleanStr(v.need),
+      queries: queries,
+      generated_at: cleanStr(v.generated_at, new Date().toISOString()),
+      verdict: cleanStr(v.verdict, "Unverified"),
+      reason: cleanStr(v.reason),
+      next_action: na,
       candidates: cands.map(function (c) {
-        return { repo: c.repo, url: c.url, stars: c.stars, pushed_at: c.pushed_at, license: c.license, open_issues: c.open_issues, prs_welcome: c.prs_welcome, scores: c.scores, gate: c.gate, evidence: c.evidence };
+        return {
+          repo: c.repo,
+          url: c.url,
+          stars: typeof c.stars === "number" ? c.stars : "unavailable",
+          pushed_at: cleanStr(c.pushed_at, "unavailable"),
+          license: cleanStr(c.license, "unavailable"),
+          open_issues: typeof c.open_issues === "number" ? c.open_issues : "unavailable",
+          prs_welcome: typeof c.prs_welcome === "boolean" ? c.prs_welcome : "unavailable",
+          scores: c.scores,
+          gate: cleanStr(c.gate, "unavailable"),
+          evidence: (c.evidence && typeof c.evidence === "object" && !Array.isArray(c.evidence))
+            ? c.evidence
+            : { summary: cleanStr(c.evidence, "unavailable") }
+        };
       })
     };
     var lines = [
@@ -381,8 +434,8 @@
     if (!cands.length) lines.push("| _none_ | - | - | - | - | - | No candidates retrieved |");
     else cands.forEach(function (c) {
       var s = c.scores || {};
-      var sc = [s.activity || 0, s.responsiveness || 0, s.license || 0, s.contribution || 0, s.fit || 0, s.quality || 0].join("/");
-      lines.push("| " + (c.url ? "[" + c.repo + "](" + c.url + ")" : c.repo) + " | " + (c.stars != null ? c.stars : "unavailable") + " | " + c.pushed_at + " | " + c.license + " | " + sc + " | `" + c.gate + "` | " + cleanStr(c.evidence).replace(/\|/g, "/") + " |");
+      var sc = [s.activity != null ? s.activity : 0, s.responsiveness != null ? s.responsiveness : 0, s.license != null ? s.license : 0, s.contribution != null ? s.contribution : 0, s.fit != null ? s.fit : 0, s.quality != null ? s.quality : 0].join("/");
+      lines.push("| " + (c.url ? "[" + c.repo + "](" + c.url + ")" : c.repo) + " | " + (typeof c.stars === "number" ? c.stars : "unavailable") + " | " + c.pushed_at + " | " + c.license + " | " + sc + " | `" + c.gate + "` | " + formatEvidenceText(c.evidence).replace(/\|/g, "/") + " |");
     });
     lines.push("", "<!-- RBB:VERDICT:JSON", JSON.stringify(payload, null, 2).replace(/-->/g, "--\\u003e"), "-->");
     return lines.join("\n");
@@ -473,7 +526,7 @@
     var headers = ghHeaders(o.githubToken);
     var generatedAt = new Date().toISOString();
     var parsed = parseVerdictMarkdown(mdText);
-    if (!parsed || !Array.isArray(parsed.candidates)) return { ok: false, generated_at: generatedAt, items: [] };
+    if (!parsed || !Array.isArray(parsed.candidates)) return { ok: false, generated_at: generatedAt, unavailable: false, items: [] };
 
     var items = [];
     for (var i = 0; i < parsed.candidates.length; i += 1) {
@@ -499,7 +552,8 @@
       var note = isArchived === true ? "Repository is archived" : (pushedNow !== pushedBefore ? "Updated since snapshot" : (status === "fresh" ? "Active within 180 days" : "No push in >180 days"));
       items.push({ repo: repoName, status: status, stars_before: starsBefore, stars_now: starsNow, pushed_at_before: pushedBefore, pushed_at_now: pushedNow, archived: isArchived, note: note });
     }
-    return { ok: true, generated_at: generatedAt, items: items };
+    var unavailable = items.some(function (it) { return it && it.status === "unavailable"; });
+    return { ok: true, generated_at: generatedAt, unavailable: unavailable, items: items };
   }
 
   root.RBBBrowserResearch = {

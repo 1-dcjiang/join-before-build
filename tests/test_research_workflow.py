@@ -148,6 +148,63 @@ class TestThreeRoundResearch(unittest.TestCase):
         self.assertNotEqual(verdict["verdict"], "Join")
         self.assertNotEqual(verdict["verdict"], "Build")
 
+    def test_mixed_cjk_ascii_query_with_tool_hint_still_marks_unmatched_english_unavailable(self):
+        dossier = run_three_round_research(
+            "做一个 markdown 表格工具",
+            gh_search=lambda q, **kw: (
+                [
+                    {
+                        "repo": "owner/table-generator",
+                        "url": "https://github.com/owner/table-generator",
+                        "description": "Generate HTML tables",
+                        "stars": 500,
+                        "pushed_at": "2026-12-20T00:00:00Z",
+                        "license": "MIT",
+                        "open_issues": 4,
+                        "archived": False,
+                        "topics": ["tables"],
+                    }
+                ],
+                None,
+            ),
+            gh_issues=lambda q, **kw: ([], None),
+            npm_search=lambda q, **kw: ([], None),
+            crates_search=lambda q, **kw: ([], None),
+            pypi_lookup=lambda n, **kw: (None, None),
+            hn_search=lambda q, **kw: ([], None),
+        )
+        cand = dossier["candidates"][0]
+        self.assertEqual(cand["scores"]["fit"], "unavailable")
+        verdict = decide_verdict(
+            dossier["candidates"],
+            need=dossier["need"],
+            search_complete=dossier["search_complete"],
+            search_failed=dossier["search_failed"],
+            warnings=dossier["warnings"],
+        )
+        self.assertEqual(verdict["verdict"], "Unverified")
+
+    def test_round2_failure_sets_search_failed_true(self):
+        dossier = run_three_round_research(
+            "pomodoro timer",
+            gh_search=lambda q, **kw: ([], None),
+            gh_issues=lambda q, **kw: ([], None),
+            npm_search=lambda q, **kw: ([], "network_error(URLError)"),
+            crates_search=lambda q, **kw: ([], None),
+            pypi_lookup=lambda n, **kw: (None, None),
+            hn_search=lambda q, **kw: ([], None),
+        )
+        self.assertFalse(dossier["search_complete"])
+        self.assertTrue(dossier["search_failed"])
+        verdict = decide_verdict(
+            dossier["candidates"],
+            need=dossier["need"],
+            search_complete=dossier["search_complete"],
+            search_failed=dossier["search_failed"],
+            warnings=dossier["warnings"],
+        )
+        self.assertEqual(verdict["verdict"], "Unverified")
+
 
 if __name__ == "__main__":
     unittest.main()

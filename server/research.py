@@ -24,7 +24,7 @@ from server.providers.github import search_issues, search_repositories
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.scoring import score_candidate
 
-USER_AGENT = "reuse-before-build-evidence/1.3.0"
+USER_AGENT = "reuse-before-build-evidence/1.3.1"
 
 ZH_EN_HINTS: dict[str, list[str]] = {
     "视频": ["video", "ffmpeg", "clip"],
@@ -215,12 +215,10 @@ def run_three_round_research(
     # Round 1: GitHub repositories + awesome-lists
     merged_repos: dict[str, dict[str, Any]] = {}
     provenance: dict[str, list[str]] = {}
-    round1_errors = 0
     total_errors = 0
     for q in expanded["queries"][:3]:
         rows, err = gh_search(q, limit=cap, cache=cache)
         if err:
-            round1_errors += 1
             total_errors += 1
             warnings.append(f"round1:github({q}): {err}")
         for row in rows:
@@ -266,14 +264,14 @@ def run_three_round_research(
         enriched = dict(raw)
         if key in issue_welcome_repos:
             enriched["prs_welcome"] = True
-        scored = score_candidate(enriched, need=core_query)
+        scored = score_candidate(enriched, need=cleaned)
         scored["found_via"] = provenance.get(key, [])
         candidates.append(scored)
 
     checklist = build_manual_checklist(expanded, lang=lang)
     needs_more_breadth = len(candidates) < 3
     search_complete = bool(total_errors == 0)
-    search_failed = bool(round1_errors > 0)
+    search_failed = bool(total_errors > 0)
 
     return {
         "need": cleaned,

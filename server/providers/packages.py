@@ -11,7 +11,7 @@ from typing import Any
 
 from server.cache import DiskCache
 
-USER_AGENT = "reuse-before-build-evidence/1.3.0"
+USER_AGENT = "reuse-before-build-evidence/1.3.1"
 PKG_NAME_RE = re.compile(r"^[A-Za-z0-9._/@-]+$")
 
 

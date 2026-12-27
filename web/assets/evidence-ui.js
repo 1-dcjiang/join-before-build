@@ -185,6 +185,17 @@
     return typeof val === "number" && !isNaN(val) ? String(val) : "unavailable";
   }
 
+  function formatEvidence(ev) {
+    if (!ev) return "";
+    if (typeof ev === "string") return ev;
+    if (typeof ev === "object" && !Array.isArray(ev)) {
+      return Object.keys(ev).map(function (k) {
+        return k + ": " + String(ev[k] == null ? "" : ev[k]);
+      }).join(" · ");
+    }
+    return JSON.stringify(ev);
+  }
+
   function renderCandidatesHtml(candidates) {
     if (!candidates || !candidates.length) {
       return '<p class="empty" style="padding:8px 0">未检索到匹配的 GitHub 仓库候选（请核对下方 7 项离线人工清单或配置 GitHub Token 重试）。</p>';
@@ -215,7 +226,7 @@
         '</div>' +
         '<div class="verify-row" style="margin-bottom:0">' +
           '<span class="k">客观证据</span>' +
-          '<span class="v">' + esc(typeof c.evidence === "string" ? c.evidence : JSON.stringify(c.evidence || "")) + '</span>' +
+          '<span class="v">' + esc(formatEvidence(c.evidence)) + '</span>' +
         '</div>' +
       '</div>';
     }).join("");
@@ -387,7 +398,7 @@
         el("recheck-output").innerHTML = '<span class="tag warn">解析失败</span> 未检测到合法的 <code>RBB:VERDICT:JSON</code> 块。';
         return;
       }
-      var itemsUnavailable = Boolean(res.unavailable) || (res.items.length > 0 && res.items.every(function (it) { return it && it.status === "unavailable"; }));
+      var itemsUnavailable = Boolean(res.unavailable) || (res.items.length > 0 && res.items.some(function (it) { return it && it.status === "unavailable"; }));
       var rows = res.items.map(function (it) {
         var cls = it.status === "fresh" ? "ok" : ((it.status === "stale" || it.status === "unavailable") ? "warn" : "");
         var starsDiff = (it.stars_before != null ? it.stars_before : "?") + " → " + (it.stars_now != null ? it.stars_now : "?");
@@ -401,6 +412,7 @@
       }).join("");
       el("recheck-output").innerHTML =
         '<div style="margin-bottom:6px">' +
+          (res.items.length === 0 ? '<span class="tag">无候选可复核</span> ' : '') +
           (itemsUnavailable ? '<span class="tag warn">无法复核（限流或网络不可用）</span> ' : '') +
           '<span class="tag">' + esc(modeLabel) + '</span> 核查时间：' + esc(res.generated_at || "—") +
         '</div>' +
@@ -417,6 +429,8 @@
         (anyUnavailable ? ' <span class="tag warn">无法复核（限流或网络不可用）</span>' : '');
     } else if (anyUnavailable || allUnavailable) {
       statusBadge = '<span class="tag warn">无法复核（限流或网络不可用）</span>';
+    } else if (cands.length === 0) {
+      statusBadge = '<span class="tag">无候选可复核</span>';
     } else {
       statusBadge = '<span class="tag ok">仍为最新</span>';
     }

@@ -245,7 +245,10 @@ def parse_frontmatter(text: str) -> dict | None:
             for line in lines[1:i]:
                 if ":" in line and not line.startswith((" ", "\t")):
                     k, v = line.split(":", 1)
-                    data[k.strip()] = v.strip()
+                    val = v.strip()
+                    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                        val = val[1:-1]
+                    data[k.strip()] = val
             return data
     return None
 

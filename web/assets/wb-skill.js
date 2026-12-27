@@ -162,6 +162,8 @@
             if (cl.trim()) parts.push(cl.trim());
           });
           val = parts.join(" ").trim();
+        } else if (val.length >= 2 && ((val[0] === '"' && val[val.length - 1] === '"') || (val[0] === "'" && val[val.length - 1] === "'"))) {
+          val = val.slice(1, -1);
         }
         entries.push({ key: key, value: val, rawLines: rawLines, isMultiline: rawLines.length > 1 || /^[>|][+-]?$/.test(rest) });
         i = j;

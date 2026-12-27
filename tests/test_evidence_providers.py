@@ -461,6 +461,111 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
         self.assertEqual(archived_check["candidates"][0]["status"], "stale")
         self.assertIn("archived", archived_check["candidates"][0]["reason"])
 
+    def test_search_incomplete_nonempty_candidate_blocks_build(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        bad_cand = score_candidate(
+            {
+                "repo": "acme/unrelated",
+                "description": "totally different domain",
+                "stars": 100,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 1,
+            },
+            need="video clipper",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(bad_cand["scores"]["fit"], 0)
+        dec = decide_verdict(
+            [bad_cand],
+            need="video clipper",
+            search_complete=False,
+            search_failed=False,
+        )
+        self.assertEqual(dec["verdict"], "Unverified")
+
+    def test_mixed_cjk_ascii_fit_snake_case_and_rank_order(self):
+        now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+        table_gen = score_candidate(
+            {
+                "repo": "owner/table-generator",
+                "description": "CLI table-generator for HTML and CSV",
+                "stars": 400,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 5,
+            },
+            need="做一个 markdown 表格工具",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(table_gen["scores"]["fit"], "unavailable")
+        self.assertEqual(
+            decide_verdict([table_gen], need="做一个 markdown 表格工具", search_complete=True)["verdict"],
+            "Unverified",
+        )
+
+        md_match = score_candidate(
+            {
+                "repo": "owner/markdown_table_gen",
+                "description": "Generate markdown tables easily",
+                "stars": 400,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 5,
+            },
+            need="做一个 markdown 表格工具",
+            now=now,
+        )
+        self.assertEqual(md_match["scores"]["fit"], 2)
+
+        pomodoro = score_candidate(
+            {
+                "repo": "owner/pomodoro_timer",
+                "description": "Simple terminal timer",
+                "stars": 250,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 2,
+            },
+            need="pomodoro",
+            now=now,
+        )
+        self.assertEqual(pomodoro["scores"]["fit"], 2)
+
+        fit_zero = score_candidate(
+            {
+                "repo": "acme/unrelated",
+                "description": "unrelated project",
+                "stars": 99999,
+                "pushed_at": "2026-12-20T00:00:00Z",
+                "license": "MIT",
+                "open_issues": 10,
+            },
+            need="pomodoro",
+            gate_override="green",
+            now=now,
+        )
+        self.assertEqual(fit_zero["scores"]["fit"], 0)
+        dec = decide_verdict([fit_zero, table_gen], need="做一个 markdown 表格工具", search_complete=True)
+        self.assertEqual(dec["verdict"], "Unverified")
+        self.assertIn("owner/table-generator", dec["reason"])
+
+    def test_extract_verdict_from_browser_exported_markdown(self):
+        record = build_verdict_record(
+            need="video clipper",
+            queries=["video clipper"],
+            candidates=[],
+            generated_at="2026-12-26T00:00:00Z",
+            search_complete=True,
+        )
+        browser_md = (
+            "# Reuse-Before-Build Verdict: Build\n\n"
+            f"<!-- RBB:VERDICT:JSON {json.dumps(record, ensure_ascii=False)} -->\n"
+        )
+        self.assertEqual(extract_verdict_from_markdown(browser_md), record)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -171,17 +171,66 @@ class TestMcpServer(unittest.TestCase):
 
     def test_rbb_audit_rejects_path_outside_workspace(self):
         outside = str(Path(tempfile.gettempdir()) / "outside-repo")
-        for bad in (outside, "\\\\evil\\share\\repo", "//evil/share/repo", "bad\x00path"):
-            resp = self.server.handle_request(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 21,
-                    "method": "tools/call",
-                    "params": {"name": "rbb_audit", "arguments": {"path": bad}},
-                }
-            )
-            assert resp is not None
-            self.assertTrue(resp["result"]["isError"], bad)
+        for bad in (
+            outside,
+            "\\\\evil\\share\\repo",
+            "//evil/share/repo",
+            "\\/evil\\share",
+            "/\\evil/share",
+            "D:foo",
+            "bad\x00path",
+        ):
+            for tool_name in ("rbb_audit", "rbb_workshop_check"):
+                resp = self.server.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 21,
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": {"path": bad}},
+                    }
+                )
+                assert resp is not None
+                self.assertTrue(resp["result"]["isError"], (tool_name, bad))
+
+    def test_rbb_verdict_search_complete_false_blocks_build(self):
+        bad_cand = {
+            "repo": "acme/unrelated",
+            "url": "https://github.com/acme/unrelated",
+            "stars": 100,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 1,
+            "prs_welcome": False,
+            "scores": {
+                "activity": 2,
+                "responsiveness": 1,
+                "license": 2,
+                "contribution": 0,
+                "fit": 0,
+                "quality": 1,
+            },
+            "gate": "green",
+            "evidence": {"fit": "matched 0/2 terms (none)"},
+        }
+        resp = self.server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "rbb_verdict",
+                    "arguments": {
+                        "candidates": [bad_cand],
+                        "need": "video clipper",
+                        "search_complete": False,
+                        "search_failed": False,
+                    },
+                },
+            }
+        )
+        assert resp is not None
+        self.assertFalse(resp["result"]["isError"])
+        self.assertEqual(resp["result"]["structuredContent"]["verdict"], "Unverified")
 
     def test_workspace_flag_and_rbb_workspace_env_var(self):
         ws = Path(tempfile.mkdtemp(prefix="rbb_mcp_ws_"))

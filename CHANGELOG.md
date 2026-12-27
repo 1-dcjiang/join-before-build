@@ -10,7 +10,7 @@
 - **B1–B8（本机安全边界、UI 状态与正典无重叠）**：
   - `/api/audit` 与 MCP 新增 `--workspace` / `RBB_WORKSPACE` 工作区根限定，并在 `resolve` 前拦截 UNC 路径；`--allow-lan` 新增 `--allowed-host` 并自动放行实际命中网卡 IP；`evidence-ui.js` 复核限流显示“无法复核”而非绿色“仍为最新”；`workshop.js` 真实展示超预算 / 护栏溢出与接口报错；内联无名 Skill 改用 `rbb-ws-api-skill` 避免下划线 400。
   - 消除 `SKILL.md` / `zh-guide.md` / `repo-triage.md` 判定表最后两处重叠并明确定义 `Unverified` 状态；同步 `_common.py` 与 `host-adapters.md` 精简提示（新增快速档豁免与 `<3` 候选降级，`prompt-digests.json` 登记 v1.3.1）；`verify_localized.py` 移除文件自声明绕过并改为显式 `--compact` 参数（契约升至 v8）。
-- **兼容性与轻项修复**：全仓清除 `dt.UTC` 保持 Python 3.10+ 兼容；`canonical.py` 支持带引号 `name: "my-skill"`；`packager.py` 扩充敏感文件黑名单并限定单文件入口仅认 `SKILL.md`；`github.py` 拉取 releases 失败标 `unavailable`；浏览器支持跨格式解析服务端导出的 `verdict.md`；`test_web_contract.py` 缺 `node` 时改为 `skipTest`；离线测试增至 **205 项**。
+- **兼容性与轻项修复**：全仓清除 `dt.UTC` 保持 Python 3.10+ 兼容；`canonical.py` 支持带引号 `name: "my-skill"`；`packager.py` 扩充敏感文件黑名单并限定单文件入口仅认 `SKILL.md`；`github.py` 拉取 releases 失败标 `unavailable`；浏览器支持跨格式解析服务端导出的 `verdict.md`；`test_web_contract.py` 缺 `node` 时改为 `skipTest`；离线测试增至 **212 项**。
 
 ## 1.3.0 — 2026-12-27
 

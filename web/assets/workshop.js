@@ -155,7 +155,14 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json(); });
+    }).then(function (r) {
+      if (!r.ok) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          throw new Error((d && d.error) || ("HTTP " + r.status));
+        });
+      }
+      return r.json();
+    });
   }
 
   function slugify(raw, fallback) {

@@ -667,15 +667,34 @@ class TestWebContract(unittest.TestCase):
             "  const unlicensed = R.scoreCandidate({ full_name: 'x/nolicense', description: 'pomodoro timer', stargazers_count: 100, pushed_at: new Date().toISOString(), license: null }, 'pomodoro timer');\n"
             "  const nonEmptyWarn = R.decideVerdict([unlicensed], 'pomodoro timer', { warnings: ['round3:github_issues: HTTP 403'] });\n"
             "  const nonEmptyFailed = R.decideVerdict([unlicensed], 'pomodoro timer', { searchFailed: true });\n"
+            "  const nonEmptyIncomplete = R.decideVerdict([unlicensed], 'pomodoro timer', { searchComplete: false });\n"
             "\n"
-            "  // A2: CJK query against pure English repo\n"
+            "  // A2: CJK query against pure English repo + mixed CJK+ASCII (DEFECT 2.2)\n"
             "  const cjkScored = R.scoreCandidate({ full_name: 'org/pomodoro-cli', description: 'Command-line pomodoro timer', topics: ['cli', 'timer'], stargazers_count: 400, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, allow_forking: true }, '帮我做一个番茄钟');\n"
             "  const cjkVerdict = R.decideVerdict([cjkScored], '帮我做一个番茄钟');\n"
+            "  const mixedUnmatched = R.scoreCandidate({ full_name: 'org/table-generator', description: 'table generator', license: { spdx_id: 'MIT' }, pushed_at: new Date().toISOString() }, '做一个 markdown 表格工具');\n"
+            "  const mixedUnmatchedVerdict = R.decideVerdict([mixedUnmatched], '做一个 markdown 表格工具');\n"
+            "  const mixedMatched = R.scoreCandidate({ full_name: 'org/markdown-table', description: 'markdown table formatter', license: { spdx_id: 'MIT' }, pushed_at: new Date().toISOString() }, '做一个 markdown 表格工具');\n"
+            "  const archivedCand = R.scoreCandidate({ full_name: 'org/old-md', description: 'markdown table', license: { spdx_id: 'MIT' }, archived: true }, 'markdown table');\n"
+            "  const missingCountsCand = R.scoreCandidate({ full_name: 'org/minimal' }, 'minimal');\n"
             "\n"
             "  // A3: ranking high-star irrelevant (fit=0) loses to smaller relevant (fit=2)\n"
             "  const bigIrrel = R.scoreCandidate({ full_name: 'big/unrelated', description: 'unrelated framework', stargazers_count: 50000, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, code_inspected: true, gate: 'green' }, 'pomodoro timer');\n"
             "  const smallRel = R.scoreCandidate({ full_name: 'small/pomodoro', description: 'pomodoro timer cli', stargazers_count: 35, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, code_inspected: true, gate: 'green' }, 'pomodoro timer');\n"
             "  const rankedVerdict = R.decideVerdict([bigIrrel, smallRel], 'pomodoro timer');\n"
+            "\n"
+            "  // DEFECT 2.5 & 3.1: queries in buildVerdictMarkdown & partial failure in recheckVerdictMarkdown\n"
+            "  const builtMd = R.buildVerdictMarkdown({ need: 'markdown', queries: ['markdown', 'markdown alternative'], verdict: 'Unverified', reason: 'audit needed', next_action: { kind: 'audit', text: 'inspect' }, candidates: [mixedMatched] });\n"
+            "  const parsedBuilt = R.parseVerdictMarkdown(builtMd);\n"
+            "  const partialRecheckMd = R.buildVerdictMarkdown({ need: 'markdown', verdict: 'Unverified', reason: 'r', next_action: { kind: 'a', text: 'b' }, candidates: [{ repo: 'ok/repo', stars: 10, pushed_at: '2026-01-01T00:00:00Z' }, { repo: 'fail/repo', stars: 5, pushed_at: '2026-01-01T00:00:00Z' }] });\n"
+            "  const partialRecheck = await R.recheckVerdictMarkdown(partialRecheckMd, {\n"
+            "    fetchImpl: async (url) => url.includes('ok/repo')\n"
+            "      ? { ok: true, status: 200, json: async () => ({ stargazers_count: 10, pushed_at: new Date().toISOString(), archived: false }) }\n"
+            "      : { ok: false, status: 403, json: async () => ({}) }\n"
+            "  });\n"
+            "\n"
+            "  // DEFECT 6.4: wb-skill.js lint accepts quoted name\n"
+            "  const quotedLint = S.lint({ 'SKILL.md': '---\\nname: \"my-skill\"\\nlicense: MIT\\ndescription: Quoted name test\\n---\\n# my-skill\\n' }, { strict: true });\n"
             "\n"
             "  // B7: stopword 'to' does NOT match 'tool'; prs_welcome is 'unavailable'\n"
             "  const stopwordCand = R.scoreCandidate({ full_name: 'org/dev-tool', description: 'A tool for developers', stargazers_count: 300, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, allow_forking: true }, 'to');\n"
@@ -707,10 +726,20 @@ class TestWebContract(unittest.TestCase):
             "    emptyWarn: emptyWarn.verdict,\n"
             "    nonEmptyWarn: nonEmptyWarn.verdict,\n"
             "    nonEmptyFailed: nonEmptyFailed.verdict,\n"
+            "    nonEmptyIncomplete: nonEmptyIncomplete.verdict,\n"
             "    cjkFitStatus: cjkScored.fit_status,\n"
             "    cjkFitScore: cjkScored.scores.fit,\n"
             "    cjkEvidence: cjkScored.evidence,\n"
             "    cjkVerdict: cjkVerdict.verdict,\n"
+            "    mixedUnmatchedFit: mixedUnmatched.scores.fit,\n"
+            "    mixedUnmatchedVerdict: mixedUnmatchedVerdict.verdict,\n"
+            "    mixedMatchedFit: mixedMatched.scores.fit,\n"
+            "    archivedGate: archivedCand.gate,\n"
+            "    missingStars: missingCountsCand.stars,\n"
+            "    missingOpenIssues: missingCountsCand.open_issues,\n"
+            "    parsedBuiltQueries: parsedBuilt ? parsedBuilt.queries : null,\n"
+            "    partialRecheckUnavailable: partialRecheck.unavailable,\n"
+            "    quotedLintOk: quotedLint.ok,\n"
             "    rankedVerdict: rankedVerdict.verdict,\n"
             "    rankedReason: rankedVerdict.reason,\n"
             "    stopwordFit: stopwordCand.scores.fit,\n"
@@ -733,10 +762,21 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(res["emptyWarn"], "Unverified")
         self.assertEqual(res["nonEmptyWarn"], "Unverified")
         self.assertEqual(res["nonEmptyFailed"], "Unverified")
+        self.assertEqual(res["nonEmptyIncomplete"], "Unverified")
         self.assertEqual(res["cjkFitStatus"], "unavailable")
         self.assertEqual(res["cjkFitScore"], "unavailable")
-        self.assertIn("unavailable: 中文需求对比纯英文仓库，请人工核对匹配度", res["cjkEvidence"])
+        self.assertIsInstance(res["cjkEvidence"], dict)
+        self.assertIn("unavailable: 中文需求对比纯英文仓库，请人工核对匹配度", res["cjkEvidence"]["fit"])
         self.assertEqual(res["cjkVerdict"], "Unverified")
+        self.assertEqual(res["mixedUnmatchedFit"], "unavailable")
+        self.assertEqual(res["mixedUnmatchedVerdict"], "Unverified")
+        self.assertEqual(res["mixedMatchedFit"], 2)
+        self.assertEqual(res["archivedGate"], "red")
+        self.assertEqual(res["missingStars"], "unavailable")
+        self.assertEqual(res["missingOpenIssues"], "unavailable")
+        self.assertEqual(res["parsedBuiltQueries"], ["markdown", "markdown alternative"])
+        self.assertTrue(res["partialRecheckUnavailable"])
+        self.assertTrue(res["quotedLintOk"])
         self.assertEqual(res["rankedVerdict"], "Join")
         self.assertIn("small/pomodoro", res["rankedReason"])
         self.assertEqual(res["stopwordFit"], 0)
@@ -799,6 +839,10 @@ class TestWebContract(unittest.TestCase):
             "        return { ok: true, status: 200, json: async () => ({ verdict: 'Unverified', reason: 'rate limited', next_action: { kind: 'manual', text: 'check' }, markdown: '' }) };\n"
             "      }\n"
             "      if (url === '/api/recheck') {\n"
+            "        const parsedBody = init && init.body ? JSON.parse(init.body) : {};\n"
+            "        if (parsedBody.markdown && parsedBody.markdown.includes('\"candidates\":[]')) {\n"
+            "          return { ok: true, status: 200, json: async () => ({ stale: false, unavailable: false, candidates: [] }) };\n"
+            "        }\n"
             "        return { ok: true, status: 200, json: async () => ({ stale: false, unavailable: true, candidates: [{ repo: 'a/b', status: 'unavailable', reason: 'rate limited' }] }) };\n"
             "      }\n"
             "      return { ok: false, status: 404, json: async () => ({}) };\n"
@@ -814,6 +858,29 @@ class TestWebContract(unittest.TestCase):
             "  await dom1.getEl('btn-recheck').click();\n"
             "  await new Promise(r => setTimeout(r, 20));\n"
             "  const recheckHtml = dom1.getEl('recheck-output').innerHTML;\n"
+            "  dom1.getEl('recheck-input').value = '<!-- RBB:VERDICT:JSON {\"candidates\":[]} -->';\n"
+            "  await dom1.getEl('btn-recheck').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const recheckZeroHtml = dom1.getEl('recheck-output').innerHTML;\n"
+            "\n"
+            "  // 1b. evidence-ui.js browser-direct partial unavailable\n"
+            "  const dom1b = makeMockDom();\n"
+            "  const evBrowserCtx = {\n"
+            "    URL, encodeURIComponent, setTimeout, clearTimeout,\n"
+            "    RBBBrowserResearch: {\n"
+            "      recheckVerdictMarkdown: async () => ({ ok: true, generated_at: '2026-12-27T00:00:00Z', items: [{ repo: 'a/b', status: 'fresh' }, { repo: 'c/d', status: 'unavailable', note: 'HTTP 403' }] })\n"
+            "    },\n"
+            "    document: { getElementById: dom1b.getEl, createElement: () => dom1b.getEl('tmp'), body: { appendChild: () => {}, removeChild: () => {} } },\n"
+            "    navigator: {},\n"
+            "    fetch: async () => ({ ok: false, status: 404, json: async () => ({}) })\n"
+            "  };\n"
+            "  evBrowserCtx.window = evBrowserCtx; evBrowserCtx.globalThis = evBrowserCtx;\n"
+            "  evBrowserCtx.location = { protocol: 'file:', hostname: '' };\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ev_ui_path))}, 'utf8'), evBrowserCtx);\n"
+            "  dom1b.getEl('recheck-input').value = '<!-- RBB:VERDICT:JSON {\"candidates\":[{\"repo\":\"a/b\"},{\"repo\":\"c/d\"}]} -->';\n"
+            "  await dom1b.getEl('btn-recheck').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const browserPartialRecheckHtml = dom1b.getEl('recheck-output').innerHTML;\n"
             "\n"
             "  // 2. workshop.js B8\n"
             "  const dom2 = makeMockDom();\n"
@@ -829,6 +896,9 @@ class TestWebContract(unittest.TestCase):
             "    },\n"
             "    fetch: async (url) => {\n"
             "      if (url === '/api/health') return { ok: true, status: 200, json: async () => ({ ok: true }) };\n"
+            "      if (url === '/api/workshop/check') {\n"
+            "        return { ok: false, status: 400, json: async () => ({ error: 'bad check payload' }) };\n"
+            "      }\n"
             "      if (url === '/api/workshop/pack') {\n"
             "        if (packMode === 'over_budget') {\n"
             "          return {\n"
@@ -861,13 +931,19 @@ class TestWebContract(unittest.TestCase):
             "  await new Promise(r => setTimeout(r, 20));\n"
             "  const errHtml = dom2.getEl('ws-pack-output').innerHTML;\n"
             "  const errDownloadDisabled = dom2.getEl('ws-download-packed').disabled;\n"
+            "  await dom2.getEl('ws-check').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const checkFallbackHtml = dom2.getEl('ws-check-output').innerHTML;\n"
             "\n"
             "  process.stdout.write(JSON.stringify({\n"
             "    verdictPayload: verdictPayloads[0] || null,\n"
             "    recheckHtml,\n"
+            "    recheckZeroHtml,\n"
+            "    browserPartialRecheckHtml,\n"
             "    overBudgetHtml,\n"
             "    errHtml,\n"
-            "    errDownloadDisabled\n"
+            "    errDownloadDisabled,\n"
+            "    checkFallbackHtml\n"
             "  }));\n"
             "})().catch(err => { console.error(err); process.exit(1); });\n"
         )
@@ -881,10 +957,15 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(vp["warnings"], ["round1:github: 403"])
         self.assertIn("无法复核（限流或网络不可用）", res["recheckHtml"])
         self.assertNotIn("仍为最新", res["recheckHtml"])
+        self.assertIn("无候选可复核", res["recheckZeroHtml"])
+        self.assertNotIn("仍为最新", res["recheckZeroHtml"])
+        self.assertIn("无法复核（限流或网络不可用）", res["browserPartialRecheckHtml"])
         self.assertIn("OVER BUDGET", res["overBudgetHtml"])
         self.assertIn("护栏超限", res["overBudgetHtml"])
         self.assertIn("invalid skill_md frontmatter", res["errHtml"])
         self.assertTrue(res["errDownloadDisabled"])
+        self.assertIn("errors=0", res["checkFallbackHtml"])
+        self.assertNotIn("errors=undefined", res["checkFallbackHtml"])
 
 
 if __name__ == "__main__":

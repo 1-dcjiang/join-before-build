@@ -351,7 +351,14 @@ class TestEvidenceHTTPServer(unittest.TestCase):
             self.assertEqual(st_ok, 200, data_ok)
             self.assertIn("local", data_ok)
 
-            for bad_path in (str(outside), "\\\\evil\\share\\repo", "//evil/share/repo"):
+            for bad_path in (
+                str(outside),
+                "\\\\evil\\share\\repo",
+                "//evil/share/repo",
+                "\\/evil\\share",
+                "/\\evil/share",
+                "D:foo",
+            ):
                 st_bad, data_bad = _request_json(
                     scoped_url,
                     "/api/audit",
@@ -363,6 +370,53 @@ class TestEvidenceHTTPServer(unittest.TestCase):
             scoped_httpd.shutdown()
             scoped_httpd.server_close()
             t.join(timeout=5)
+
+    def test_verdict_search_complete_false_blocks_build_and_browser_markdown_recheck(self):
+        bad_cand = {
+            "repo": "acme/unrelated",
+            "url": "https://github.com/acme/unrelated",
+            "stars": 1400,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 10,
+            "prs_welcome": True,
+            "scores": {
+                "activity": 2,
+                "responsiveness": 1,
+                "license": 2,
+                "contribution": 0,
+                "fit": 0,
+                "quality": 1,
+            },
+            "gate": "green",
+            "evidence": {"fit": "matched 0/2 terms (none)"},
+        }
+        st_verd, verd = _request_json(
+            self.base_url,
+            "/api/verdict",
+            method="POST",
+            body={
+                "candidates": [bad_cand],
+                "need": "video clipper",
+                "search_complete": False,
+                "search_failed": False,
+            },
+        )
+        self.assertEqual(st_verd, 200)
+        self.assertEqual(verd["verdict"], "Unverified")
+
+        browser_md = (
+            "# Reuse-Before-Build Verdict\n\n"
+            f"<!-- RBB:VERDICT:JSON {json.dumps(verd['record'], ensure_ascii=False)} -->\n"
+        )
+        st_recheck, recheck = _request_json(
+            self.base_url,
+            "/api/recheck",
+            method="POST",
+            body={"markdown": browser_md},
+        )
+        self.assertEqual(st_recheck, 200)
+        self.assertFalse(recheck["stale"])
 
     def test_allowed_host_flag_and_lan_bound_socket_ip_allowed(self):
         lan_httpd = EvidenceHTTPServer(

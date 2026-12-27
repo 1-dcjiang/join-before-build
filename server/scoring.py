@@ -111,22 +111,27 @@ def _score_fit(need: str, haystack: str) -> tuple[int | str, str]:
 
     ascii_terms, cjk_terms = _split_need_terms(cleaned_need)
     need_has_cjk = bool(_CJK_RE.search(cleaned_need))
-    haystack_has_cjk = bool(_CJK_RE.search(haystack))
+    haystack_low = haystack.lower()
+    haystack_has_cjk = bool(_CJK_RE.search(haystack_low))
 
     ascii_hits = [
         t for t in sorted(ascii_terms)
-        if re.search(rf"\b{re.escape(t)}\b", haystack)
+        if re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", haystack_low)
     ]
-    cjk_hits = [t for t in sorted(cjk_terms) if t in haystack]
+    cjk_hits = [t for t in sorted(cjk_terms) if t in haystack_low]
     hits = sorted(set(ascii_hits) | set(cjk_hits))
+
+    if need_has_cjk and not haystack_has_cjk:
+        if not hits:
+            return (
+                "unavailable",
+                "unavailable: 中文需求对比纯英文仓库，无法自动判定匹配度",
+            )
+        ratio = len(ascii_hits) / len(ascii_terms)
+        fit = 2 if ratio >= 0.5 else 1
+        return fit, f"matched {len(ascii_hits)}/{len(ascii_terms)} ASCII terms ({', '.join(ascii_hits)})"
+
     total_terms = len(ascii_terms) + len(cjk_terms)
-
-    if not hits and need_has_cjk and not ascii_terms and not haystack_has_cjk:
-        return (
-            "unavailable",
-            "unavailable: 中文需求对比纯英文仓库，无法自动判定匹配度",
-        )
-
     if total_terms == 0:
         return 0, "matched 0/0 meaningful terms (stopwords only)"
 
@@ -312,47 +317,56 @@ def _candidate_rank_key(cand: dict[str, Any]) -> tuple[int, int, int, int, int, 
     scores = cand.get("scores") or {}
     lic_val = scores.get("license")
     fit_val = scores.get("fit")
-    lic_ok = 1 if (isinstance(lic_val, int) and lic_val >= 1) else 0
-    fit_known_and_positive = 1 if (isinstance(fit_val, int) and fit_val >= 1) else 0
-    fit_num = fit_val if isinstance(fit_val, int) else -1
+    lic_ok = 1 if (isinstance(lic_val, int) and not isinstance(lic_val, bool) and lic_val >= 1) else 0
+    if isinstance(fit_val, int) and not isinstance(fit_val, bool) and fit_val >= 1:
+        fit_tier = 2
+    elif fit_val == "unavailable":
+        fit_tier = 1
+    else:
+        fit_tier = 0
+    fit_num = fit_val if (isinstance(fit_val, int) and not isinstance(fit_val, bool)) else -1
     gate_rank = {"green": 3, "yellow": 2, "unavailable": 1, "red": 0}.get(str(cand.get("gate")), 0)
-    stars_val = cand.get("stars") if isinstance(cand.get("stars"), int) else -1
-    return (lic_ok, fit_known_and_positive, fit_num, gate_rank, _numeric_total(scores), stars_val)
+    stars_val = cand.get("stars") if (isinstance(cand.get("stars"), int) and not isinstance(cand.get("stars"), bool)) else -1
+    return (lic_ok, fit_tier, fit_num, gate_rank, _numeric_total(scores), stars_val)
 
 
 def decide_verdict(
     candidates: list[dict[str, Any]],
     *,
     need: str = "",
-    search_complete: bool = False,
+    search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     """Apply SKILL.md verdict table strictly: Join (green only) → Extend → Fork → Build / Unverified."""
-    has_failure = bool(search_failed or _warnings_indicate_failure(warnings))
+    has_failure_warnings = _warnings_indicate_failure(warnings)
+    has_failure = bool(search_failed or has_failure_warnings)
     if not candidates:
-        if has_failure or not search_complete:
-            reason = (
-                "检索失败、受限或离线，无法核实公开仓库，请按人工检索清单核查。"
-                if has_failure
-                else "尚未完成全部三轮检索（search_complete=false），无法确认不存在可复用公开仓库，请完成检索或按人工检索清单核查。"
-            )
+        if search_complete is True and not has_failure:
             return {
-                "verdict": "Unverified",
-                "reason": reason,
+                "verdict": "Build",
+                "reason": "不可复用原因 / Not reusable because: no matching public repository verified.",
                 "next_action": {
-                    "kind": "manual_checklist",
-                    "text": f"Run manual 3-round search checklist for: {need or '<need>'} before scaffolding.",
+                    "kind": "build_brief",
+                    "text": f"Search returned 0 matches for '{need or '<need>'}'; document non-reusability reason and reuse permissive libraries where possible.",
                 },
             }
+        reason = (
+            "检索失败、受限或离线，无法核实公开仓库，请按人工检索清单核查。"
+            if has_failure
+            else "尚未完成全部三轮检索（search_complete=false），无法确认不存在可复用公开仓库，请完成检索或按人工检索清单核查。"
+        )
         return {
-            "verdict": "Build",
-            "reason": "不可复用原因 / Not reusable because: no matching public repository verified.",
+            "verdict": "Unverified",
+            "reason": reason,
             "next_action": {
-                "kind": "build_brief",
-                "text": f"Search returned 0 matches for '{need or '<need>'}'; document non-reusability reason and reuse permissive libraries where possible.",
+                "kind": "manual_checklist",
+                "text": f"Run manual 3-round search checklist for: {need or '<need>'} before scaffolding.",
             },
         }
+
+    if search_complete is False:
+        has_failure = True
 
     ranked = sorted(candidates, key=_candidate_rank_key, reverse=True)
     best = ranked[0]
@@ -514,7 +528,7 @@ def build_verdict_record(
     queries: list[str],
     candidates: list[dict[str, Any]],
     generated_at: str | None = None,
-    search_complete: bool = False,
+    search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -582,6 +596,11 @@ def extract_verdict_from_markdown(markdown: str) -> dict[str, Any] | None:
         re.DOTALL,
     )
     match = pattern.search(markdown)
+    if not match:
+        match = re.search(
+            r"<!--\s*RBB:VERDICT:JSON(?!:BEGIN)\s*([\s\S]*?)\s*-->",
+            markdown,
+        )
     if not match:
         return None
     try:

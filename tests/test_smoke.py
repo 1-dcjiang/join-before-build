@@ -528,8 +528,12 @@ class TestCli(unittest.TestCase):
         if not gh:
             self.skipTest("本机没有 gh，跳过（该场景已由 test_gh_absent_* 的 PATH 剥离覆盖）")
         env = dict(os.environ)
-        keep = [p for p in env.get("PATH", "").split(os.pathsep)
-                if p and not os.path.exists(os.path.join(p, "gh.exe")) and not os.path.exists(os.path.join(p, "gh"))]
+        pathext = [ext.lower() for ext in env.get("PATHEXT", ".COM;.EXE;.BAT;.CMD;.PS1").split(os.pathsep) if ext]
+        gh_names = {"gh", *(f"gh{ext}" for ext in pathext), "gh.exe", "gh.cmd", "gh.bat", "gh.com", "gh.ps1"}
+        keep = [
+            p for p in env.get("PATH", "").split(os.pathsep)
+            if p and not any(os.path.exists(os.path.join(p, name)) for name in gh_names)
+        ]
         env["PATH"] = os.pathsep.join(keep)
         proc = run(["x"], env=env)
         self.assertEqual(proc.returncode, 4)
