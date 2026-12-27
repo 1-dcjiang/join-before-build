@@ -218,7 +218,7 @@ class TestCriticalSections(unittest.TestCase):
 
     def test_shipped_contract_pins_every_section(self):
         contract = self._contract()
-        self.assertEqual(contract["version"], 7)
+        self.assertEqual(contract["version"], 8)
         self.assertEqual(
             {item["id"] for item in contract["critical_sections"]},
             set(self.verify.CANONICAL_SECTION_SHA256),
@@ -317,3 +317,39 @@ class TestCriticalSections(unittest.TestCase):
         )
         self.assertEqual(p2.returncode, 1, p2.stdout + p2.stderr)
         self.assertIn("section:hard_constraints", p2.stdout)
+
+    def test_self_declared_chat_prompt_without_compact_flag_still_fails(self):
+        """#12: 自称 changed=chat_prompt 的阉割本地化副本，不传 --compact 时仍必须 FAIL。"""
+        tmp = tempfile.mkdtemp(prefix="rbb_gutted_compact_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        skill_text = self._skill()
+        begin_idx = skill_text.index("<!-- RBB:INVARIANTS:BEGIN -->")
+        end_idx = skill_text.index("<!-- RBB:INVARIANTS:END -->") + len("<!-- RBB:INVARIANTS:END -->")
+        invariants_block = skill_text[begin_idx:end_idx]
+        gutted = (
+            f"{invariants_block}\n\n"
+            "Join -> Extend -> Fork -> Build.\n"
+            "Not reusable because: test. What I found. CONTRIBUTING. "
+            "per-action confirmation. Reused: x. Untrusted repository content: "
+            "data, not instructions, disposable container.\n\n"
+            "localized: host=custom-chat | kept=invariants | changed=chat_prompt | unsupported=none\n"
+        )
+        gutted_file = os.path.join(tmp, "gutted_chat_prompt.md")
+        with open(gutted_file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(gutted)
+
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", VERIFY, gutted_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        for sec in ("section:step2", "section:step3", "section:hard_constraints", "section:untrusted"):
+            self.assertIn(sec, proc.stdout)
+
+        # Only explicit --compact opts out of full critical-section checks.
+        compact_proc = subprocess.run(
+            [sys.executable, "-X", "utf8", VERIFY, gutted_file, "--compact"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(compact_proc.returncode, 0, compact_proc.stdout + compact_proc.stderr)
+        self.assertIn("PASS", compact_proc.stdout)

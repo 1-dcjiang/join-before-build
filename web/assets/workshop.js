@@ -724,6 +724,21 @@
     }).join("");
   }
 
+  function renderPackEntryHtml(entry, content, pathLabel) {
+    var budgetOk = !(entry && entry.budget && entry.budget.ok === false);
+    var guardrailOverflow = Boolean(entry && (entry.guardrail_overflow || entry.guardrailOverflow));
+    var truncated = Boolean(entry && (entry.truncated || entry.trimmed === true || (Array.isArray(entry.trimmed) && entry.trimmed.length > 0)));
+    var hasIssue = !budgetOk || guardrailOverflow || truncated;
+    var badges = '<span class="tag ' + (hasIssue ? "warn" : "ok") + '">' + esc(entry && entry.bytes) + ' bytes</span>';
+    if (guardrailOverflow) badges += ' <span class="tag warn">护栏超限</span>';
+    if (!budgetOk) badges += ' <span class="tag warn">OVER BUDGET</span>';
+    if (truncated) badges += ' <span class="tag warn">TRUNCATED</span>';
+    return '<div class="verify-row"><span class="k">' + esc(pathLabel) + '</span><span class="v">' + esc(entry && entry.target) + '</span>' +
+      badges + '</div>' +
+      '<div class="verify-row"><span class="k">sha256</span><span class="v">' + esc((entry && entry.sha256) || "") + '</span></div>' +
+      '<pre class="code"><div class="ln"><span>' + esc(content) + '</span></div></pre>';
+  }
+
   function runPackPreview() {
     syncActiveEditorToState();
     activateRightTab("primary");
@@ -738,28 +753,42 @@
     el("ws-download-packed").disabled = false;
 
     if (!isLiveServer()) {
-      el("ws-pack-output").innerHTML =
-        '<div class="verify-row"><span class="k">目标路径</span><span class="v">' + esc(compiled.target) + '</span>' +
-        '<span class="tag ' + (compiled.budget.ok ? "ok" : "warn") + '">' + esc(compiled.bytes) + ' bytes</span></div>' +
-        '<div class="verify-row"><span class="k">sha256</span><span class="v">' + esc(compiled.sha256) + '</span></div>' +
-        '<pre class="code"><div class="ln"><span>' + esc(compiled.content) + '</span></div></pre>';
+      el("ws-pack-output").innerHTML = renderPackEntryHtml(compiled, compiled.content, "目标路径");
       return;
     }
 
-    postJson("/api/workshop/pack", { skill_md: text, hosts: [hostSlug] }).then(function (res) {
+    fetch("/api/workshop/pack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skill_md: text, hosts: [hostSlug] })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: r.ok, status: r.status, data: data };
+      });
+    }).then(function (resp) {
+      var res = resp.data || {};
+      if (!resp.ok || res.error) {
+        lastPacked = null;
+        el("ws-download-packed").disabled = true;
+        var errMsg = res.error || ("HTTP " + resp.status);
+        el("ws-pack-output").innerHTML =
+          '<div class="verify-row"><span class="tag warn">PACK ERROR</span><span class="v">' + esc(errMsg) + '</span></div>';
+        return;
+      }
       var entry = (res.manifest && res.manifest.entries && res.manifest.entries[0]) || null;
-      if (!entry) return;
+      if (!entry) {
+        lastPacked = null;
+        el("ws-download-packed").disabled = true;
+        el("ws-pack-output").innerHTML =
+          '<div class="verify-row"><span class="tag warn">PACK ERROR</span><span class="v">服务端未返回有效的打包清单条目。</span></div>';
+        return;
+      }
       var content = (res.files && res.files[entry.path]) || compiled.content;
       lastPacked.filename = entry.path.split("/").pop();
       lastPacked.content = content;
-      el("ws-pack-output").innerHTML =
-        '<div class="verify-row"><span class="k">落位路径</span><span class="v">' + esc(entry.target) + '</span><span class="tag ok">' + esc(entry.bytes) + ' bytes</span></div>' +
-        '<div class="verify-row"><span class="k">sha256</span><span class="v">' + esc(entry.sha256) + '</span></div>' +
-        '<pre class="code"><div class="ln"><span>' + esc(content) + '</span></div></pre>';
+      el("ws-pack-output").innerHTML = renderPackEntryHtml(entry, content, "落位路径");
     }).catch(function () {
-      el("ws-pack-output").innerHTML =
-        '<div class="verify-row"><span class="k">目标路径</span><span class="v">' + esc(compiled.target) + '</span><span class="tag ok">' + esc(compiled.bytes) + ' bytes</span></div>' +
-        '<pre class="code"><div class="ln"><span>' + esc(compiled.content) + '</span></div></pre>';
+      el("ws-pack-output").innerHTML = renderPackEntryHtml(compiled, compiled.content, "目标路径");
     });
   }
 

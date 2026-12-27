@@ -558,6 +558,8 @@
     var variant = h.variant || "skill_dir";
     var budget = h.budget || null;
     var trimmed = [];
+    var truncated = false;
+    var forcedBodyTruncation = false;
     var guardrailOverflow = false;
     var outText = text;
     var filename = "SKILL.md";
@@ -620,6 +622,8 @@
         } else {
           outText = rawPrompt.slice(0, Math.max(80, limit - 24)).trimEnd() + "\n[trimmed to fit budget]\n";
           trimmed.push("body-tail");
+          truncated = true;
+          forcedBodyTruncation = true;
         }
       } else {
         outText = rawPrompt;
@@ -629,9 +633,10 @@
       outText = "You are operating with the `" + slug + "` skill.\n\nSummary: " + desc + "\n\n" + body + "\n";
     }
 
+    if (trimmed.length > 0) truncated = true;
     var used = (budget && budget.field === "description") ? desc.length : outText.length;
     var budgetLimit = budget ? budget.limit : null;
-    var budgetOk = budgetLimit == null ? true : (used <= budgetLimit);
+    var budgetOk = (budgetLimit == null ? true : (used <= budgetLimit)) && !forcedBodyTruncation && !guardrailOverflow;
 
     var zipFiles = {};
     if (variant === "skill_dir" && allFiles) {
@@ -653,6 +658,7 @@
       bytes: utf8Len(outText),
       sha256: sha256(outText),
       trimmed: trimmed,
+      truncated: truncated,
       guardrailOverflow: guardrailOverflow,
       budget: {
         field: budget ? budget.field : "file",

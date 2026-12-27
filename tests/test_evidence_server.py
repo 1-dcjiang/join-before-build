@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from server.app import EvidenceHTTPServer, EvidenceService, resolve_bind_config
+from start import parse_args as parse_start_args
 
 
 def _request_json(
@@ -321,6 +325,93 @@ class TestEvidenceHTTPServer(unittest.TestCase):
                 self.assertIn(resp.status, (400, 403), bad_path)
         finally:
             conn.close()
+
+    def test_audit_endpoint_enforces_workspace_root_and_rejects_unc(self):
+        ws = Path(tempfile.mkdtemp(prefix="rbb_ws_root_"))
+        outside = Path(tempfile.mkdtemp(prefix="rbb_ws_outside_"))
+        self.addCleanup(shutil.rmtree, ws, True)
+        self.addCleanup(shutil.rmtree, outside, True)
+
+        inside_repo = ws / "inside-repo"
+        inside_repo.mkdir()
+        (inside_repo / "app.py").write_text("def hello():\n    return 1\n", encoding="utf-8")
+
+        scoped_svc = EvidenceService(workspace_root=ws)
+        scoped_httpd = EvidenceHTTPServer(("127.0.0.1", 0), scoped_svc)
+        scoped_url = f"http://127.0.0.1:{scoped_httpd.server_address[1]}"
+        t = threading.Thread(target=scoped_httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            st_ok, data_ok = _request_json(
+                scoped_url,
+                "/api/audit",
+                method="POST",
+                body={"path": str(inside_repo)},
+            )
+            self.assertEqual(st_ok, 200, data_ok)
+            self.assertIn("local", data_ok)
+
+            for bad_path in (str(outside), "\\\\evil\\share\\repo", "//evil/share/repo"):
+                st_bad, data_bad = _request_json(
+                    scoped_url,
+                    "/api/audit",
+                    method="POST",
+                    body={"path": bad_path},
+                )
+                self.assertEqual(st_bad, 403, (bad_path, data_bad))
+        finally:
+            scoped_httpd.shutdown()
+            scoped_httpd.server_close()
+            t.join(timeout=5)
+
+    def test_allowed_host_flag_and_lan_bound_socket_ip_allowed(self):
+        lan_httpd = EvidenceHTTPServer(
+            ("127.0.0.1", 0),
+            self.svc,
+            auth_token="lan-secret",
+            allow_lan=True,
+            allowed_hosts=["custom.lan.local:8787", "devbox.internal"],
+        )
+        port = lan_httpd.server_address[1]
+        t = threading.Thread(target=lan_httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            for host_hdr in (f"127.0.0.1:{port}", "custom.lan.local:9999", "devbox.internal"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                try:
+                    conn.request(
+                        "GET",
+                        "/api/health",
+                        headers={"Host": host_hdr, "Authorization": "Bearer lan-secret"},
+                    )
+                    resp = conn.getresponse()
+                    resp.read()
+                    self.assertEqual(resp.status, 200, host_hdr)
+                finally:
+                    conn.close()
+
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                conn.request(
+                    "GET",
+                    "/api/health",
+                    headers={"Host": "unlisted.example", "Authorization": "Bearer lan-secret"},
+                )
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+            finally:
+                conn.close()
+        finally:
+            lan_httpd.shutdown()
+            lan_httpd.server_close()
+            t.join(timeout=5)
+
+        start_args = parse_start_args(
+            ["--workspace", "C:\\ws", "--allowed-host", "a.local", "--allowed-host", "b.local"]
+        )
+        self.assertEqual(start_args.workspace, "C:\\ws")
+        self.assertEqual(start_args.allowed_host, ["a.local", "b.local"])
 
 
 if __name__ == "__main__":

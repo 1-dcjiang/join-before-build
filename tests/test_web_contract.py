@@ -151,7 +151,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -229,7 +229,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -325,7 +325,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -418,7 +418,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -497,7 +497,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -560,7 +560,7 @@ class TestWebContract(unittest.TestCase):
 
         node = shutil.which("node")
         if not node:
-            return
+            self.skipTest("node not available")
 
         script = (
             "const fs = require('fs');\n"
@@ -639,6 +639,252 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(res["joinVerdict"], "Join")
         self.assertIn("a/licensed", res["joinReason"])
         self.assertEqual(res["lowFitVerdict"], "Build")
+
+    def test_v131_audit_browser_research_and_skill_regressions(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        skill_path = WEB_DIR / "assets" / "wb-skill.js"
+        res_path = WEB_DIR / "assets" / "browser-research.js"
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { URL, encodeURIComponent, TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(res_path))}, 'utf8'), ctx);\n"
+            "const R = ctx.RBBBrowserResearch;\n"
+            "const S = ctx.RBBSkillWorkbench;\n"
+            "(async () => {\n"
+            "  // A1: empty candidates verdict gating\n"
+            "  const emptyDefault = R.decideVerdict([], 'pomodoro timer');\n"
+            "  const emptyComplete = R.decideVerdict([], 'pomodoro timer', { searchComplete: true, searchFailed: false, rounds: { github: { status: 'ok' } } });\n"
+            "  const emptyWarn = R.decideVerdict([], 'pomodoro timer', { searchComplete: true, searchFailed: false, warnings: ['round2:npm: timeout'] });\n"
+            "  const unlicensed = R.scoreCandidate({ full_name: 'x/nolicense', description: 'pomodoro timer', stargazers_count: 100, pushed_at: new Date().toISOString(), license: null }, 'pomodoro timer');\n"
+            "  const nonEmptyWarn = R.decideVerdict([unlicensed], 'pomodoro timer', { warnings: ['round3:github_issues: HTTP 403'] });\n"
+            "  const nonEmptyFailed = R.decideVerdict([unlicensed], 'pomodoro timer', { searchFailed: true });\n"
+            "\n"
+            "  // A2: CJK query against pure English repo\n"
+            "  const cjkScored = R.scoreCandidate({ full_name: 'org/pomodoro-cli', description: 'Command-line pomodoro timer', topics: ['cli', 'timer'], stargazers_count: 400, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, allow_forking: true }, '帮我做一个番茄钟');\n"
+            "  const cjkVerdict = R.decideVerdict([cjkScored], '帮我做一个番茄钟');\n"
+            "\n"
+            "  // A3: ranking high-star irrelevant (fit=0) loses to smaller relevant (fit=2)\n"
+            "  const bigIrrel = R.scoreCandidate({ full_name: 'big/unrelated', description: 'unrelated framework', stargazers_count: 50000, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, code_inspected: true, gate: 'green' }, 'pomodoro timer');\n"
+            "  const smallRel = R.scoreCandidate({ full_name: 'small/pomodoro', description: 'pomodoro timer cli', stargazers_count: 35, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, code_inspected: true, gate: 'green' }, 'pomodoro timer');\n"
+            "  const rankedVerdict = R.decideVerdict([bigIrrel, smallRel], 'pomodoro timer');\n"
+            "\n"
+            "  // B7: stopword 'to' does NOT match 'tool'; prs_welcome is 'unavailable'\n"
+            "  const stopwordCand = R.scoreCandidate({ full_name: 'org/dev-tool', description: 'A tool for developers', stargazers_count: 300, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, allow_forking: true }, 'to');\n"
+            "  const searchModeMock = async (url) => {\n"
+            "    if (url.includes('/search/repositories')) {\n"
+            "      return { ok: true, status: 200, json: async () => ({ items: [{ full_name: 'org/dev-tool', description: 'A tool for developers', stargazers_count: 300, pushed_at: new Date().toISOString(), license: { spdx_id: 'MIT' }, has_issues: true, allow_forking: true }] }) };\n"
+            "    }\n"
+            "    return { ok: true, status: 200, json: async () => ({ objects: [], hits: [], items: [] }) };\n"
+            "  };\n"
+            "  const searchModeRes = await R.runResearch('dev', { limit: 3, fetchImpl: searchModeMock });\n"
+            "\n"
+            "  // B6: top licensed candidate with gate === 'unavailable' and total < 8 -> Unverified\n"
+            "  const lowScoreGateUnknown = R.scoreCandidate({ full_name: 'org/tiny-pomodoro', description: 'pomodoro', stargazers_count: 5, pushed_at: '2020-01-01T00:00:00Z', license: { spdx_id: 'MIT' } }, 'pomodoro');\n"
+            "  const b6Verdict = R.decideVerdict([lowScoreGateUnknown], 'pomodoro');\n"
+            "\n"
+            "  // 轻 / B1: cross-format parseVerdictMarkdown for <!-- RBB:VERDICT:BEGIN --> JSON fence\n"
+            "  const fencedMd = '# Verdict\\n\\n<!-- RBB:VERDICT:BEGIN -->\\n```json\\n{\"version\":1,\"verdict\":\"Join\",\"candidates\":[{\"repo\":\"demo/repo\"}]}\\n```\\n<!-- RBB:VERDICT:END -->\\n';\n"
+            "  const parsedFenced = R.parseVerdictMarkdown(fencedMd);\n"
+            "  const serverMarkerMd = '<!-- RBB:VERDICT:JSON:BEGIN\\n{\"version\":1,\"verdict\":\"Extend\",\"candidates\":[]}\\nRBB:VERDICT:JSON:END -->';\n"
+            "  const parsedServerMarker = R.parseVerdictMarkdown(serverMarkerMd);\n"
+            "\n"
+            "  // #6: wb-skill.js truncating an unmarked skill sets budget.ok === false and truncated === true\n"
+            "  const unmarkedSkill = '---\\nname: unmarked-skill\\nlicense: MIT\\ndescription: Short desc\\n---\\n\\n# Unmarked\\n\\n' + 'Body rule line without markers.\\n'.repeat(30);\n"
+            "  const compiledUnmarked = S.compileForHost(unmarkedSkill, { slug: 'chatgpt', name: 'ChatGPT', variant: 'chat_prompt', target: 'Custom Instructions', budget: { unit: 'chars', field: 'file', limit: 150 } });\n"
+            "\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    emptyDefault: emptyDefault.verdict,\n"
+            "    emptyComplete: emptyComplete.verdict,\n"
+            "    emptyWarn: emptyWarn.verdict,\n"
+            "    nonEmptyWarn: nonEmptyWarn.verdict,\n"
+            "    nonEmptyFailed: nonEmptyFailed.verdict,\n"
+            "    cjkFitStatus: cjkScored.fit_status,\n"
+            "    cjkFitScore: cjkScored.scores.fit,\n"
+            "    cjkEvidence: cjkScored.evidence,\n"
+            "    cjkVerdict: cjkVerdict.verdict,\n"
+            "    rankedVerdict: rankedVerdict.verdict,\n"
+            "    rankedReason: rankedVerdict.reason,\n"
+            "    stopwordFit: stopwordCand.scores.fit,\n"
+            "    stopwordPrsWelcome: stopwordCand.prs_welcome,\n"
+            "    searchPrsWelcome: searchModeRes.candidates[0].prs_welcome,\n"
+            "    b6Verdict: b6Verdict.verdict,\n"
+            "    parsedFencedVerdict: parsedFenced ? parsedFenced.verdict : null,\n"
+            "    parsedFencedRepo: parsedFenced && parsedFenced.candidates[0] ? parsedFenced.candidates[0].repo : null,\n"
+            "    parsedServerVerdict: parsedServerMarker ? parsedServerMarker.verdict : null,\n"
+            "    unmarkedBudgetOk: compiledUnmarked.budget.ok,\n"
+            "    unmarkedTruncated: compiledUnmarked.truncated\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(res["emptyDefault"], "Unverified")
+        self.assertEqual(res["emptyComplete"], "Build")
+        self.assertEqual(res["emptyWarn"], "Unverified")
+        self.assertEqual(res["nonEmptyWarn"], "Unverified")
+        self.assertEqual(res["nonEmptyFailed"], "Unverified")
+        self.assertEqual(res["cjkFitStatus"], "unavailable")
+        self.assertEqual(res["cjkFitScore"], "unavailable")
+        self.assertIn("unavailable: 中文需求对比纯英文仓库，请人工核对匹配度", res["cjkEvidence"])
+        self.assertEqual(res["cjkVerdict"], "Unverified")
+        self.assertEqual(res["rankedVerdict"], "Join")
+        self.assertIn("small/pomodoro", res["rankedReason"])
+        self.assertEqual(res["stopwordFit"], 0)
+        self.assertEqual(res["stopwordPrsWelcome"], "unavailable")
+        self.assertEqual(res["searchPrsWelcome"], "unavailable")
+        self.assertEqual(res["b6Verdict"], "Unverified")
+        self.assertEqual(res["parsedFencedVerdict"], "Join")
+        self.assertEqual(res["parsedFencedRepo"], "demo/repo")
+        self.assertEqual(res["parsedServerVerdict"], "Extend")
+        self.assertFalse(res["unmarkedBudgetOk"])
+        self.assertTrue(res["unmarkedTruncated"])
+
+    def test_v131_audit_evidence_ui_and_workshop_regressions(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        skill_path = WEB_DIR / "assets" / "wb-skill.js"
+        ui_path = WEB_DIR / "assets" / "wb-ui.js"
+        plug_path = WEB_DIR / "assets" / "wb-plugin.js"
+        ev_ui_path = WEB_DIR / "assets" / "evidence-ui.js"
+        ws_path = WEB_DIR / "assets" / "workshop.js"
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "function makeMockDom() {\n"
+            "  const els = {};\n"
+            "  function getEl(id) {\n"
+            "    if (!els[id]) {\n"
+            "      const listeners = {};\n"
+            "      els[id] = {\n"
+            "        id, value: '', textContent: '', innerHTML: '', disabled: false, checked: false, hidden: false,\n"
+            "        style: {}, className: '',\n"
+            "        classList: { toggle: () => {}, add: () => {}, remove: () => {} },\n"
+            "        setAttribute: () => {}, getAttribute: () => '',\n"
+            "        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },\n"
+            "        click: () => Promise.all((listeners.click || []).map(fn => fn({ target: els[id] })))\n"
+            "      };\n"
+            "    }\n"
+            "    return els[id];\n"
+            "  }\n"
+            "  return { els, getEl };\n"
+            "}\n"
+            "(async () => {\n"
+            "  // 1. evidence-ui.js A1 & B1\n"
+            "  const dom1 = makeMockDom();\n"
+            "  const verdictPayloads = [];\n"
+            "  const evCtx = {\n"
+            "    URL, encodeURIComponent, setTimeout, clearTimeout,\n"
+            "    document: { getElementById: dom1.getEl, createElement: () => dom1.getEl('tmp'), body: { appendChild: () => {}, removeChild: () => {} } },\n"
+            "    navigator: {},\n"
+            "    fetch: async (url, init) => {\n"
+            "      if (url === '/api/research') {\n"
+            "        return { ok: true, status: 200, json: async () => ({ candidates: [], queries: ['q'], search_complete: false, search_failed: true, warnings: ['round1:github: 403'] }) };\n"
+            "      }\n"
+            "      if (url === '/api/verdict') {\n"
+            "        verdictPayloads.push(JSON.parse(init.body));\n"
+            "        return { ok: true, status: 200, json: async () => ({ verdict: 'Unverified', reason: 'rate limited', next_action: { kind: 'manual', text: 'check' }, markdown: '' }) };\n"
+            "      }\n"
+            "      if (url === '/api/recheck') {\n"
+            "        return { ok: true, status: 200, json: async () => ({ stale: false, unavailable: true, candidates: [{ repo: 'a/b', status: 'unavailable', reason: 'rate limited' }] }) };\n"
+            "      }\n"
+            "      return { ok: false, status: 404, json: async () => ({}) };\n"
+            "    }\n"
+            "  };\n"
+            "  evCtx.window = evCtx; evCtx.globalThis = evCtx;\n"
+            "  evCtx.location = { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:8787' };\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ev_ui_path))}, 'utf8'), evCtx);\n"
+            "  dom1.getEl('need-input').value = 'pomodoro';\n"
+            "  await dom1.getEl('btn-discover').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  dom1.getEl('recheck-input').value = '<!-- RBB:VERDICT:JSON {\"candidates\":[{\"repo\":\"a/b\"}]} -->';\n"
+            "  await dom1.getEl('btn-recheck').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const recheckHtml = dom1.getEl('recheck-output').innerHTML;\n"
+            "\n"
+            "  // 2. workshop.js B8\n"
+            "  const dom2 = makeMockDom();\n"
+            "  let packMode = 'over_budget';\n"
+            "  const wsCtx = {\n"
+            "    URL, encodeURIComponent, TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout,\n"
+            "    HOSTS: [{ slug: 'chatgpt', name: 'ChatGPT', class: 'C', variant: 'chat_prompt', target: 'Custom Instructions', budget: { unit: 'chars', field: 'file', limit: 1500 } }],\n"
+            "    document: {\n"
+            "      documentElement: { setAttribute: () => {} },\n"
+            "      getElementById: dom2.getEl,\n"
+            "      querySelectorAll: () => [],\n"
+            "      addEventListener: () => {}\n"
+            "    },\n"
+            "    fetch: async (url) => {\n"
+            "      if (url === '/api/health') return { ok: true, status: 200, json: async () => ({ ok: true }) };\n"
+            "      if (url === '/api/workshop/pack') {\n"
+            "        if (packMode === 'over_budget') {\n"
+            "          return {\n"
+            "            ok: true, status: 200,\n"
+            "            json: async () => ({\n"
+            "              manifest: { entries: [{ host: 'chatgpt', target: 'Custom Instructions', path: 'chatgpt/chat_prompt.md', bytes: 1800, sha256: 'abc', budget: { ok: false }, guardrail_overflow: true, truncated: true }] },\n"
+            "              files: { 'chatgpt/chat_prompt.md': 'trimmed' }\n"
+            "            })\n"
+            "          };\n"
+            "        }\n"
+            "        return { ok: false, status: 400, json: async () => ({ error: 'invalid skill_md frontmatter' }) };\n"
+            "      }\n"
+            "      return { ok: false, status: 404, json: async () => ({}) };\n"
+            "    }\n"
+            "  };\n"
+            "  wsCtx.window = wsCtx; wsCtx.globalThis = wsCtx;\n"
+            "  wsCtx.location = { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:8787' };\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), wsCtx);\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), wsCtx);\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ui_path))}, 'utf8'), wsCtx);\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), wsCtx);\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ws_path))}, 'utf8'), wsCtx);\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  dom2.getEl('ws-target-host').value = 'chatgpt';\n"
+            "  await dom2.getEl('ws-pack').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const overBudgetHtml = dom2.getEl('ws-pack-output').innerHTML;\n"
+            "  packMode = 'error';\n"
+            "  await dom2.getEl('ws-pack').click();\n"
+            "  await new Promise(r => setTimeout(r, 20));\n"
+            "  const errHtml = dom2.getEl('ws-pack-output').innerHTML;\n"
+            "  const errDownloadDisabled = dom2.getEl('ws-download-packed').disabled;\n"
+            "\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    verdictPayload: verdictPayloads[0] || null,\n"
+            "    recheckHtml,\n"
+            "    overBudgetHtml,\n"
+            "    errHtml,\n"
+            "    errDownloadDisabled\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        vp = res["verdictPayload"]
+        self.assertIsNotNone(vp)
+        self.assertFalse(vp["search_complete"])
+        self.assertTrue(vp["search_failed"])
+        self.assertEqual(vp["warnings"], ["round1:github: 403"])
+        self.assertIn("无法复核（限流或网络不可用）", res["recheckHtml"])
+        self.assertNotIn("仍为最新", res["recheckHtml"])
+        self.assertIn("OVER BUDGET", res["overBudgetHtml"])
+        self.assertIn("护栏超限", res["overBudgetHtml"])
+        self.assertIn("invalid skill_md frontmatter", res["errHtml"])
+        self.assertTrue(res["errDownloadDisabled"])
 
 
 if __name__ == "__main__":

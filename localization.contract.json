@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "block": {
     "begin": "RBB:INVARIANTS:BEGIN",
     "end": "RBB:INVARIANTS:END",
@@ -78,7 +78,7 @@
       "id": "step2",
       "headings": ["Step 2 — Evaluate", "第 2 步：评估"],
       "min_chars": 500,
-      "sha256": "247932ba6e71f35330ad27c8355ccf2b0cfab428f3aad761e0eb447ba875a1bd",
+      "sha256": "bc1a02c13082cbca140905dcb3a7e91c61f9578d0b10d3ddd101357a18d7396e",
       "anchors": [
         {"id": "scoring", "any": ["activity", "活跃度"]},
         {"id": "modifiability", "any": ["Modifiability gate", "可改性硬闸"]},

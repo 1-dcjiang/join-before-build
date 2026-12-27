@@ -170,6 +170,14 @@ class TestUniversalSkillWorkshop(unittest.TestCase):
         (sdir / "id_rsa").write_text("SSH KEY\n", encoding="utf-8")
         (sdir / "aws_credentials.json").write_text("{}\n", encoding="utf-8")
         (sdir / "my_SECRET_notes.txt").write_text("shh\n", encoding="utf-8")
+        (sdir / "token.json").write_text('{"token":"x"}\n', encoding="utf-8")
+        (sdir / "service-account-prod.json").write_text("{}\n", encoding="utf-8")
+        (sdir / ".mcp.json").write_text("{}\n", encoding="utf-8")
+        (sdir / "settings.local.json").write_text("{}\n", encoding="utf-8")
+        (sdir / ".npmrc").write_text("//registry/:_authToken=x\n", encoding="utf-8")
+        (sdir / ".pypirc").write_text("[pypi]\n", encoding="utf-8")
+        (sdir / ".netrc").write_text("machine example\n", encoding="utf-8")
+        (sdir / "prod.kubeconfig").write_text("clusters: []\n", encoding="utf-8")
         (sdir / ".ssh").mkdir()
         (sdir / ".ssh" / "config.txt").write_text("Host *\n", encoding="utf-8")
         (sdir / ".git").mkdir()
@@ -200,6 +208,14 @@ class TestUniversalSkillWorkshop(unittest.TestCase):
             "id_rsa",
             "aws_credentials.json",
             "my_SECRET_notes.txt",
+            "token.json",
+            "service-account-prod.json",
+            ".mcp.json",
+            "settings.local.json",
+            ".npmrc",
+            ".pypirc",
+            ".netrc",
+            "prod.kubeconfig",
             ".ssh/config.txt",
             ".git/config.txt",
             "blob.bin",
@@ -221,6 +237,26 @@ class TestUniversalSkillWorkshop(unittest.TestCase):
                 if symlinks_created:
                     self.assertNotIn("link.md", zname)
                     self.assertNotIn("leak.md", zname)
+
+    def test_packager_quoted_frontmatter_and_rejects_non_skill_md_file_target(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ws_quote_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        qdir = tmp / "quoted-dir"
+        qdir.mkdir()
+        (qdir / "SKILL.md").write_text(
+            '---\nname: "my-skill"\ndescription: \'Quoted description\'\n---\n\n# My Skill\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        compiled = compile_generic_skill(qdir, hosts=["chatgpt"])
+        self.assertEqual(compiled["manifest"]["skill"], "my-skill")
+        self.assertEqual(compiled["manifest"]["description"], "Quoted description")
+
+        arbitrary_file = tmp / "notes.md"
+        arbitrary_file.write_text("---\nname: fake\ndescription: x\n---\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "SKILL.md"):
+            compile_generic_skill(arbitrary_file, hosts=["chatgpt"])
 
     def test_scaffold_escapes_malicious_goal_without_code_injection(self):
         malicious_goals = [

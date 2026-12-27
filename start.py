@@ -169,6 +169,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="",
         help="Bearer token (required when --allow-lan is enabled)",
     )
+    parser.add_argument(
+        "--workspace",
+        default="",
+        help="Allowed workspace root for local audits (default: RBB_WORKSPACE or repo root)",
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="Additional allowed Host header value (repeatable)",
+    )
     return parser.parse_args(list(argv) if argv is not None else None)
 
 
@@ -207,12 +218,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     from server.app import EvidenceHTTPServer, EvidenceService
 
     try:
+        service = EvidenceService(workspace_root=args.workspace or None)
         httpd = EvidenceHTTPServer(
             (bind_host, args.port),
-            EvidenceService(),
+            service,
             auth_token=effective_token,
+            allow_lan=args.allow_lan,
+            allowed_hosts=args.allowed_host,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"ERROR: failed to bind {bind_host}:{args.port}: {exc}", file=sys.stderr)
         return 1
 

@@ -6,9 +6,19 @@
 (function (root) {
   "use strict";
 
+  var MARKER_FENCE_RE = /<!--\s*RBB:VERDICT:BEGIN\s*-->\s*```(?:json)?\s*([\s\S]*?)\s*```\s*<!--\s*RBB:VERDICT:END\s*-->/;
+  var MARKER_SERVER_RE = /<!--\s*RBB:VERDICT:JSON:BEGIN\s*([\s\S]*?)\s*RBB:VERDICT:JSON:END\s*-->/;
   var MARKER_RE = /<!--\s*RBB:VERDICT:JSON\s*([\s\S]*?)\s*-->/;
   var PERMISSIVE = { MIT: 2, "Apache-2.0": 2, "BSD-2-Clause": 2, "BSD-3-Clause": 2, ISC: 2, Unlicense: 2, "0BSD": 2, "CC0-1.0": 2 };
   var DAY_MS = 86400000;
+  var CJK_SEG_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g;
+  var CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  var STOPWORDS = {
+    the: 1, and: 1, "for": 1, "with": 1, that: 1, "this": 1, from: 1, into: 1,
+    to: 1, a: 1, an: 1, of: 1, "in": 1, on: 1, is: 1, are: 1, be: 1, by: 1,
+    as: 1, or: 1, my: 1, me: 1, make: 1, build: 1, create: 1, write: 1,
+    tool: 1, app: 1, want: 1, need: 1, help: 1
+  };
 
   function cleanStr(v, fallback) {
     var s = v == null ? "" : String(v).trim();
@@ -17,8 +27,34 @@
 
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
-  function tokenize(text) {
-    return cleanStr(text).toLowerCase().split(/[^a-z0-9\u4e00-\u9fff_-]+/).filter(function (t) { return t.length >= 2; });
+  function extractNeedTokens(text) {
+    var lower = cleanStr(text).toLowerCase();
+    var seen = {};
+    var ascii = [];
+    var cjk = [];
+    var rawAscii = lower.match(/[a-z0-9][a-z0-9_-]*/g) || [];
+    rawAscii.forEach(function (tok) {
+      if (STOPWORDS[tok] || tok.length < 2 || seen["a:" + tok]) return;
+      seen["a:" + tok] = 1;
+      ascii.push(tok);
+    });
+    var cjkSegs = lower.match(CJK_SEG_RE) || [];
+    cjkSegs.forEach(function (seg) {
+      if (seg.length === 1) {
+        if (!seen["c:" + seg]) { seen["c:" + seg] = 1; cjk.push(seg); }
+      } else {
+        for (var i = 0; i < seg.length - 1; i += 1) {
+          var bg = seg.slice(i, i + 2);
+          if (!seen["c:" + bg]) { seen["c:" + bg] = 1; cjk.push(bg); }
+        }
+      }
+    });
+    return {
+      ascii: ascii,
+      cjk: cjk,
+      all: ascii.concat(cjk),
+      hasCjk: CJK_CHAR_RE.test(lower)
+    };
   }
 
   function daysSince(iso) {
@@ -80,8 +116,7 @@
     var license = pickLicense(r.license);
     var openIssues = typeof r.open_issues_count === "number" ? r.open_issues_count : (typeof r.open_issues === "number" ? r.open_issues : null);
     var archived = r.archived === true;
-    var prsWelcome = typeof r.prs_welcome === "boolean" ? r.prs_welcome
-      : (archived ? false : (typeof r.has_issues === "boolean" && typeof r.allow_forking === "boolean" ? (r.has_issues && r.allow_forking) : "unavailable"));
+    var prsWelcome = typeof r.prs_welcome === "boolean" ? r.prs_welcome : "unavailable";
 
     var ageDays = daysSince(pushedAt);
     var activity = (archived || ageDays == null || ageDays > 365) ? 0 : (ageDays <= 90 ? 2 : 1);
@@ -100,12 +135,38 @@
     }
 
     var licenseScore = scoreLicenseVal(license);
-    var contribution = archived ? 0 : ((prsWelcome === true && r.has_issues === true && !r.fork) ? 2 : ((prsWelcome === true || (r.has_issues === true && !r.fork)) ? 1 : 0));
-    var needTokens = tokenize(need);
-    var hay = [fullName, cleanStr(r.description), cleanStr(r.language), Array.isArray(r.topics) ? r.topics.join(" ") : ""].join(" ").toLowerCase();
+    var hasContrib = r.has_contributing === true;
+    var contribution = archived ? 0
+      : ((prsWelcome === true && (hasContrib || r.has_issues === true) && !r.fork) ? 2
+        : ((prsWelcome === true || hasContrib) ? 1 : 0));
+
+    var repoTextRaw = [fullName, cleanStr(r.description), Array.isArray(r.topics) ? r.topics.join(" ") : ""].join(" ");
+    var hay = [repoTextRaw, cleanStr(r.language)].join(" ").toLowerCase();
+    var hayAsciiSet = {};
+    (hay.match(/[a-z0-9][a-z0-9_-]*/g) || []).forEach(function (w) { hayAsciiSet[w] = 1; });
+    (hay.match(/[a-z0-9]+/g) || []).forEach(function (w) { hayAsciiSet[w] = 1; });
+
+    var needInfo = extractNeedTokens(need);
+    var cleanedNeed = cleanStr(need);
     var hits = 0;
-    needTokens.forEach(function (t) { if (hay.indexOf(t) !== -1) hits += 1; });
-    var fit = !needTokens.length ? 1 : ((hits / needTokens.length) >= 0.5 ? 2 : (hits > 0 ? 1 : 0));
+    needInfo.ascii.forEach(function (t) { if (hayAsciiSet[t]) hits += 1; });
+    needInfo.cjk.forEach(function (t) { if (hay.indexOf(t) !== -1) hits += 1; });
+
+    var fitStatus = "ok";
+    var fit;
+    var fitEvidence = "";
+    if (!cleanedNeed) {
+      fit = 1;
+    } else if (needInfo.hasCjk && needInfo.ascii.length === 0 && !CJK_CHAR_RE.test(repoTextRaw) && hits === 0) {
+      fitStatus = "unavailable";
+      fit = "unavailable";
+      fitEvidence = "unavailable: 中文需求对比纯英文仓库，请人工核对匹配度";
+    } else if (!needInfo.all.length) {
+      fit = 0;
+    } else {
+      fit = (hits / needInfo.all.length) >= 0.5 ? 2 : (hits > 0 ? 1 : 0);
+    }
+
     var quality = (archived || stars == null) ? 0 : ((stars >= 200 && ageDays != null && ageDays <= 180 && cleanStr(r.description)) ? 2 : ((stars >= 20 || cleanStr(r.description)) ? 1 : 0));
 
     var scores = { activity: activity, responsiveness: responsiveness, license: licenseScore, contribution: contribution, fit: fit, quality: quality };
@@ -116,25 +177,51 @@
       "license=" + license, "open_issues=" + (openIssues != null ? openIssues : "unavailable"),
       "prs_welcome=" + String(prsWelcome)
     ];
+    if (fitEvidence) ev.push(fitEvidence);
     if (archived) ev.push("archived=true");
     if (r.language) ev.push("lang=" + r.language);
 
     return {
       repo: fullName, url: url, stars: stars, pushed_at: pushedAt, license: license,
-      open_issues: openIssues, prs_welcome: prsWelcome, scores: scores, gate: gate, evidence: ev.join(", ")
+      open_issues: openIssues, prs_welcome: prsWelcome, fit_status: fitStatus, scores: scores, gate: gate, evidence: ev.join(", ")
     };
   }
 
+  function numVal(v) {
+    return typeof v === "number" && !isNaN(v) ? v : 0;
+  }
+
   function sumScores(s) {
-    return !s ? 0 : (s.activity || 0) + (s.responsiveness || 0) + (s.license || 0) + (s.contribution || 0) + (s.fit || 0) + (s.quality || 0);
+    return !s ? 0 : numVal(s.activity) + numVal(s.responsiveness) + numVal(s.license) + numVal(s.contribution) + numVal(s.fit) + numVal(s.quality);
   }
 
   function rankCandidates(list) {
-    var order = { green: 4, yellow: 3, unavailable: 2, red: 1 };
+    var order = { green: 3, yellow: 2, unavailable: 1, red: 0 };
     return (list || []).slice().sort(function (a, b) {
-      var aLic = (a && a.scores && (a.scores.license || 0) >= 1) ? 1 : 0;
-      var bLic = (b && b.scores && (b.scores.license || 0) >= 1) ? 1 : 0;
-      return (bLic - aLic) || ((order[b.gate] || 0) - (order[a.gate] || 0)) || (sumScores(b.scores) - sumScores(a.scores)) || ((b.stars || 0) - (a.stars || 0));
+      var aScores = (a && a.scores) || {};
+      var bScores = (b && b.scores) || {};
+      var aLic = (typeof aScores.license === "number" && aScores.license >= 1) ? 1 : 0;
+      var bLic = (typeof bScores.license === "number" && bScores.license >= 1) ? 1 : 0;
+      if (bLic !== aLic) return bLic - aLic;
+
+      var aFitOk = ((a && a.fit_status === "unavailable") || aScores.fit === "unavailable" || (typeof aScores.fit === "number" && aScores.fit >= 1)) ? 1 : 0;
+      var bFitOk = ((b && b.fit_status === "unavailable") || bScores.fit === "unavailable" || (typeof bScores.fit === "number" && bScores.fit >= 1)) ? 1 : 0;
+      if (bFitOk !== aFitOk) return bFitOk - aFitOk;
+
+      var aFitNum = typeof aScores.fit === "number" ? aScores.fit : 0;
+      var bFitNum = typeof bScores.fit === "number" ? bScores.fit : 0;
+      if (bFitNum !== aFitNum) return bFitNum - aFitNum;
+
+      var aGate = Object.prototype.hasOwnProperty.call(order, a && a.gate) ? order[a.gate] : 0;
+      var bGate = Object.prototype.hasOwnProperty.call(order, b && b.gate) ? order[b.gate] : 0;
+      if (bGate !== aGate) return bGate - aGate;
+
+      var diffTotal = sumScores(bScores) - sumScores(aScores);
+      if (diffTotal !== 0) return diffTotal;
+
+      var aStars = typeof (a && a.stars) === "number" ? a.stars : -1;
+      var bStars = typeof (b && b.stars) === "number" ? b.stars : -1;
+      return bStars - aStars;
     });
   }
 
@@ -148,16 +235,25 @@
     var label = cleanStr(need, "the requested capability");
     var o = opts || {};
     var rounds = o.rounds || {};
-    var r1Failed = o.round1Ok === false ||
+    var hasRoundError = Object.keys(rounds).some(function (k) {
+      return rounds[k] && rounds[k].status && rounds[k].status !== "ok";
+    });
+    var hasWarnings = Array.isArray(o.warnings) && o.warnings.length > 0;
+    var r1Failed = o.round1Ok === false || Boolean(o.searchFailed) ||
       (rounds.github && rounds.github.status !== "ok") ||
       (rounds.round1_github_repos && rounds.round1_github_repos.status !== "ok");
+    var searchPartialOrFailed = Boolean(o.searchFailed) || hasWarnings || r1Failed || hasRoundError;
 
     if (!ranked.length) {
-      if (r1Failed) {
-        var r1Err = cleanStr(o.round1Error || (rounds.github && rounds.github.error) || (rounds.round1_github_repos && rounds.round1_github_repos.error), "rate-limited or unavailable");
+      var canConcludeBuild = Boolean(o.searchComplete === true && !o.searchFailed && !r1Failed && !hasRoundError && !hasWarnings);
+      if (!canConcludeBuild) {
+        var r1Err = cleanStr(
+          o.round1Error || (rounds.github && rounds.github.error) || (rounds.round1_github_repos && rounds.round1_github_repos.error) || (hasWarnings ? o.warnings[0] : ""),
+          "search incomplete, rate-limited, or unverified"
+        );
         return {
           verdict: "Unverified",
-          reason: "Round 1 GitHub search failed (" + r1Err + "); cannot conclude Build without verified search results.",
+          reason: "Search incomplete or failed (" + r1Err + "); cannot conclude Build without verified complete search results.",
           next_action: { kind: "manual_search", text: "Run the manual 3-round checklist (GitHub / npm / PyPI / HN) or configure a GitHub Token and retry before writing new code." }
         };
       }
@@ -171,18 +267,42 @@
     var top = ranked[0];
     var s = top.scores || {};
     var total = sumScores(s);
-    var lic = s.license || 0;
-    var fit = s.fit || 0;
+    var lic = numVal(s.license);
+    var fitUnavailable = top.fit_status === "unavailable" || s.fit === "unavailable";
+    var fit = numVal(s.fit);
     var gate = cleanStr(top.gate, "unavailable");
 
     if (lic < 1) {
+      if (searchPartialOrFailed) {
+        return {
+          verdict: "Unverified",
+          reason: "Top candidate " + top.repo + " has license=" + top.license + ", and search reported errors/warnings; cannot conclude Build without complete verified search.",
+          next_action: { kind: "manual_search", text: "Resolve search warnings and run the manual checklist before concluding Build." }
+        };
+      }
       return {
         verdict: "Build",
         reason: "不可复用原因 / Not reusable because: license — top candidate " + top.repo + " has missing or incompatible license (" + top.license + ").",
         next_action: { kind: "scaffold", text: "Record license blocker for " + top.repo + " and build clean-room implementation." }
       };
     }
+
+    if (fitUnavailable) {
+      return {
+        verdict: "Unverified",
+        reason: "Top candidate " + top.repo + " has unverified requirement fit (unavailable: 中文需求对比纯英文仓库，请人工核对匹配度); verify manually before Join/Extend/Fork/Build.",
+        next_action: { kind: "manual_verify", text: "Translate query to English or manually inspect " + top.repo + " README before deciding." }
+      };
+    }
+
     if (fit < 1) {
+      if (searchPartialOrFailed) {
+        return {
+          verdict: "Unverified",
+          reason: "Top candidate " + top.repo + " scored fit=" + fit + "/2 for \"" + label + "\", and search reported errors/warnings; cannot conclude Build without complete verified search.",
+          next_action: { kind: "manual_search", text: "Resolve search warnings and run the manual checklist before concluding Build." }
+        };
+      }
       return {
         verdict: "Build",
         reason: "不可复用原因 / Not reusable because: requirement mismatch — top candidate " + top.repo + " scored fit=" + fit + "/2 for \"" + label + "\".",
@@ -198,11 +318,11 @@
       };
     }
 
-    if (gate === "unavailable" && total >= 8) {
+    if (gate === "unavailable") {
       return {
         verdict: "Unverified",
-        reason: top.repo + " scored " + total + "/12 (" + top.license + "), but code modifiability gate is unavailable without code inspection; audit before Join.",
-        next_action: { kind: "modifiability_audit", text: "Inspect " + top.repo + " code/tests (or run local /api/audit) to confirm green/yellow/red modifiability before deciding Join vs Extend/Fork." }
+        reason: top.repo + " scored " + total + "/12 (" + top.license + "), but code modifiability gate is unavailable without code inspection; audit before Join/Extend/Fork/Build.",
+        next_action: { kind: "modifiability_audit", text: "Inspect " + top.repo + " code/tests (or run local /api/audit) to confirm green/yellow/red modifiability before deciding Join/Extend/Fork/Build." }
       };
     }
 
@@ -270,7 +390,7 @@
 
   function parseVerdictMarkdown(mdText) {
     if (typeof mdText !== "string") return null;
-    var m = MARKER_RE.exec(mdText);
+    var m = MARKER_FENCE_RE.exec(mdText) || MARKER_SERVER_RE.exec(mdText) || MARKER_RE.exec(mdText);
     if (!m || !m[1]) return null;
     try {
       var parsed = JSON.parse(m[1]);
@@ -329,11 +449,19 @@
     if (!r3i.ok) warnings.push("round3:github_issues: " + r3i.error);
 
     var candidates = rankCandidates(rawRepos.map(function (r) { return scoreCandidate(r, cleanNeed); }));
-    var decision = decideVerdict(candidates, cleanNeed, { rounds: rounds });
+    var searchComplete = r1.ok && r2.ok && r3h.ok && r3i.ok;
+    var searchFailed = !r1.ok;
+    var decision = decideVerdict(candidates, cleanNeed, {
+      rounds: rounds,
+      searchComplete: searchComplete,
+      searchFailed: searchFailed,
+      warnings: warnings
+    });
     var out = {
       version: 1, need: cleanNeed, queries: queries, generated_at: new Date().toISOString(),
       candidates: candidates, verdict: decision.verdict, reason: decision.reason, next_action: decision.next_action,
-      rounds: rounds, warnings: warnings, packages: packages, discussions: discussions, manual_checklist: buildManualChecklist(cleanNeed), verdict_md: ""
+      rounds: rounds, warnings: warnings, search_complete: searchComplete, search_failed: searchFailed,
+      packages: packages, discussions: discussions, manual_checklist: buildManualChecklist(cleanNeed), verdict_md: ""
     };
     out.verdict_md = buildVerdictMarkdown(out);
     return out;

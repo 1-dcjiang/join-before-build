@@ -13,17 +13,20 @@ Run:
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import sys
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Sequence, TextIO
 
 from compiler.canonical import ROOT, load_canonical
 from compiler.compile import compile_host
 from server.app import EvidenceService
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "reuse-before-build", "version": "1.3.0-dev"}
+SERVER_VERSION = "1.3.1"
+SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -49,6 +52,9 @@ TOOLS: list[dict[str, Any]] = [
                 "candidates": {"type": "array", "items": {"type": "object"}},
                 "need": {"type": "string"},
                 "queries": {"type": "array", "items": {"type": "string"}},
+                "search_complete": {"type": "boolean", "default": False},
+                "search_failed": {"type": "boolean", "default": False},
+                "warnings": {"type": "array", "items": {"type": "string"}},
             },
         },
     },
@@ -144,7 +150,9 @@ class RbbMcpServer:
         text = raw_path.strip()
         if not text:
             return ""
-        workspace_root = self.service.root.resolve()
+        if "\x00" in text or text.startswith(("\\\\", "//")):
+            raise ValueError("UNC paths and NUL bytes are not allowed")
+        workspace_root = self.service.workspace_root.resolve()
         candidate = Path(text)
         resolved = candidate.resolve() if candidate.is_absolute() else (workspace_root / candidate).resolve()
         if not resolved.is_relative_to(workspace_root):
@@ -168,10 +176,14 @@ class RbbMcpServer:
             if not isinstance(cands, list):
                 msg = "`candidates` must be a list"
                 raise ValueError(msg)
+            warnings_arg = arguments.get("warnings")
             return self.service.verdict(
                 cands,
                 need=str(arguments.get("need") or ""),
                 queries=arguments.get("queries") if isinstance(arguments.get("queries"), list) else None,
+                search_complete=bool(arguments.get("search_complete", False)),
+                search_failed=bool(arguments.get("search_failed", False)),
+                warnings=[str(w) for w in warnings_arg] if isinstance(warnings_arg, list) else None,
             )
 
         if name == "rbb_pack":
@@ -336,13 +348,25 @@ class RbbMcpServer:
         return 0
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="reuse-before-build MCP stdio server")
+    parser.add_argument(
+        "--workspace",
+        default="",
+        help="Allowed workspace root for local audit/workshop paths (default: RBB_WORKSPACE or repo root)",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    raw_ws = args.workspace.strip() or os.environ.get("RBB_WORKSPACE", "").strip()
+    if raw_ws and ("\x00" in raw_ws or raw_ws.startswith(("\\\\", "//"))):
+        print("ERROR: --workspace / RBB_WORKSPACE cannot be a UNC path or contain NUL", file=sys.stderr)
+        return 2
+
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, OSError, ValueError):
             continue
-    return RbbMcpServer(EvidenceService(root=ROOT)).serve_stdio()
+    return RbbMcpServer(EvidenceService(root=ROOT, workspace_root=raw_ws or None)).serve_stdio()
 
 
 if __name__ == "__main__":

@@ -266,26 +266,41 @@ def fetch_repository_deep(
             "ci_status": "unavailable",
             "root_entries": [],
             "readme_excerpt": "",
+            "warnings": [err],
         }, err
 
-    releases, _ = fetcher(f"{API_BASE}/repos/{cleaned}/releases?per_page=3")
-    rel_count: int | str = len(releases) if isinstance(releases, list) else "unavailable"
-    latest_rel = (
-        releases[0].get("tag_name", "unavailable")
-        if isinstance(releases, list) and releases and isinstance(releases[0], dict)
-        else "none"
-    )
+    warnings: list[str] = []
 
-    pulls, _ = fetcher(f"{API_BASE}/repos/{cleaned}/pulls?state=closed&sort=updated&direction=desc&per_page=5")
+    releases, rel_err = fetcher(f"{API_BASE}/repos/{cleaned}/releases?per_page=3")
+    if rel_err:
+        warnings.append(f"releases: {rel_err}")
+    if rel_err or not isinstance(releases, list):
+        rel_count: int | str = "unavailable"
+        latest_rel = "unavailable"
+    elif not releases:
+        rel_count = 0
+        latest_rel = "none"
+    elif isinstance(releases[0], dict):
+        rel_count = len(releases)
+        latest_rel = releases[0].get("tag_name") or "unavailable"
+    else:
+        rel_count = len(releases)
+        latest_rel = "unavailable"
+
+    pulls, pulls_err = fetcher(f"{API_BASE}/repos/{cleaned}/pulls?state=closed&sort=updated&direction=desc&per_page=5")
+    if pulls_err:
+        warnings.append(f"pulls: {pulls_err}")
     merged_prs: int | str = (
         sum(1 for p in pulls if isinstance(p, dict) and p.get("merged_at"))
-        if isinstance(pulls, list)
+        if isinstance(pulls, list) and not pulls_err
         else "unavailable"
     )
 
-    runs, _ = fetcher(f"{API_BASE}/repos/{cleaned}/actions/runs?per_page=5")
+    runs, runs_err = fetcher(f"{API_BASE}/repos/{cleaned}/actions/runs?per_page=5")
+    if runs_err:
+        warnings.append(f"actions_runs: {runs_err}")
     ci_status = "unavailable"
-    if isinstance(runs, dict) and isinstance(runs.get("workflow_runs"), list):
+    if not runs_err and isinstance(runs, dict) and isinstance(runs.get("workflow_runs"), list):
         wruns = runs["workflow_runs"]
         if not wruns:
             ci_status = "none"
@@ -293,16 +308,20 @@ def fetch_repository_deep(
             latest = wruns[0]
             ci_status = str(latest.get("conclusion") or latest.get("status") or "unknown")
 
-    contents, _ = fetcher(f"{API_BASE}/repos/{cleaned}/contents")
+    contents, contents_err = fetcher(f"{API_BASE}/repos/{cleaned}/contents")
+    if contents_err:
+        warnings.append(f"contents: {contents_err}")
     root_entries = (
         sorted(str(item.get("name", "")) for item in contents if isinstance(item, dict) and item.get("name"))
-        if isinstance(contents, list)
+        if not contents_err and isinstance(contents, list)
         else []
     )
 
-    readme_data, _ = fetcher(f"{API_BASE}/repos/{cleaned}/readme")
+    readme_data, readme_err = fetcher(f"{API_BASE}/repos/{cleaned}/readme")
+    if readme_err:
+        warnings.append(f"readme: {readme_err}")
     readme_text = ""
-    if isinstance(readme_data, dict) and isinstance(readme_data.get("content"), str):
+    if not readme_err and isinstance(readme_data, dict) and isinstance(readme_data.get("content"), str):
         try:
             readme_text = base64.b64decode(readme_data["content"]).decode("utf-8", errors="replace")
         except ValueError:
@@ -316,4 +335,5 @@ def fetch_repository_deep(
         "ci_status": ci_status,
         "root_entries": root_entries,
         "readme_text": readme_text,
+        "warnings": warnings,
     }, None

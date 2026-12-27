@@ -55,6 +55,21 @@ class TestCrossFileVerdicts(unittest.TestCase):
         self.assertIn("可改性为红**但许可允许", self.zh)
         self.assertIn("可改性为“红”但许可允许", self.triage)
 
+    def test_extend_excludes_red_and_fork_excludes_yellow(self):
+        self.assertIn("explicitly excludes red", self.en)
+        self.assertIn("explicitly excludes yellow", self.en)
+        self.assertIn("明确排除红", self.zh)
+        self.assertIn("明确排除黄", self.zh)
+        self.assertIn("明确排除“红”", self.triage)
+        self.assertIn("明确排除“黄”", self.triage)
+
+    def test_unverified_status_reconciled_with_no_fifth_verdict(self):
+        for doc in (self.en, self.zh, self.triage):
+            self.assertIn("Unverified", doc)
+        self.assertIn("There is no fifth verdict", self.en)
+        self.assertIn("没有第五个判决", self.zh)
+        self.assertIn("没有第五个判决", self.triage)
+
 
 class TestRecordLedgerContract(unittest.TestCase):
     """Step 5 的清单表头必须在中英两版同时存在；只改一边时这里会红。"""
@@ -128,7 +143,7 @@ class TestDocNumbers(unittest.TestCase):
 
     def test_readme_test_count_is_current(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("**191 tests**", readme)
+        self.assertIn("**205 tests**", readme)
         self.assertNotIn("**105 tests**", readme)
         self.assertNotIn("**95 tests**", readme)
 
