@@ -73,8 +73,8 @@ body.foundry {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
+  gap: 8px;
+  padding: 8px 14px;
   background: var(--bar-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
@@ -135,14 +135,15 @@ body.foundry {
 .wb-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--ink-dim);
-  padding: 6px 11px;
+  padding: 5px 9px;
   border-radius: 8px;
   cursor: pointer;
   font-size: 12px;
+  white-space: nowrap;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .wb-btn:hover {
@@ -166,26 +167,30 @@ body.foundry {
   font-size: 10.5px;
   color: var(--ink-dim);
 }
+@media (max-width: 1480px) {
+  .wb-btn .wb-sub { display: none; }
+}
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .nav-pills {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   flex-wrap: wrap;
 }
 .nav-pills a {
   text-decoration: none;
   font-size: 12px;
   color: var(--ink-dim);
-  padding: 5px 10px;
+  padding: 5px 8px;
   border-radius: 7px;
   border: 1px solid transparent;
+  white-space: nowrap;
 }
 .nav-pills a:hover {
   color: var(--ink);
@@ -693,12 +698,17 @@ body.foundry {
 /* ── Sandbox Timeline & Issues ── */
 .step-item {
   display: grid;
-  grid-template-columns: 28px 150px 96px 1fr;
-  gap: 10px;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 4px 10px;
   align-items: center;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
+}
+.step-item > span:nth-child(4) {
+  grid-column: 2 / -1;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 .step-item:last-child { border-bottom: none; }
 .step-num {
