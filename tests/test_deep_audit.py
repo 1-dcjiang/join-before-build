@@ -110,6 +110,45 @@ class TestDeepAuditAndRedFlags(unittest.TestCase):
         self.assertEqual(result["gate"], "red")
         self.assertTrue(any(f["kind"] == "prompt_injection" for f in result["red_flags"]))
 
+    def test_audit_local_repo_empty_dir_returns_unavailable(self):
+        empty_dir = Path(tempfile.mkdtemp(prefix="rbb_empty_"))
+        self.addCleanup(shutil.rmtree, empty_dir, True)
+        rep_empty = audit_local_repo(empty_dir)
+        self.assertEqual(rep_empty["gate"], "unavailable")
+        self.assertIn("unavailable", rep_empty.get("note", "").lower())
+
+        docs_only = Path(tempfile.mkdtemp(prefix="rbb_docs_only_"))
+        self.addCleanup(shutil.rmtree, docs_only, True)
+        (docs_only / "notes.txt").write_text("hello", encoding="utf-8")
+        rep_docs = audit_local_repo(docs_only)
+        self.assertEqual(rep_docs["gate"], "unavailable")
+
+    def test_combined_audit_does_not_let_local_green_overwrite_remote_red(self):
+        clean = Path(tempfile.mkdtemp(prefix="rbb_clean_combo_"))
+        self.addCleanup(shutil.rmtree, clean, True)
+        (clean / "LICENSE").write_text("MIT License\nPermission is hereby granted, free of charge", encoding="utf-8")
+        (clean / "core.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+        (clean / "tests").mkdir()
+        (clean / "tests" / "test_core.py").write_text("from core import add\nassert add(1, 2) == 3\n", encoding="utf-8")
+
+        archived_remote = {
+            "repo": "acme/archived",
+            "url": "https://github.com/acme/archived",
+            "description": "archived repo",
+            "stars": 500,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 0,
+            "archived": True,
+            "topics": [],
+            "readme_text": "# Normal README",
+        }
+        svc = EvidenceService(gh_repo_deep=lambda repo, cache=None: (archived_remote, None))
+        combined = svc.audit(repo="acme/archived", path=str(clean))
+        self.assertEqual(combined["remote"]["candidate"]["gate"], "red")
+        self.assertEqual(combined["local"]["gate"], "green")
+        self.assertEqual(combined["gate"], "red")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -116,17 +117,21 @@ def render_skill_files(
 
     if tpl.includes_script:
         py_name = slug.replace("-", "_")
+        goal_literal = json.dumps(cleaned_goal, ensure_ascii=False)
+        slug_literal = json.dumps(slug, ensure_ascii=False)
+        doc_literal = json.dumps(f"Helper CLI for {slug}.", ensure_ascii=False)
+        script_name_literal = json.dumps(f"{py_name}.py", ensure_ascii=False)
         files[f"scripts/{py_name}.py"] = (
             "#!/usr/bin/env python3\n"
-            f'"""Helper CLI for {slug}."""\n\n'
+            f"{doc_literal}\n\n"
             "from __future__ import annotations\n\n"
             "import argparse\n"
             "import json\n\n\n"
             "def main(argv: list[str] | None = None) -> int:\n"
-            f'    parser = argparse.ArgumentParser(description="{cleaned_goal}")\n'
+            f"    parser = argparse.ArgumentParser(description={goal_literal})\n"
             '    parser.add_argument("--dry-run", action="store_true", help="Inspect without writing")\n'
             "    args = parser.parse_args(argv)\n"
-            '    print(json.dumps({"skill": "' + slug + '", "dry_run": args.dry_run}))\n'
+            f'    print(json.dumps({{"skill": {slug_literal}, "dry_run": args.dry_run}}))\n'
             "    return 0\n\n\n"
             'if __name__ == "__main__":\n'
             "    raise SystemExit(main())\n"
@@ -141,11 +146,11 @@ def render_skill_files(
             "class TestSkillScript(unittest.TestCase):\n"
             "    def test_dry_run_exits_zero(self):\n"
             "        proc = subprocess.run(\n"
-            f'            [sys.executable, str(ROOT / "scripts" / "{py_name}.py"), "--dry-run"],\n'
+            f'            [sys.executable, str(ROOT / "scripts" / {script_name_literal}), "--dry-run"],\n'
             '            capture_output=True, text=True, check=False, timeout=30,\n'
             "        )\n"
             "        self.assertEqual(proc.returncode, 0, proc.stderr)\n"
-            f'        self.assertIn("{slug}", proc.stdout)\n\n\n'
+            f"        self.assertIn({slug_literal}, proc.stdout)\n\n\n"
             'if __name__ == "__main__":\n'
             "    unittest.main()\n"
         )
@@ -168,7 +173,11 @@ def scaffold_skill(
         template_id=template_id,
         license_spdx=license_spdx,
     )
-    target_dir = Path(out_dir).resolve() / slug
+    out_root = Path(out_dir).resolve()
+    target_dir = out_root / slug
+    if not target_dir.resolve().is_relative_to(out_root):
+        msg = f"Refusing to scaffold outside out_dir: {target_dir}"
+        raise ValueError(msg)
     if target_dir.exists():
         msg = f"Target skill directory already exists (refusing to overwrite): {target_dir}"
         raise ValueError(msg)
@@ -176,6 +185,9 @@ def scaffold_skill(
     written: list[Path] = []
     for rel, content in sorted(files.items()):
         dest = target_dir / Path(rel)
+        if not dest.resolve().is_relative_to(target_dir.resolve()):
+            msg = f"Refusing to write scaffold file outside target_dir: {rel!r}"
+            raise ValueError(msg)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8", newline="\n")
         written.append(dest)

@@ -71,27 +71,24 @@ def _real(path: str) -> str:
     return os.path.realpath(os.path.abspath(path))
 
 
-def _inside(path: str, root: str) -> bool:
-    """Windows 跨盘符时 commonpath 会抛 ValueError，按“不在同一棵树”处理。"""
-    try:
-        return os.path.commonpath([_real(path), _real(root)]) == _real(root)
-    except ValueError:
-        return False
+def _same_dir(a: str, b: str) -> bool:
+    return os.path.normcase(_real(a)) == os.path.normcase(_real(b))
 
 
 def _path_entries() -> list[str]:
-    """只留下 PATH 里的绝对、且在 cwd 之外的目录。
+    """只留下 PATH 里的绝对、且不等于 cwd 的目录。
 
     Windows 的 CreateProcess 即使 PATH 里没有 `.`，也会先找当前目录；相对条目
-    （例如 `bin`）最终也可能落到 cwd。这里先手工把这两类都剔除，再逐个目录找。
+    （例如 `bin`）最终也可能落到 cwd。这里仅剔除空/相对条目与解析后等于 cwd 的条目，
+    不误杀位于 cwd 子目录中的合法安装路径（如在 home 目录或盘符根目录运行时）。
     """
     cwd = _real(os.curdir)
     entries: list[str] = []
     for part in os.environ.get("PATH", "").split(os.pathsep):
-        if not part or not os.path.isabs(part):
+        if not part or part == "." or not os.path.isabs(part):
             continue
         entry = _real(part)
-        if _inside(entry, cwd):
+        if os.path.normcase(entry) == os.path.normcase(cwd):
             continue
         if entry not in entries:
             entries.append(entry)
@@ -130,7 +127,7 @@ def which_path_only(name: str) -> str:
             candidate = os.path.join(entry, candidate_name)
             if not _executable(candidate):
                 continue
-            if _inside(candidate, cwd):
+            if _same_dir(os.path.dirname(_real(candidate)), cwd):
                 continue
             return os.path.normpath(os.path.abspath(candidate))
     return ""

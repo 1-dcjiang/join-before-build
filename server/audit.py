@@ -396,14 +396,27 @@ def audit_local_repo(repo_path: str | Path) -> dict[str, Any]:
     has_yellow = any(s["severity"] == "yellow" for s in signals) or any(
         f["severity"] == "yellow" for f in red_flags
     )
+    note: str | None = None
     if has_red:
         gate = "red"
+    elif not source_files:
+        gate = "unavailable"
+        note = "No supported source files found; local modifiability audit is unavailable."
+        signals.append(
+            {
+                "check": "no_supported_source_files",
+                "severity": "info",
+                "file": ".",
+                "line": 1,
+                "detail": note,
+            }
+        )
     elif has_yellow:
         gate = "yellow"
     else:
         gate = "green"
 
-    return {
+    result: dict[str, Any] = {
         "repo_path": str(root),
         "gate": gate,
         "stats": {
@@ -418,3 +431,6 @@ def audit_local_repo(repo_path: str | Path) -> dict[str, Any]:
         "seams": seams,
         "ledger": _build_ledger(root),
     }
+    if note is not None:
+        result["note"] = note
+    return result

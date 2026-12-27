@@ -39,6 +39,8 @@ from compiler.renderers import (
     system_prompt,
 )
 
+DIST_MARKER = ".rbb-compiled-dist"
+
 RENDERERS = {
     "skill_dir": skill_dir.render,
     "agents_md": agents_md.render,
@@ -211,10 +213,36 @@ def compile_all(
     )
 
 
-def write_output(out_dir: Path, files: dict[str, bytes]) -> None:
+def validate_safe_out_dir(out_dir: Path, repo_root: Path) -> Path:
+    """Refuse unsafe output directories before deleting or writing anything."""
+    resolved_out = out_dir.resolve()
+    resolved_root = repo_root.resolve()
+    if resolved_out.parent == resolved_out:
+        raise ValueError(f"Refusing filesystem root as --out-dir: {resolved_out}")
+    if resolved_out == Path.home().resolve():
+        raise ValueError(f"Refusing home directory as --out-dir: {resolved_out}")
+    if resolved_out == resolved_root or resolved_out in resolved_root.parents:
+        raise ValueError(
+            f"Refusing --out-dir equal to or ancestor of repo root ({resolved_root}): {resolved_out}"
+        )
+    if ".git" in resolved_out.parts or (resolved_out / ".git").exists():
+        raise ValueError(f"Refusing --out-dir inside or containing .git: {resolved_out}")
+    if resolved_out.exists():
+        if not resolved_out.is_dir():
+            raise ValueError(f"Refusing non-directory --out-dir: {resolved_out}")
+        if any(resolved_out.iterdir()) and not (resolved_out / DIST_MARKER).is_file():
+            raise ValueError(
+                f"Refusing to overwrite non-empty directory without {DIST_MARKER}: {resolved_out}"
+            )
+    return resolved_out
+
+
+def write_output(out_dir: Path, files: dict[str, bytes], *, repo_root: Path = ROOT) -> None:
+    validate_safe_out_dir(out_dir, repo_root)
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / DIST_MARKER).write_text("reuse-before-build compiled dist\n", encoding="utf-8")
     for rel, raw in sorted(files.items()):
         target = out_dir / Path(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -227,7 +255,7 @@ def verify_disk_matches(out_dir: Path, expected_files: dict[str, bytes]) -> list
     actual_relpaths = {
         p.relative_to(out_dir).as_posix()
         for p in out_dir.rglob("*")
-        if p.is_file()
+        if p.is_file() and p.relative_to(out_dir).as_posix() != DIST_MARKER
     }
     expected_relpaths = set(expected_files.keys())
 
@@ -279,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
     only_slugs = set(args.host) if args.host else None
 
     try:
+        if not args.check:
+            validate_safe_out_dir(out_path, ROOT)
         result = compile_all(ROOT, only_slugs=only_slugs)
     except (OSError, ValueError) as exc:
         print(f"FAIL  {exc}", file=sys.stderr)

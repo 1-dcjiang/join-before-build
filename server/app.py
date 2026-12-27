@@ -23,6 +23,8 @@ import hmac
 import json
 import mimetypes
 import os
+import re
+import socket
 import sys
 import tempfile
 from http import HTTPStatus
@@ -67,6 +69,27 @@ from workshop.templates import list_templates
 
 WEB_DIR = ROOT / "web"
 MAX_BODY_BYTES = 1_048_576
+_GATE_SEVERITY = {"unavailable": 0, "green": 1, "yellow": 2, "red": 3}
+_HOST_HEADER_RE = re.compile(r"^([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?$")
+
+
+def _worst_gate(first: str, second: str) -> str:
+    return first if _GATE_SEVERITY.get(first, 0) >= _GATE_SEVERITY.get(second, 0) else second
+
+
+def _parse_host_header(raw: str) -> str | None:
+    val = raw.strip()
+    if not val or any(ch in val for ch in (" ", "\t", "@", "/", "\\", "?", "#")):
+        return None
+    m = _HOST_HEADER_RE.match(val)
+    if not m:
+        return None
+    host_part, port_part = m.group(1), m.group(2)
+    if port_part is not None:
+        port = int(port_part)
+        if not (1 <= port <= 65535):
+            return None
+    return host_part.strip("[]").lower()
 
 
 def verify_host_text(slug: str, text: str, root: Path = ROOT) -> dict[str, Any]:
@@ -270,13 +293,13 @@ class EvidenceService:
                 "candidate": scored,
                 "warning": err,
             }
-            report["gate"] = scored["gate"]
+            report["gate"] = _worst_gate(report["gate"], scored["gate"])
 
         if path.strip():
             local = audit_local_repo(path.strip())
             report["local"] = local
             report["red_flags"].extend(local["red_flags"])
-            report["gate"] = local["gate"]
+            report["gate"] = _worst_gate(report["gate"], local["gate"])
 
         if any(f["severity"] == "red" for f in report["red_flags"]):
             report["gate"] = "red"
@@ -358,9 +381,11 @@ class EvidenceHTTPServer(ThreadingHTTPServer):
         service: EvidenceService,
         *,
         auth_token: str = "",
+        allow_lan: bool = False,
     ) -> None:
         self.service = service
         self.auth_token = auth_token
+        self.allow_lan = allow_lan
         super().__init__(server_address, EvidenceRequestHandler)
 
 
@@ -379,6 +404,69 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(raw)
+
+    def _allowed_hosts(self) -> set[str]:
+        hosts = {"127.0.0.1", "localhost", "::1"}
+        bound = str(self.server.server_address[0]).strip().strip("[]").lower()
+        if bound and bound != "0.0.0.0":
+            hosts.add(bound)
+        if self.server.allow_lan:
+            hosts.add("0.0.0.0")
+            hostname = socket.gethostname().strip().lower()
+            if hostname:
+                hosts.add(hostname)
+                try:
+                    for info in socket.getaddrinfo(hostname, None):
+                        addr = str(info[4][0]).split("%", 1)[0].strip("[]").lower()
+                        if addr:
+                            hosts.add(addr)
+                except OSError:
+                    pass
+        return hosts
+
+    def _check_host(self) -> bool:
+        parsed_host = _parse_host_header(self.headers.get("Host") or "")
+        if parsed_host is None or parsed_host not in self._allowed_hosts():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden host"})
+            return False
+        return True
+
+    def _is_allowed_origin(self, origin: str) -> bool:
+        raw = origin.strip()
+        if not raw or raw.lower() == "null":
+            return False
+        try:
+            parsed = urlparse(raw)
+            port = parsed.port
+        except ValueError:
+            return False
+        if parsed.scheme.lower() != "http":
+            return False
+        if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+            return False
+        if port is not None and not (1 <= port <= 65535):
+            return False
+        hostname = (parsed.hostname or "").strip("[]").lower()
+        return hostname in self._allowed_hosts()
+
+    def _check_origin(self, path: str) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is not None and path.startswith("/api/"):
+            if not self._is_allowed_origin(origin):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden origin"})
+                return False
+        return True
+
+    def _check_json_content_type(self) -> bool:
+        raw = (self.headers.get("Content-Type") or "").strip()
+        media_type = raw.split(";", 1)[0].strip().lower()
+        if media_type != "application/json":
+            self._send_json(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                {"error": "Content-Type must be application/json"},
+            )
+            return False
+        return True
 
     def _check_auth(self) -> bool:
         expected = self.server.auth_token
@@ -415,9 +503,14 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         return parsed
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._check_host():
+            return
+        raw_url_path = urlparse(self.path).path
+        path = unquote(raw_url_path)
+        if not self._check_origin(path):
+            return
         if not self._check_auth():
             return
-        path = unquote(urlparse(self.path).path)
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"ok": True})
             return
@@ -433,12 +526,19 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, pack)
             return
 
-        # Serve static web/ files safely (preventing path traversal).
+        # Serve static web/ files safely (preventing path traversal and Windows SMB UNC paths).
+        for candidate in (raw_url_path, path):
+            low = candidate.lower()
+            if any(tok in low for tok in ("\\", ":", "%5c", "%3a", "..", "\x00")):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                return
+        web_dir = WEB_DIR.resolve()
         rel = "index.html" if path in {"", "/"} else path.lstrip("/")
-        target = (WEB_DIR / rel).resolve()
-        try:
-            target.relative_to(WEB_DIR.resolve())
-        except ValueError:
+        if not rel or Path(rel).is_absolute():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            return
+        target = (web_dir / rel).resolve()
+        if target == web_dir or not target.is_relative_to(web_dir):
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
             return
         if not target.is_file():
@@ -453,9 +553,15 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self) -> None:  # noqa: N802
-        if not self._check_auth():
+        if not self._check_host():
             return
         path = urlparse(self.path).path
+        if not self._check_origin(path):
+            return
+        if not self._check_auth():
+            return
+        if path.startswith("/api/") and not self._check_json_content_type():
+            return
         body = self._read_json_body()
         if body is None:
             return
@@ -497,27 +603,31 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     template=str(body.get("template") or "workflow-skill"),
                     license_spdx=str(body.get("license") or "MIT"),
                 )
-            elif path == "/api/workshop/check":
-                out = svc.workshop_check(
-                    path=str(body.get("path") or ""),
-                    skill_md=str(body.get("skill_md") or ""),
-                    strict=bool(body.get("strict", False)),
-                )
-            elif path == "/api/workshop/sandbox":
-                hosts_arg = body.get("hosts")
-                out = svc.workshop_sandbox(
-                    path=str(body.get("path") or ""),
-                    skill_md=str(body.get("skill_md") or ""),
-                    strict=bool(body.get("strict", False)),
-                    hosts=hosts_arg if isinstance(hosts_arg, list) else None,
-                )
-            elif path == "/api/workshop/pack":
-                hosts_arg = body.get("hosts")
-                out = svc.workshop_pack(
-                    path=str(body.get("path") or ""),
-                    skill_md=str(body.get("skill_md") or ""),
-                    hosts=hosts_arg if isinstance(hosts_arg, list) else None,
-                )
+            elif path in {"/api/workshop/check", "/api/workshop/sandbox", "/api/workshop/pack"}:
+                if "path" in body:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "HTTP API accepts inline skill_md/files only; filesystem path is disabled for security"},
+                    )
+                    return
+                if path == "/api/workshop/check":
+                    out = svc.workshop_check(
+                        skill_md=str(body.get("skill_md") or ""),
+                        strict=bool(body.get("strict", False)),
+                    )
+                elif path == "/api/workshop/sandbox":
+                    hosts_arg = body.get("hosts")
+                    out = svc.workshop_sandbox(
+                        skill_md=str(body.get("skill_md") or ""),
+                        strict=bool(body.get("strict", False)),
+                        hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                    )
+                else:
+                    hosts_arg = body.get("hosts")
+                    out = svc.workshop_pack(
+                        skill_md=str(body.get("skill_md") or ""),
+                        hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                    )
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown endpoint: {path}"})
                 return
@@ -554,7 +664,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
-    httpd = EvidenceHTTPServer((host, port), EvidenceService(), auth_token=token)
+    httpd = EvidenceHTTPServer(
+        (host, port),
+        EvidenceService(),
+        auth_token=token,
+        allow_lan=args.allow_lan,
+    )
     print(f"reuse-before-build evidence server listening on http://{host}:{port}")
     try:
         httpd.serve_forever()

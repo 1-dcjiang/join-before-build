@@ -147,6 +147,9 @@ def registry_entries(registry: dict) -> list[dict]:
 
 def read_input(target: str) -> str:
     if target == "-":
+        buf = getattr(sys.stdin, "buffer", None)
+        if buf is not None:
+            return buf.read().decode("utf-8", errors="replace")
         return sys.stdin.read()
     if not os.path.isfile(target):
         raise FileNotFoundError(f"找不到文件：{target}")
@@ -276,11 +279,15 @@ def cmd_emit(args) -> int:
     prompts = []
     for block in blocks:
         got, chars = digest_of(block["text"])
-        versions = [{"version": args.version, "sha256": got, "chars": chars, "released": args.released}]
-        for prev in old.get(block["id"], []):
-            if prev.get("sha256") == got:
-                continue
-            versions.append({k: v for k, v in prev.items() if v})
+        prev_list = old.get(block["id"], [])
+        if prev_list and prev_list[0].get("sha256") == got:
+            versions = [{k: v for k, v in prev.items() if v} for prev in prev_list]
+        else:
+            versions = [{"version": args.version, "sha256": got, "chars": chars, "released": args.released}]
+            for prev in prev_list:
+                if prev.get("sha256") == got:
+                    continue
+                versions.append({k: v for k, v in prev.items() if v})
         prompts.append(
             {
                 "id": block["id"],

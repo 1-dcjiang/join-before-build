@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any, TextIO
 
 from compiler.canonical import ROOT, load_canonical
@@ -135,6 +136,21 @@ class RbbMcpServer:
     def __init__(self, service: EvidenceService | None = None) -> None:
         self.service = service or EvidenceService()
 
+    def _resolve_workspace_path(self, raw_path: Any) -> str:
+        if raw_path is None:
+            return ""
+        if not isinstance(raw_path, str):
+            raise ValueError("`path` must be a string")
+        text = raw_path.strip()
+        if not text:
+            return ""
+        workspace_root = self.service.root.resolve()
+        candidate = Path(text)
+        resolved = candidate.resolve() if candidate.is_absolute() else (workspace_root / candidate).resolve()
+        if not resolved.is_relative_to(workspace_root):
+            raise ValueError("path must stay within workspace root")
+        return str(resolved)
+
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "rbb_candidates":
             need = str(arguments.get("need") or "").strip()
@@ -187,24 +203,27 @@ class RbbMcpServer:
             return self.service.verify(host_slug, text)
 
         if name == "rbb_audit":
+            safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.audit(
                 repo=str(arguments.get("repo") or ""),
-                path=str(arguments.get("path") or ""),
+                path=safe_path,
                 readme=str(arguments.get("readme") or ""),
                 need=str(arguments.get("need") or ""),
             )
 
         if name == "rbb_workshop_check":
+            safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_check(
-                path=str(arguments.get("path") or ""),
+                path=safe_path,
                 skill_md=str(arguments.get("skill_md") or ""),
                 strict=bool(arguments.get("strict", False)),
             )
 
         if name == "rbb_workshop_sandbox":
             hosts_arg = arguments.get("hosts")
+            safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_sandbox(
-                path=str(arguments.get("path") or ""),
+                path=safe_path,
                 skill_md=str(arguments.get("skill_md") or ""),
                 strict=bool(arguments.get("strict", False)),
                 hosts=hosts_arg if isinstance(hosts_arg, list) else None,
@@ -212,8 +231,9 @@ class RbbMcpServer:
 
         if name == "rbb_workshop_pack":
             hosts_arg = arguments.get("hosts")
+            safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_pack(
-                path=str(arguments.get("path") or ""),
+                path=safe_path,
                 skill_md=str(arguments.get("skill_md") or ""),
                 hosts=hosts_arg if isinstance(hosts_arg, list) else None,
             )
@@ -224,58 +244,64 @@ class RbbMcpServer:
     def handle_request(self, message: dict[str, Any]) -> dict[str, Any] | None:
         msg_id = message.get("id")
         method = message.get("method")
-        params = message.get("params") or {}
+        try:
+            params = message.get("params") or {}
 
-        # JSON-RPC notifications (no `id`) receive no response.
-        if msg_id is None and method == "notifications/initialized":
-            return None
+            # JSON-RPC notifications (no `id`) receive no response.
+            if msg_id is None and method == "notifications/initialized":
+                return None
 
-        if method == "initialize":
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": SERVER_INFO,
-                },
-            }
+            if not isinstance(params, dict):
+                return self._error(msg_id, -32602, "`params` must be an object")
 
-        if method == "ping":
-            return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
-
-        if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
-
-        if method == "tools/call":
-            tool_name = str(params.get("name") or "")
-            arguments = params.get("arguments") or {}
-            if not isinstance(arguments, dict):
-                return self._error(msg_id, -32602, "`arguments` must be an object")
-            try:
-                result = self._call_tool(tool_name, arguments)
-            except KeyError as exc:
-                return self._error(msg_id, -32601, str(exc))
-            except (TypeError, ValueError) as exc:
+            if method == "initialize":
                 return {
                     "jsonrpc": "2.0",
                     "id": msg_id,
                     "result": {
-                        "content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}],
-                        "isError": True,
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "capabilities": {"tools": {}},
+                        "serverInfo": SERVER_INFO,
                     },
                 }
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
-                    "structuredContent": result,
-                    "isError": False,
-                },
-            }
 
-        return self._error(msg_id, -32601, f"Method not found: {method}")
+            if method == "ping":
+                return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
+
+            if method == "tools/list":
+                return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
+
+            if method == "tools/call":
+                tool_name = str(params.get("name") or "")
+                arguments = params.get("arguments") or {}
+                if not isinstance(arguments, dict):
+                    return self._error(msg_id, -32602, "`arguments` must be an object")
+                try:
+                    result = self._call_tool(tool_name, arguments)
+                except KeyError as exc:
+                    return self._error(msg_id, -32601, str(exc))
+                except (TypeError, ValueError) as exc:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": msg_id,
+                        "result": {
+                            "content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}],
+                            "isError": True,
+                        },
+                    }
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "result": {
+                        "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
+                        "structuredContent": result,
+                        "isError": False,
+                    },
+                }
+
+            return self._error(msg_id, -32601, f"Method not found: {method}")
+        except Exception as exc:  # noqa: BLE001
+            return self._error(msg_id, -32603, f"Internal error: {exc}")
 
     @staticmethod
     def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -300,7 +326,10 @@ class RbbMcpServer:
                 if not isinstance(msg, dict):
                     resp = self._error(None, -32600, "Invalid Request")
                 else:
-                    resp = self.handle_request(msg)
+                    try:
+                        resp = self.handle_request(msg)
+                    except Exception as exc:  # noqa: BLE001
+                        resp = self._error(msg.get("id"), -32603, f"Internal error: {exc}")
             if resp is not None:
                 out.write(json.dumps(resp, ensure_ascii=False) + "\n")
                 out.flush()
