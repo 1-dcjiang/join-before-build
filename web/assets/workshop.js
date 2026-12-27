@@ -961,6 +961,9 @@
 
   el("ws-config-close").addEventListener("click", closeConfigDrawer);
   el("ws-drawer-backdrop").addEventListener("click", closeConfigDrawer);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeConfigDrawer();
+  });
 
   el("cfg-save").addEventListener("click", function () {
     if (!Core) return;
