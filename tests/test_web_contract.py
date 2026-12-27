@@ -337,6 +337,75 @@ class TestWebContract(unittest.TestCase):
         self.assertTrue(res["genRepaired"])
         self.assertEqual(res["calls"], 2)
 
+    def test_ui_workbench_js_runtime_contracts(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        ui_path = WEB_DIR / "assets" / "wb-ui.js"
+        text = ui_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBUIWorkbench",
+            "ARCHETYPES",
+            "scaffold",
+            "buildPreviewHtml",
+            "lint",
+            "autoFix",
+            "runSandbox",
+            "buildZipFiles",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ui_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "const U = ctx.RBBUIWorkbench;\n"
+            "const allOk = U.ARCHETYPES.every(a => {\n"
+            "  const sc = U.scaffold({ name: 'Demo UI', archetype: a.id, goal: 'Zero CDN app' });\n"
+            "  return U.lint(sc.files, { strict: true }).ok && U.runSandbox(sc.files, { strict: true }).ok;\n"
+            "});\n"
+            "const side = U.scaffold({ name: 'AI Panel', archetype: 'chrome-sidepanel', goal: 'Side panel helper' });\n"
+            "const preview = U.buildPreviewHtml(side.files);\n"
+            "const badLint = U.lint({ 'index.html': '<html><head><script src=\"https://cdn.example/x.js\"></script></head><body><script>eval(\"1\"); const k=\"sk-123456789012345678901234\";</script></body></html>' }, { strict: true });\n"
+            "const fixed = U.autoFix({ 'index.html': '<html><head></head><body>Hi</body></html>' });\n"
+            "const fixedOk = U.lint(fixed.files, { strict: true }).ok;\n"
+            "const zipBytes = Array.from(C.createZipBytes(U.buildZipFiles(side.slug, side.files)));\n"
+            "process.stdout.write(JSON.stringify({\n"
+            "  archetypes: U.ARCHETYPES.map(a => a.id),\n"
+            "  allOk,\n"
+            "  previewHasStyle: preview.includes('<style>'),\n"
+            "  previewHasScript: preview.includes('<script>'),\n"
+            "  previewNoExternalCss: !preview.includes('href=\"styles.css\"'),\n"
+            "  badCodes: badLint.issues.map(i => i.code).sort(),\n"
+            "  fixedOk,\n"
+            "  zipBytes\n"
+            "}));\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(len(res["archetypes"]), 5)
+        self.assertTrue(res["allOk"])
+        self.assertTrue(res["previewHasStyle"])
+        self.assertTrue(res["previewHasScript"])
+        self.assertTrue(res["previewNoExternalCss"])
+        self.assertIn("EXTERNAL_CDN_ASSET", res["badCodes"])
+        self.assertIn("UNSAFE_EVAL", res["badCodes"])
+        self.assertIn("HARDCODED_SECRET", res["badCodes"])
+        self.assertTrue(res["fixedOk"])
+
+        with zipfile.ZipFile(io.BytesIO(bytes(res["zipBytes"])), "r") as zf:
+            self.assertIsNone(zf.testzip())
+            names = set(zf.namelist())
+            self.assertIn("ai-panel/manifest.json", names)
+            self.assertIn("ai-panel/standalone-preview.html", names)
+
 
 if __name__ == "__main__":
     unittest.main()
