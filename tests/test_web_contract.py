@@ -406,6 +406,69 @@ class TestWebContract(unittest.TestCase):
             self.assertIn("ai-panel/manifest.json", names)
             self.assertIn("ai-panel/standalone-preview.html", names)
 
+    def test_plugin_workbench_js_runtime_contracts(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        plug_path = WEB_DIR / "assets" / "wb-plugin.js"
+        text = plug_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBPluginWorkbench",
+            "ARCHETYPES",
+            "scaffold",
+            "lint",
+            "autoFix",
+            "runSandbox",
+            "buildZipFiles",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "const P = ctx.RBBPluginWorkbench;\n"
+            "const allOk = P.ARCHETYPES.every(a => {\n"
+            "  const sc = P.scaffold({ name: 'Demo Plugin', archetype: a.id, goal: 'Zero dep plugin' });\n"
+            "  return P.lint(sc.files, { strict: true }).ok && P.runSandbox(sc.files, { strict: true }).ok;\n"
+            "});\n"
+            "const mcp = P.scaffold({ name: 'Repo Helper', archetype: 'mcp-plugin', goal: 'Expose stdio tools' });\n"
+            "const badMv2 = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 2, name: 'x', version: '0.1.0', host_permissions: ['<all_urls>'] }), 'popup.html': '<html/>', 'popup.js': 'eval(1); const k=\"sk-123456789012345678901234\";' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const fixedMv2 = P.autoFix({ 'manifest.json': '{\"manifest_version\":2,\"name\":\"x\",\"version\":\"0.1.0\"}' }, { archetype: 'chrome-mv3' });\n"
+            "const zipBytes = Array.from(C.createZipBytes(P.buildZipFiles(mcp.slug, mcp.files)));\n"
+            "process.stdout.write(JSON.stringify({\n"
+            "  archetypes: P.ARCHETYPES.map(a => a.id),\n"
+            "  allOk,\n"
+            "  badCodes: badMv2.issues.map(i => i.code).sort(),\n"
+            "  fixedMv: JSON.parse(fixedMv2.files['manifest.json']).manifest_version,\n"
+            "  zipBytes\n"
+            "}));\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(
+            res["archetypes"],
+            ["dsh-plugin", "mcp-plugin", "vscode-extension", "obsidian-plugin", "chrome-mv3", "dify-coze-tool"],
+        )
+        self.assertTrue(res["allOk"])
+        self.assertIn("OVERBROAD_HOST_PERMISSION", res["badCodes"])
+        self.assertIn("HARDCODED_SECRET", res["badCodes"])
+        self.assertIn("UNSAFE_EVAL", res["badCodes"])
+        self.assertEqual(res["fixedMv"], 3)
+
+        with zipfile.ZipFile(io.BytesIO(bytes(res["zipBytes"])), "r") as zf:
+            self.assertIsNone(zf.testzip())
+            names = set(zf.namelist())
+            self.assertIn("repo-helper/server.py", names)
+            self.assertIn("repo-helper/mcp.config.json", names)
+
 
 if __name__ == "__main__":
     unittest.main()
