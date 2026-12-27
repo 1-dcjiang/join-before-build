@@ -56,6 +56,16 @@ WORKSHOP_REQUIRED_IDS = {
     "ws-sandbox",
     "ws-target-host",
     "ws-pack",
+    "ws-wb-switcher",
+    "ws-theme-btn",
+    "ws-config-btn",
+    "ws-config-drawer",
+    "ws-archetypes",
+    "ws-file-tabs",
+    "ws-ai-generate",
+    "ws-autofix",
+    "ws-download-zip",
+    "ws-ui-iframe",
 }
 EXTERNAL_REF_RE = re.compile(r"""(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
 
