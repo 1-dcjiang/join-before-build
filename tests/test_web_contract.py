@@ -187,6 +187,83 @@ class TestWebContract(unittest.TestCase):
             self.assertEqual(zf.read("demo/SKILL.md").decode("utf-8"), "# demo\n")
             self.assertEqual(zf.read("demo/说明.txt").decode("utf-8"), "中文UTF-8内容🚀")
 
+    def test_skill_workbench_js_runtime_contracts(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        skill_path = WEB_DIR / "assets" / "wb-skill.js"
+        text = skill_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBSkillWorkbench",
+            "ARCHETYPES",
+            "scaffold",
+            "lint",
+            "autoFix",
+            "compileForHost",
+            "runSandbox",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "const S = ctx.RBBSkillWorkbench;\n"
+            "const sc = S.scaffold({ name: 'Demo Skill', archetype: 'tool-skill', goal: 'Audit repo dependencies cleanly' });\n"
+            "const lintOk = S.lint(sc.files, { strict: true });\n"
+            "const badLint = S.lint({ 'SKILL.md': '---\\nname: Bad_Name\\ndescription: ' + 'x'.repeat(550) + '\\n---\\n\\nAPI_KEY=\"sk-123456789012345678901234\"\\n' }, { strict: true });\n"
+            "const fixed = S.autoFix({ 'SKILL.md': '---\\r\\nname: Bad_Name\\r\\ndescription: ' + 'x'.repeat(550) + '\\r\\n---\\r\\n\\r\\n# Body\\r\\n' });\n"
+            "const fixedLint = S.lint(fixed.files, { strict: true });\n"
+            "const compCursor = S.compileForHost(sc.files['SKILL.md'], { slug: 'cursor', name: 'Cursor', variant: 'cursor_mdc', target: '.cursor/rules/<slug>.mdc', budget: { unit: 'chars', field: 'description', limit: 500 } }, sc.files);\n"
+            "const compChat = S.compileForHost(sc.files['SKILL.md'], { slug: 'chatgpt', name: 'ChatGPT', variant: 'chat_prompt', target: 'Custom Instructions', budget: { unit: 'chars', field: 'file', limit: 1500 } }, sc.files);\n"
+            "const sb = S.runSandbox(sc.files, { strict: true });\n"
+            "const zipBytes = Array.from(C.createZipBytes(compCursor.zipFiles));\n"
+            "process.stdout.write(JSON.stringify({\n"
+            "  slug: sc.slug,\n"
+            "  fileKeys: Object.keys(sc.files).sort(),\n"
+            "  lintOk: lintOk.ok,\n"
+            "  badCodes: badLint.issues.map(i => i.code).sort(),\n"
+            "  fixedOk: fixedLint.ok,\n"
+            "  fixedActions: fixed.actions.length,\n"
+            "  cursorFile: compCursor.filename,\n"
+            "  cursorSha: compCursor.sha256,\n"
+            "  cursorContent: compCursor.content,\n"
+            "  chatWithinBudget: compChat.budget.ok,\n"
+            "  sandboxOk: sb.ok,\n"
+            "  sandboxSteps: sb.steps.length,\n"
+            "  zipBytes\n"
+            "}));\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(res["slug"], "demo-skill")
+        self.assertEqual(
+            res["fileKeys"],
+            ["SKILL.md", "references/checklist.md", "scripts/demo-skill.py", "tests/test_smoke.py"],
+        )
+        self.assertTrue(res["lintOk"])
+        self.assertIn("INVALID_NAME_FORMAT", res["badCodes"])
+        self.assertIn("DESCRIPTION_OVER_DSH_LIMIT", res["badCodes"])
+        self.assertIn("HARDCODED_SECRET", res["badCodes"])
+        self.assertTrue(res["fixedOk"])
+        self.assertGreaterEqual(res["fixedActions"], 3)
+        self.assertEqual(res["cursorFile"], "demo-skill.mdc")
+        self.assertEqual(res["cursorSha"], hashlib.sha256(res["cursorContent"].encode("utf-8")).hexdigest())
+        self.assertTrue(res["chatWithinBudget"])
+        self.assertTrue(res["sandboxOk"])
+        self.assertEqual(res["sandboxSteps"], 7)
+
+        with zipfile.ZipFile(io.BytesIO(bytes(res["zipBytes"])), "r") as zf:
+            self.assertIsNone(zf.testzip())
+            self.assertEqual(zf.namelist(), ["cursor/demo-skill.mdc"])
+
 
 if __name__ == "__main__":
     unittest.main()
