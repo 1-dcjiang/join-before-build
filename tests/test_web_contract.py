@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
+import shutil
+import subprocess
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +125,67 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(by_id["offline-tests"]["status"], "unverified")
         self.assertEqual(len(payload["prompts"]), 4)
         self.assertTrue(all(p["match"] is True for p in payload["prompts"]))
+
+    def test_studio_core_js_exports_and_runtime_contracts(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        text = core_path.read_text(encoding="utf-8")
+        for symbol in (
+            "RBBStudioCore",
+            "sha256Hex",
+            "createZipBytes",
+            "PROVIDER_PRESETS",
+            "ConfigStore",
+            "buildAiIntegrationSnippets",
+        ):
+            self.assertIn(symbol, text)
+
+        node = shutil.which("node")
+        if not node:
+            return
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "const files = {'demo/SKILL.md': '# demo\\n', 'demo/说明.txt': '中文UTF-8内容🚀'};\n"
+            "const zipA = Array.from(C.createZipBytes(files));\n"
+            "const zipB = Array.from(C.createZipBytes(files));\n"
+            "const out = {\n"
+            "  hashes: {\n"
+            "    empty: C.sha256Hex(''),\n"
+            "    abc: C.sha256Hex('abc'),\n"
+            "    zh: C.sha256Hex('中文技能测试🚀')\n"
+            "  },\n"
+            "  zipDeterministic: JSON.stringify(zipA) === JSON.stringify(zipB),\n"
+            "  zipBytes: zipA,\n"
+            "  presetCount: C.PROVIDER_PRESETS.length,\n"
+            "  ollamaReady: C.ConfigStore.isReady({provider:'ollama',baseUrl:'http://127.0.0.1:11434/v1',model:'qwen2.5',apiKey:''}),\n"
+            "  openaiEmptyReady: C.ConfigStore.isReady({provider:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-4o-mini',apiKey:''}),\n"
+            "  snippets: C.buildAiIntegrationSnippets().map(s => s.id)\n"
+            "};\n"
+            "process.stdout.write(JSON.stringify(out));\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(res["hashes"]["empty"], hashlib.sha256(b"").hexdigest())
+        self.assertEqual(res["hashes"]["abc"], hashlib.sha256(b"abc").hexdigest())
+        self.assertEqual(res["hashes"]["zh"], hashlib.sha256("中文技能测试🚀".encode("utf-8")).hexdigest())
+        self.assertTrue(res["zipDeterministic"])
+        self.assertGreaterEqual(res["presetCount"], 6)
+        self.assertTrue(res["ollamaReady"])
+        self.assertFalse(res["openaiEmptyReady"])
+        self.assertTrue({"claude-code", "cursor", "codex", "dsh", "http", "chat"}.issubset(set(res["snippets"])))
+
+        raw_zip = bytes(res["zipBytes"])
+        with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+            self.assertIsNone(zf.testzip())
+            self.assertEqual(sorted(zf.namelist()), ["demo/SKILL.md", "demo/说明.txt"])
+            self.assertEqual(zf.read("demo/SKILL.md").decode("utf-8"), "# demo\n")
+            self.assertEqual(zf.read("demo/说明.txt").decode("utf-8"), "中文UTF-8内容🚀")
 
 
 if __name__ == "__main__":

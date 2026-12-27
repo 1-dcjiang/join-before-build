@@ -1,0 +1,518 @@
+/* Original zero-dependency browser core for reuse-before-build Studio.
+ * Provides:
+ *   - Pure-JS UTF-8 + FIPS 180-4 SHA-256 (works under file:// without crypto.subtle)
+ *   - Pure-JS IEEE CRC-32 + standards-compliant deterministic PKZIP builder
+ *   - Local-only BYOK AI provider config store (localStorage / sessionStorage)
+ *   - AI Bridge integration config generator (DSH / Claude / Codex / Cursor / HTTP / Chat)
+ * Zero external network calls on load; safe in both browsers and Node.js test harnesses.
+ */
+(function (root) {
+  "use strict";
+
+  /* ── UTF-8 encoding ── */
+  function utf8Bytes(input) {
+    if (input instanceof Uint8Array) return input;
+    var str = String(input == null ? "" : input);
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(str);
+    }
+    var out = [];
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code < 0x80) {
+        out.push(code);
+      } else if (code < 0x800) {
+        out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+        var next = str.charCodeAt(++i);
+        var cp = ((code - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+        out.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      } else {
+        out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  /* ── Pure-JS SHA-256 (FIPS 180-4) ── */
+  var SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256Hex(input) {
+    var msg = utf8Bytes(input);
+    var msgLen = msg.length;
+    var bitLen = msgLen * 8;
+    var paddedLen = (((msgLen + 9 + 63) >> 6) << 6);
+    var buf = new Uint8Array(paddedLen);
+    buf.set(msg, 0);
+    buf[msgLen] = 0x80;
+    var view = new DataView(buf.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    var h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    var h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    var w = new Uint32Array(64);
+
+    for (var offset = 0; offset < paddedLen; offset += 64) {
+      var i;
+      for (i = 0; i < 16; i++) {
+        w[i] = view.getUint32(offset + i * 4, false);
+      }
+      for (i = 16; i < 64; i++) {
+        var s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        var s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+
+      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (i = 0; i < 64; i++) {
+        var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        var ch = (e & f) ^ ((~e) & g);
+        var temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) >>> 0;
+
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    var words = [h0, h1, h2, h3, h4, h5, h6, h7];
+    var hex = "";
+    for (var j = 0; j < words.length; j++) {
+      var part = words[j].toString(16);
+      while (part.length < 8) part = "0" + part;
+      hex += part;
+    }
+    return hex;
+  }
+
+  /* ── Pure-JS IEEE CRC-32 & deterministic PKZIP (Store / UTF-8) ── */
+  var CRC32_TABLE = (function () {
+    var table = new Uint32Array(256);
+    for (var i = 0; i < 256; i++) {
+      var c = i;
+      for (var k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    var arr = utf8Bytes(bytes);
+    var c = 0xffffffff;
+    for (var i = 0; i < arr.length; i++) {
+      c = CRC32_TABLE[(c ^ arr[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function createZipBytes(fileMap) {
+    var keys = Object.keys(fileMap || {}).sort();
+    var localParts = [];
+    var centralParts = [];
+    var offset = 0;
+    var dosTime = 0x0000;
+    var dosDate = 0x5999; // 2024-12-25 deterministic timestamp
+    var utf8Flag = 0x0800;
+
+    for (var i = 0; i < keys.length; i++) {
+      var rawName = keys[i].replace(/\\/g, "/").replace(/^\/+/, "");
+      if (!rawName) continue;
+      var nameBytes = utf8Bytes(rawName);
+      var dataBytes = utf8Bytes(fileMap[keys[i]]);
+      var crc = crc32(dataBytes);
+
+      var lfh = new Uint8Array(30 + nameBytes.length);
+      var lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, utf8Flag, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lfh.set(nameBytes, 30);
+
+      var cdh = new Uint8Array(46 + nameBytes.length);
+      var cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, utf8Flag, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cdh.set(nameBytes, 46);
+
+      localParts.push(lfh, dataBytes);
+      centralParts.push(cdh);
+      offset += lfh.length + dataBytes.length;
+    }
+
+    var cdSize = 0;
+    for (var j = 0; j < centralParts.length; j++) cdSize += centralParts[j].length;
+
+    var eocd = new Uint8Array(22);
+    var ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, centralParts.length, true);
+    ev.setUint16(10, centralParts.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    var totalSize = offset + cdSize + eocd.length;
+    var out = new Uint8Array(totalSize);
+    var pos = 0;
+    for (var p = 0; p < localParts.length; p++) {
+      out.set(localParts[p], pos);
+      pos += localParts[p].length;
+    }
+    for (var q = 0; q < centralParts.length; q++) {
+      out.set(centralParts[q], pos);
+      pos += centralParts[q].length;
+    }
+    out.set(eocd, pos);
+    return out;
+  }
+
+  function createZipBlob(fileMap) {
+    return new Blob([createZipBytes(fileMap)], { type: "application/zip" });
+  }
+
+  function downloadBlob(filename, blob) {
+    var a = document.createElement("a");
+    var url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function downloadText(filename, text, mime) {
+    var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+    downloadBlob(filename, blob);
+  }
+
+  function slugify(raw, fallback) {
+    return String(raw || "").trim().toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/-{2,}/g, "-")
+      .replace(/^-|-$/g, "") || (fallback || "my-ai-artifact");
+  }
+
+  /* ── Local-Only BYOK Provider Presets & Storage ── */
+  var STORAGE_KEY = "rbb_studio_config_v1";
+  var PROVIDER_PRESETS = [
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      requiresKey: true,
+      note: "兼容 OpenAI 协议，性价比高，支持浏览器直连或本机代理。"
+    },
+    {
+      id: "openai",
+      label: "OpenAI",
+      protocol: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      requiresKey: true,
+      note: "标准 OpenAI Chat Completions 接口。"
+    },
+    {
+      id: "openrouter",
+      label: "OpenRouter",
+      protocol: "openai",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "anthropic/claude-3.5-sonnet",
+      requiresKey: true,
+      note: "原生支持浏览器 CORS，一个 Key 切换 Claude / GPT / DeepSeek / Gemini。"
+    },
+    {
+      id: "gemini",
+      label: "Google Gemini",
+      protocol: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+      requiresKey: true,
+      note: "原生支持浏览器直连 Gemini generateContent API。"
+    },
+    {
+      id: "anthropic",
+      label: "Anthropic Claude",
+      protocol: "anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-3-5-sonnet-latest",
+      requiresKey: true,
+      note: "开启 anthropic-dangerous-direct-browser-access 请求头即可浏览器直连。"
+    },
+    {
+      id: "ollama",
+      label: "本地 Ollama",
+      protocol: "openai",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5-coder:7b",
+      requiresKey: false,
+      note: "零 API 费用、完全离线隐私运行（需本机启动 Ollama 并允许本机源）。"
+    },
+    {
+      id: "custom",
+      label: "自定义网关",
+      protocol: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      requiresKey: true,
+      note: "适配硅基流动 / 火山方舟 / OneAPI / vLLM / LM Studio 等 OpenAI 兼容服务。"
+    }
+  ];
+
+  function getPreset(id) {
+    for (var i = 0; i < PROVIDER_PRESETS.length; i++) {
+      if (PROVIDER_PRESETS[i].id === id) return PROVIDER_PRESETS[i];
+    }
+    return PROVIDER_PRESETS[0];
+  }
+
+  function defaultConfig() {
+    var p = PROVIDER_PRESETS[0];
+    return {
+      provider: p.id,
+      protocol: p.protocol,
+      baseUrl: p.baseUrl,
+      model: p.model,
+      apiKey: "",
+      githubToken: "",
+      sessionOnly: false,
+      theme: "dark",
+      activeWorkbench: "skill"
+    };
+  }
+
+  function safeStorage(kind) {
+    try {
+      return kind === "session" ? root.sessionStorage : root.localStorage;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  var ConfigStore = {
+    STORAGE_KEY: STORAGE_KEY,
+    load: function () {
+      var base = defaultConfig();
+      var stores = [safeStorage("session"), safeStorage("local")];
+      for (var i = 0; i < stores.length; i++) {
+        if (!stores[i]) continue;
+        try {
+          var raw = stores[i].getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              Object.keys(base).forEach(function (k) {
+                if (parsed[k] !== undefined) base[k] = parsed[k];
+              });
+              base.sessionOnly = (i === 0);
+              return base;
+            }
+          }
+        } catch (e) {
+          /* ignore corrupted storage */
+        }
+      }
+      return base;
+    },
+    save: function (cfg) {
+      var merged = defaultConfig();
+      Object.keys(merged).forEach(function (k) {
+        if (cfg && cfg[k] !== undefined) merged[k] = cfg[k];
+      });
+      var primary = safeStorage(merged.sessionOnly ? "session" : "local");
+      var secondary = safeStorage(merged.sessionOnly ? "local" : "session");
+      if (secondary) {
+        try { secondary.removeItem(STORAGE_KEY); } catch (e) { /* noop */ }
+      }
+      if (primary) {
+        try { primary.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch (e) { /* noop */ }
+      }
+      return merged;
+    },
+    clearSecrets: function () {
+      var cur = ConfigStore.load();
+      cur.apiKey = "";
+      cur.githubToken = "";
+      return ConfigStore.save(cur);
+    },
+    isReady: function (cfg) {
+      if (!cfg) return false;
+      var preset = getPreset(cfg.provider);
+      if (!cfg.baseUrl || !cfg.model) return false;
+      return preset.requiresKey === false || Boolean(String(cfg.apiKey || "").trim());
+    }
+  };
+
+  /* ── AI Bridge Integration Snippets (Let the user's OWN AI drive this tool) ── */
+  function buildAiIntegrationSnippets(opts) {
+    var o = opts || {};
+    var repoPath = o.repoPath || "/path/to/reuse-before-build";
+    var serverUrl = o.serverUrl || "http://127.0.0.1:8787";
+    var pythonBin = o.pythonBin || "python";
+
+    var mcpJson = JSON.stringify({
+      mcpServers: {
+        "reuse-before-build": {
+          command: pythonBin,
+          args: ["-m", "mcp.server"],
+          cwd: repoPath
+        }
+      }
+    }, null, 2);
+
+    var codexToml = [
+      "[mcp_servers.reuse_before_build]",
+      'command = "' + pythonBin + '"',
+      'args = ["-m", "mcp.server"]',
+      'cwd = "' + repoPath + '"'
+    ].join("\n");
+
+    var claudeCli = 'claude mcp add reuse-before-build -- ' + pythonBin + ' "' + repoPath + '/mcp/server.py"';
+
+    var dshSetup = [
+      "# 1) 安装 Skill 到 DeepSeek Harness (dsh)",
+      "mkdir -p ~/.dsh/skills/reuse-before-build",
+      "cp -r " + repoPath + "/SKILL.md " + repoPath + "/references ~/.dsh/skills/reuse-before-build/",
+      "",
+      "# 2) 或让 DSH 通过 MCP 调用 8 个实时工具（调研/打分/裁决/深度审计/工坊校验/沙箱/打包）",
+      pythonBin + " -m mcp.server"
+    ].join("\n");
+
+    var httpApi = [
+      "# 启动本机前端 + API 工作台（仅绑定 127.0.0.1，零遥测）",
+      pythonBin + " start.py",
+      "",
+      "# 让任意外部 AI / Agent / 脚本直接调用本机 API：",
+      "curl -s -X POST " + serverUrl + "/api/workshop/check \\",
+      "  -H 'Content-Type: application/json' \\",
+      "  -d '{\"skill_md\": \"---\\nname: demo\\ndescription: test\\n---\\n# demo\", \"strict\": true}'",
+      "",
+      "curl -s -X POST " + serverUrl + "/api/research \\",
+      "  -H 'Content-Type: application/json' \\",
+      "  -d '{\"need\": \"markdown table formatter\", \"limit\": 5}'"
+    ].join("\n");
+
+    var chatBridge = [
+      "你现在连接到 Reuse-Before-Build 多工作台工坊（Skill / 前端 UI / 多生态插件）。",
+      "请按以下格式输出产物，方便我一键导入并打包下载：",
+      "1. 若为 Skill：必须包含 YAML frontmatter（kebab-case `name` + <=500 字符 `description` + `license`）。",
+      "2. 若为前端 UI：请输出零外部 CDN 依赖的 `index.html`、`styles.css`、`app.js`，支持直接浏览器打开。",
+      "3. 若为插件（DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify）：请严格遵循目标生态 manifest 规范，不写死任何 API Key。",
+      "请使用 `===FILE: 相对路径===` 分隔多文件。"
+    ].join("\n");
+
+    return [
+      {
+        id: "claude-code",
+        title: "Claude Code · MCP 接入",
+        badge: "8 个原生 MCP Tool",
+        summary: "在项目 `.mcp.json` 中写入配置或运行单条 CLI，Claude 即可直接调用调研、校验、沙箱与打包。",
+        code: claudeCli + "\n\n# 或写入 .mcp.json：\n" + mcpJson
+      },
+      {
+        id: "cursor",
+        title: "Cursor / Windsurf · MCP 接入",
+        badge: ".cursor/mcp.json",
+        summary: "粘贴到 `.cursor/mcp.json` 后重启 Cursor，Composer / Agent 即可自动发现全部 8 个工具。",
+        code: mcpJson
+      },
+      {
+        id: "codex",
+        title: "Codex CLI · MCP 接入",
+        badge: "~/.codex/config.toml",
+        summary: "追加到 `~/.codex/config.toml`，Codex 终端 Agent 即可调用工坊校验与打包。",
+        code: codexToml
+      },
+      {
+        id: "dsh",
+        title: "DeepSeek Harness (DSH) · 技能 + MCP",
+        badge: "~/.dsh/skills/",
+        summary: "像 DSH 原生技能一样即装即用，支持单层发现与 500 字符描述预算守护。",
+        code: dshSetup
+      },
+      {
+        id: "http",
+        title: "任意自研 Agent / Dify / n8n · 本机 HTTP API",
+        badge: "127.0.0.1:8787",
+        summary: "一键启动本机工作台，任何语言或 Agent 工作流都能通过 REST JSON 调用。",
+        code: httpApi
+      },
+      {
+        id: "chat",
+        title: "ChatGPT / DeepSeek / 豆包 / Kimi · 提示词桥接",
+        badge: "免配置粘贴",
+        summary: "没有 API Key 也没关系：复制这段提示词发给任意聊天 AI，把结果粘回本工坊即可一键质检与打包。",
+        code: chatBridge
+      }
+    ];
+  }
+
+  root.RBBStudioCore = {
+    utf8Bytes: utf8Bytes,
+    sha256Hex: sha256Hex,
+    crc32: crc32,
+    createZipBytes: createZipBytes,
+    createZipBlob: createZipBlob,
+    downloadBlob: downloadBlob,
+    downloadText: downloadText,
+    slugify: slugify,
+    PROVIDER_PRESETS: PROVIDER_PRESETS,
+    getPreset: getPreset,
+    defaultConfig: defaultConfig,
+    ConfigStore: ConfigStore,
+    buildAiIntegrationSnippets: buildAiIntegrationSnippets
+  };
+})(typeof window !== "undefined" ? window : globalThis);
