@@ -82,7 +82,7 @@ CHANGELOG.md                           version history
 
 `web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host placement template registry (`hosts.registry.json`) and 6 browser-native engines:
 
-- `web/workshop.html` — **Multi-Workbench AI Studio** (switch between **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, and **Plugin · 6 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify**; local-only BYOK API configuration for DeepSeek / OpenAI / OpenRouter / Gemini / Anthropic / Ollama / Custom; 1-click AI Bridge snippets so your own Claude Code / Cursor / Codex / DSH / Chat AI can drive the tool; multi-file editor, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles).
+- `web/workshop.html` — **Multi-Workbench AI Studio** (switch between **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, and **Plugin · 6 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify**; local-only BYOK API configuration for DeepSeek / OpenAI / OpenRouter / Gemini / Anthropic / Ollama / Custom; 1-click AI Bridge snippets so your own Claude Code / Cursor / Codex / DSH / Chat AI can drive the tool; drag-and-drop / `.zip` project import, inline **Reuse Check**, 9 showcase presets, multi-file editor, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles).
 - `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, 1-click `.zip` install bundle download, real SHA-256 self-check, and quick C-class paste drawer.
 - `web/compare.html` — segment-aligned diff across hosts. A green banner means the rule body is verbatim-identical everywhere and only packaging differs; a red banner means a rule body was edited.
 - `web/evidence.html` — offline verification evidence board + browser-direct 3-round research (GitHub / npm / HN + `verdict.md` export & staleness recheck even under `file://`) + optional local server mode via `python start.py`.
@@ -236,7 +236,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **212 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **229 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 
 ## Three red lines
 
