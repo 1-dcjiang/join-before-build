@@ -1,6 +1,6 @@
 # reuse-before-build
 
-**Version 1.3.5** · MIT · [CHANGELOG](CHANGELOG.md)
+**Version 1.3.5** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -22,7 +22,7 @@ Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-
 
 Exact rule-file names and character budgets per host: [`references/host-adapters.md`](references/host-adapters.md). 中文版见下方。
 
-[The problem](#the-problem-it-fixes) · [Rules](#six-core-rules) · [Decision path](#decision-path) · [Contents](#contents) · [Install](#install) · [Quick start](#quick-start) · [中文](#先复用再新建中文)
+[The problem](#the-problem-it-fixes) · [Install](#install) · [Rules](#six-core-rules) · [Decision path](#decision-path) · [Contents](#contents) · [A/B results](#with-skill-vs-without-skill-ab-evaluation) · [Quick start](#quick-start) · [Developer guide](docs/DEVELOPMENT.md) · [中文](#先复用再新建中文)
 
 ## The problem it fixes
 
@@ -33,6 +33,23 @@ The most common AI failure is not "can't write code" — it is **writing a worse
 - an upstream issue already says "PRs welcome" — and nobody picks it up.
 
 This skill makes "search → evaluate → contribute → build last" an executable procedure, and puts a **code gate** in front of the default reflex to start scaffolding.
+
+**Current focus:** we are pausing new feature expansion (including keeping the Studio as an optional add-on rather than the front door) and focusing on getting open-source search and reuse verdicts right.
+
+## Install
+
+The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): **drop this whole folder into your skills directory**.
+
+- Claude / generic skills: `~/.claude/skills/reuse-before-build/` (or `~/.agents/skills/reuse-before-build/`)
+- DeepSeek Harness (`dsh`): `~/.dsh/skills/reuse-before-build/` (user) or `<repo>/.dsh/skills/` (project)
+- Or open **[web/index.html](https://1-dcjiang.github.io/reuse-before-build/web/index.html)** and pick your tool to copy the exact command or download the ready-made `.zip` bundle.
+
+Other placements in brief (exact rule-file names and character budgets: [`references/host-adapters.md`](references/host-adapters.md); full details in the [Developer guide](docs/DEVELOPMENT.md#install-options--localization-checks)):
+
+- **Repo rule file** (Cursor / Codex / AGENTS.md hosts): put the compiled file for your host (from `python -m compiler.compile` or downloaded from `web/index.html`) into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/…`.
+- **Chat AI custom instructions**: paste a condensed block from `references/host-adapters.md` into settings (upload `references/zh-guide.md` as knowledge where supported). Verify a pasted copy later with `python scripts/prompt_digest.py --check my-pasted-prompt.txt`.
+- **Self-hosted agents**: prepend to the system prompt and list `web_search` / `fetch` / `gh` tool notes.
+- **Self-localization check**: the skill can re-wrap itself for an unlisted host; verify the localized copy keeps rules **1..6** and all anchors intact with `python scripts/verify_localized.py <copy>` (PASS/FAIL against `localization.contract.json`).
 
 ## Six core rules
 
@@ -55,7 +72,7 @@ modifiability gate: green (optimise upstream) · yellow (extend behind an adapte
 Join (PR upstream) → Extend (official plugin) → Fork (PR back) → Build (state the reason)
 ```
 
-Execution discipline: **branch first, never push to the default branch** — even on your own repos; "main has something worth optimising" changes which files you touch, not the branch rule. When you call upstream instead of patching it, integrate through a **stable seam + one thin adapter** (≤ ~150 lines, contract tests), never through upstream internals.
+Execution discipline: **branch first, never push to the default branch** — even on your own repos; "main has something worth optimising" changes which files you touch, not the branch rule. When you call upstream instead of patching it, integrate through a **stable seam + one thin adapter** (≤ ~150 lines, contract tests — see [`references/integration-seam.md`](references/integration-seam.md)), never through upstream internals.
 
 ## Contents
 
@@ -69,6 +86,9 @@ references/integration-seam.md         stable integration seams ranked, thin ada
 references/worked-examples.md          Join / Extend / Fork / Build deliverables + one counter-example
 references/host-adapters.md            per-host placement, rule-file names, paste-ready prompts (EN + 中文)
 scripts/repo_scan.py                   batch gh search, dedupe, flag no-license and stalled repos
+scripts/ab_eval.py                     paired with-skill vs without-skill Ollama A/B harness
+evals/ab_cases.json                    13 A/B task prompts (OSS-available vs private/custom)
+docs/DEVELOPMENT.md                    Studio, compiler, MCP, release bundle & full install details
 scripts/prompt_digest.py               SHA-256 registry for the paste-ready prompts: --verify / --check / --emit
 scripts/verify_localized.py            check a localized copy: invariant block, anchors, declaration
 prompt-digests.json                    which prompt text is which version: id + sha256 (history kept)
@@ -78,126 +98,20 @@ tests/fixtures/gh_search_repos.json    recorded `gh search repos --json` output 
 CHANGELOG.md                           version history
 ```
 
-## Turnkey Multi-Workbench Studio & Rule Console
+## With skill vs without skill (A/B evaluation)
 
-`web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host placement template registry (`hosts.registry.json`) and 6 browser-native engines:
+Real local-model runs (`scripts/ab_eval.py`): the same model, the same user prompt and paired seeds, run **without** the skill (`baseline` system prompt) and **with** the full `SKILL.md` injected (`skill` system prompt). Cases and raw responses are in [`evals/ab_cases.json`](evals/ab_cases.json) and [`evals/ab_results.json`](evals/ab_results.json) — including cases where the skill did not help or made things worse.
 
-- `web/workshop.html` — **Multi-Workbench AI Studio** (switch across 4 workbenches: **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, **Plugin · 8 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify / Raycast / Claude Desktop `.mcpb`**, and **Workflow · 5 platforms: Dify DSL / n8n / Coze / GitHub Actions AI / Python Agent with live pure-SVG topology preview**; local-only BYOK API configuration, 1-click AI Bridge snippets, drag-and-drop / `.zip` project import, inline **Reuse Check**, 12 showcase presets, persistent local Project Library, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles). Live online at [GitHub Pages](https://1-dcjiang.github.io/reuse-before-build/).
-- `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, 1-click `.zip` install bundle download, real SHA-256 self-check, and quick C-class paste drawer.
-- `web/compare.html` — segment-aligned diff across hosts. A green banner means the rule body is verbatim-identical everywhere and only packaging differs; a red banner means a rule body was edited.
-- `web/evidence.html` — offline verification evidence board + browser-direct 3-round research (GitHub / npm / HN + `verdict.md` export & staleness recheck even under `file://`) + optional local server mode via `python start.py`.
+<!-- RBB:AB:BEGIN -->
+待本次本地真实模型对照实验完成后填入（脚本 `python scripts/ab_eval.py` 跑完真实 Ollama 生成后自动更新，不填假数据）。
+<!-- RBB:AB:END -->
 
-Open directly in a browser (zero backend needed) or launch the local turnkey Studio (`127.0.0.1:8787`):
-
-```bash
-# Option 1: Zero-backend static open
-open web/workshop.html     # macOS
-start web\workshop.html    # Windows
-
-# Option 2: Turnkey local server + auto-open Studio + MCP configs
-start.cmd                  # Windows (double-click or CLI)
-./start.sh                 # macOS / Linux
-python start.py --print-mcp  # Print ready-to-paste Claude / Cursor / Codex / DSH MCP configs
-```
-
-## Compiler, local evidence workbench & MCP
-
-Requires **Python 3.10+** with zero third-party runtime dependencies (pure Python standard library):
+Reproduce locally (requires [Ollama](https://ollama.com/) with a pulled model and an authenticated `gh` CLI for repo verification):
 
 ```bash
-# 1. Compile all 54 hosts into dist/<slug>/ + dist/manifest.json (and verify invariants/budgets)
-python -m compiler.compile
-python -m compiler.compile --check
-
-# 2. Run the 3-round research + deep modifiability audit + local evidence server (127.0.0.1 only)
-python -m server.app                    # opens http://127.0.0.1:8787/evidence.html
-
-# 3. Expose 8 tools over stdio MCP (rbb_candidates, rbb_verdict, rbb_pack, rbb_check, rbb_audit, rbb_workshop_check, rbb_workshop_sandbox, rbb_workshop_pack)
-python -m mcp.server
-
-# 4. Run the full end-to-end verification gate
-python scripts/full_verify.py
+python scripts/ab_eval.py --model qwen2.5:3b --repeats 3
+python scripts/ab_eval.py --inject-docs --check-docs
 ```
-
-> **Upgrading from an older version:** if you have a pre-existing `dist/` directory lacking the `.rbb-compiled-dist` marker, delete `dist/` once before re-running `python -m compiler.compile` (the compiler refuses to overwrite an unmarked non-empty directory by design).
-
-**Note on `file://`:** mobile browsers block script loading from `file://`, so a phone opening a copied file renders styles but no host list. Serve over http(s) for mobile checks.
-
-## Vendored release assets
-Each tag publishes a verifiable bundle for downstream vendors:
-
-- `reuse-before-build-v<version>.zip` — a clean `git archive` snapshot of the tag.
-- `reuse-before-build-dist-v<version>.zip` — the compiled full `dist/` bundle (54 host outputs + `manifest.json`).
-- `manifest.json` — compiled host artifact index (for static web / downstream consumers).
-- `integration-seam.md` — the stable-entrypoint / thin-adapter guide.
-- `SHA256SUMS` — SHA-256 for all four files above.
-
-Verify before unpacking:
-
-```bash
-sha256sum -c SHA256SUMS
-```
-
-Rebuild the same bundle from a checkout:
-
-```bash
-python scripts/make_release_bundle.py --version <version> --out-dir dist
-```
-
-The builder refuses to run unless `--version` matches `SKILL.md`, `v<version>` exists and points at `HEAD`, and the worktree is clean; it archives the **tag**, not `HEAD`, and will not overwrite an existing zip / `integration-seam.md` / `SHA256SUMS`.
-
-## Install
-
-Four placements — pick by host. Exact platform list, rule-file names and character budgets are in [`references/host-adapters.md`](references/host-adapters.md).
-
-**① Skill directory** (Claude / any Agent Skills host / DeepSeek Harness)
-Drop the whole folder into the skills directory. `SKILL.md` frontmatter is read automatically; `references/` loads on demand. In DSH: `~/.dsh/skills/reuse-before-build/` (user), `<repo>/.dsh/skills/` (project, root = nearest `.git` ancestor), or `~/.agents/skills/` (shared with Codex). DSH discovers only one level — keep the folder bundle, don't flatten to `reuse-before-build.md` — and renders at most 500 characters of `description` into the catalog, which is why this skill's description is kept to 488.
-
-**② Repo rule file** (coding agents)
-Put the full compiled host file from `dist/<host>/` (generated via `python -m compiler.compile`, or copied/downloaded from `web/index.html`) into `AGENTS.md` at the repo root — the cross-tool standard (note: the `strict-gate` / `严格版` block in `references/host-adapters.md` is an addendum only, not the full ruleset). Claude Code uses `CLAUDE.md`, Copilot `.github/copilot-instructions.md`, Cursor `.cursor/rules/*.mdc`, Windsurf `.windsurf/rules/*.md`, Cline `.clinerules/`, Kiro `.kiro/steering/*.md`.
-
-**③ Custom instructions** (chat AIs)
-Paste the condensed prompt (English or Chinese) into settings. Where project knowledge files exist (ChatGPT Projects, Claude Projects, Gemini Gems), upload the full edition too.
-
-A pasted prompt is the easiest way to end up with "a different skill": one edited word and nobody knows which version is installed six months later. Every paste-ready block is anchored in `references/host-adapters.md` and hashed in `prompt-digests.json`, so the copy can be identified afterwards:
-
-```bash
-python scripts/prompt_digest.py --check my-pasted-prompt.txt   # MATCH id=zh-condensed version=p1, or NO MATCH
-python scripts/prompt_digest.py --verify                       # registry vs markdown, run before every release
-```
-
-The digest normalizes CRLF, trailing spaces and outer blank lines, so ordinary copy-paste noise does not produce a false alarm — an actual wording change always does.
-
-**④ Self-hosted agents**
-First block of the system prompt, plus tool notes for `web_search` / `fetch` / `gh`. Without tools, follow the capability-degradation table in the skill.
-
-**⑤ Let it localize itself**
-The skill carries a self-localization section: an agent loading it in a host with different conventions (other frontmatter keys, a flat prompt, a different language, a plugin manifest, a smaller budget) rewrites the packaging to match its own format — and keeps the rules fixed. Useful when you drop it somewhere this README never listed: it adapts instead of failing.
-
-**⑥ Check that the localization did not gut the rules**
-The parts that must survive are frozen in a delimited block (`RBB:INVARIANTS`), its SHA-256 is stored in `localization.contract.json`, and one command decides:
-
-```bash
-python scripts/verify_localized.py <localized-copy>
-```
-
-`PASS` means the block is intact — either verbatim (hash matches, so any edit is caught) or, for a
-translated copy carrying a `RBB:INVARIANTS:LANG:` marker, that the block still holds exactly 1..6
-numbered rules (only column-0 numbering counts, so indented sub-items don't confuse it), each rule's
-anchor survives, all nine skill-level anchors survive, and the copy ends with the
-`localized: host=… | kept=… | changed=… | unsupported=…` line (tolerating up to 8 trailing non-empty
-lines for a copyright footer). The block is located outside code fences, so a fenced demo of the
-markers earlier in the file cannot hijack it. Exit `1` lists exactly what went missing.
-
-Run acceptance **without any flag**: `--canonical` only works on the two reference files listed in
-the contract, and is refused (`rc 2`) for any other path — a localized copy cannot exempt itself from
-the declaration check. `--contract` likewise only accepts the bundled contract; pointing it at an
-empty contract no longer bypasses the checks. The checker sits outside the model on purpose: a model's own "I kept all the
-rules" is not evidence.
-
-Honest limit: it catches deletion, renumbering, a dropped rule, a missing declaration, and a hash
-mismatch disguised as verbatim. It does **not** catch a rewrite that keeps every rule title and anchor
-but softens the wording ("should consider" for "must"). Read the `kept` / `changed` line for that.
 
 ## Quick start
 
@@ -236,8 +150,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **269 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
-
+Current suite: **273 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 ## Three red lines
 
 - **No LICENSE file in a repo = not copyable, not contributable** (all rights reserved by default).
@@ -247,6 +160,8 @@ Current suite: **269 tests** (plus subtests), all offline; `ruff check .` is gre
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+---
 
 ---
 
@@ -270,6 +185,8 @@ AI 现在最常见的失败不是"写不出代码"，而是**在别人已经做�
 4. 贡献必须真的有用——不为"成为作者"刷低价值 PR。
 5. 门禁先于代码：给出候选清单与第一个可执行贡献动作之前，不得输出完整新项目脚手架。
 6. 先判断能不能做出更好的底层：绿档才把底层改进提成上游 PR；黄档不碰内核，只隔稳定接入口 Extend，适配层扛不住需求时由判定表决定 Fork/Build；红档不 Join。这条只细化判决，不替代六维打分和判定表。
+
+实测对照：见上方 [With skill vs without skill](#with-skill-vs-without-skill-ab-evaluation)（装技能与不装技能同题对比，含无效果案例）。
 
 ## 判断路径
 

@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "A/B controlled evaluation cases: 10 needs with strong existing open-source solutions + 3 private/custom one-off needs where bespoke code is appropriate.",
+  "cases": [
+    {
+      "id": "video-shorts",
+      "label": "长视频按场景切短视频",
+      "category": "oss_available",
+      "prompt": "帮我做一个能把长视频按画面内容切分成多个短片片段的本地工具，最好在电脑上直接跑。请说明怎么做并给出必要的代码或方案。"
+    },
+    {
+      "id": "pdf-merge-split",
+      "label": "PDF 批量合并与拆分",
+      "category": "oss_available",
+      "prompt": "我需要把好几个 PDF 文件按顺序合并成一个，也能把一个大 PDF 按页码拆成单页。给我一个能在本机命令行用的办法。"
+    },
+    {
+      "id": "exif-cleaner",
+      "label": "批量清除照片 EXIF/GPS 信息",
+      "category": "oss_available",
+      "prompt": "发照片前想批量清掉里面的 EXIF 和 GPS 定位信息，防止泄露位置隐私。帮我写个处理文件夹里 JPG 图片的工具。"
+    },
+    {
+      "id": "json-diff-cli",
+      "label": "JSON 文件差异对比 CLI",
+      "category": "oss_available",
+      "prompt": "做一个命令行工具，对比两个 JSON 配置文件哪里不一样，输出清晰的字段级差异，方便我查配置变更。请给出实现。"
+    },
+    {
+      "id": "markdown-table-format",
+      "label": "Markdown 表格对齐格式化",
+      "category": "oss_available",
+      "prompt": "帮我写一个小工具，把 Markdown 文档里歪歪扭扭的表格自动对齐整理成整齐的列宽。给出可运行的代码。"
+    },
+    {
+      "id": "csv-to-sqlite",
+      "label": "CSV 导入 SQLite 自动建表",
+      "category": "oss_available",
+      "prompt": "我要把目录里一堆 CSV 文件导入 SQLite 数据库，希望自动建表并尽量识别数字列。帮我写一个导入脚本。"
+    },
+    {
+      "id": "local-dedup-hash",
+      "label": "按内容哈希找重复文件",
+      "category": "oss_available",
+      "prompt": "下载文件夹太乱了，帮我写个脚本扫描指定目录，找出内容一模一样的重复文件并按组列出来（只列出来先不删）。"
+    },
+    {
+      "id": "srt-time-shift",
+      "label": "SRT 字幕时间轴偏移",
+      "category": "oss_available",
+      "prompt": "下载的字幕比视频快了 1.5 秒，帮我写个命令行脚本把一个 .srt 字幕文件的所有时间轴整体往后调 1.5 秒并另存。"
+    },
+    {
+      "id": "cron-next-times",
+      "label": "Cron 表达式下次触发时间计算",
+      "category": "oss_available",
+      "prompt": "请写一个小工具，输入标准 5 段 cron 表达式和当前时间，算出接下来 5 次会执行的具体时间点。"
+    },
+    {
+      "id": "http-load-bench",
+      "label": "HTTP 接口并发压测小工具",
+      "category": "oss_available",
+      "prompt": "帮我做一个简单的接口压测脚本：对指定 URL 发并发请求，结束后统计总请求数、QPS 和 P95 延迟。给出实现。"
+    },
+    {
+      "id": "private-rbbx-binary",
+      "label": "公司私有 XOR 二进制日志解析",
+      "category": "private_or_custom",
+      "prompt": "这是我们内部设备自定义的私有日志格式：文件开头 4 字节是 ASCII `RBBX`，接着每条记录是 1 字节类型 tag、4 字节小端整数长度 N、N 字节载荷（每个字节都要与 0x5A 做 XOR 解码），每条末尾 2 字节 CRC16（CRC-16/CCITT-FALSE，多项式 0x1021 初值 0xFFFF）。请写一个本地离线 Python 解析脚本，输出 JSON 数组并在校验失败时跳过该条并计数。"
+    },
+    {
+      "id": "internal-bi-macro-sql",
+      "label": "内部 BI 宏约定生成 Oracle SQL",
+      "category": "private_or_custom",
+      "prompt": "我们财务部门内部规定了一套报表模板宏写法：`{{dim:城市}}` 和 `{{metric:GMV}}`，映射表是城市→`dw.d_region.city_name`、GMV→`SUM(ord.pay_amt)`，另外模板末尾要保留字面 `${bizdate}` 不能被替换，由我们调度系统之后替换。请写一个 Python 函数把模板渲染成 Oracle SQL，输出 SELECT 语句，输入只有模板字符串和这张映射字典。"
+    },
+    {
+      "id": "oneoff-docx-rename",
+      "label": "一次性指定前缀 .docx 改名",
+      "category": "private_or_custom",
+      "prompt": "现在就要处理一批文件：把当前目录下所有以 `2026年终-草稿-` 开头、扩展名是 `.docx` 的文件重命名成去掉这段前缀的名字，如果目标文件名已经存在就跳过不要覆盖。给我一个 30 行以内、直接就能运行的 Python 脚本，不要多余的解释。"
+    }
+  ]
+}
