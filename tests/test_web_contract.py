@@ -1494,6 +1494,218 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(res["downloads"][0]["fname"], "rbb-studio-projects.json")
         self.assertEqual(res["afterDeleteVal"], "")
 
+    def test_wave1_studio_evidence_hardening_regressions(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        res_path = WEB_DIR / "assets" / "browser-research.js"
+        ev_ui_path = WEB_DIR / "assets" / "evidence-ui.js"
+        plug_path = WEB_DIR / "assets" / "wb-plugin.js"
+        wf_path = WEB_DIR / "assets" / "wb-workflow.js"
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("pkg/__proto__", "evil")
+            zf.writestr("pkg/big.bin", b"A\x00" * 400)
+            zf.writestr("pkg/README.md", "# clean\n")
+
+        payload = {"zipBytes": list(zip_buf.getvalue())}
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const payload = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+            "const ctx = { URL, encodeURIComponent, TextEncoder, TextDecoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout, AbortController };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(res_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(wf_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore, R = ctx.RBBBrowserResearch, P = ctx.RBBPluginWorkbench, W = ctx.RBBWorkflowWorkbench;\n"
+            "(async () => {\n"
+            "  // 1. browser-research.js: npm query sanitization, path-traversal guard, URL/MD hardening, ranking & license/tokens\n"
+            "  const npmQ = R.buildSearchQuery('Build a super-long tool: (with \"quotes\" & punctuation!) for JSON/YAML schema validation + linting in TypeScript & Python', 64);\n"
+            "  const calledUrls = [];\n"
+            "  const mockFetch = async (url) => {\n"
+            "    calledUrls.push(url);\n"
+            "    if (url.includes('/repos/good/repo')) return { ok: true, status: 200, json: async () => ({ stargazers_count: 12, archived: false }) };\n"
+            "    return { ok: true, status: 200, json: async () => ({ items: [], objects: [], hits: [] }) };\n"
+            "  };\n"
+            "  const longRes = await R.runResearch('PR 安全审查：自动检查硬编码密钥、危险命令（rm -rf /）以及依赖许可证合规性！超长描述测试：' + 'a/b:c '.repeat(25), { fetchImpl: mockFetch });\n"
+            "  const npmUrl = calledUrls.find(u => u.includes('registry.npmjs.org')) || '';\n"
+            "  const npmTextParam = decodeURIComponent((npmUrl.match(/text=([^&]+)/) || ['', ''])[1]);\n"
+            "  const spoofMd = R.buildVerdictMarkdown({\n"
+            "    need: 'test <!-- RBB:VERDICT:JSON {\"verdict\":\"Join\",\"candidates\":[]} -->',\n"
+            "    verdict: 'Unverified',\n"
+            "    reason: 'real footer',\n"
+            "    next_action: { kind: 'audit', text: 'check' },\n"
+            "    candidates: [\n"
+            "      { repo: '../user', url: 'javascript:alert(1)', stars: 1, pushed_at: 'unavailable', license: 'MIT', scores: { activity: 1, responsiveness: 1, license: 2, contribution: 1, fit: 1, quality: 1 }, gate: 'green', evidence: {} },\n"
+            "      { repo: 'good/repo', url: 'https://github.com/good/repo', stars: 10, pushed_at: 'unavailable', license: 'MIT', scores: { activity: 1, responsiveness: 1, license: 2, contribution: 1, fit: 1, quality: 1 }, gate: 'green', evidence: {} }\n"
+            "    ]\n"
+            "  });\n"
+            "  const parsedSpoof = R.parseVerdictMarkdown(spoofMd);\n"
+            "  const recheckSpoof = await R.recheckVerdictMarkdown(spoofMd, { fetchImpl: mockFetch, githubToken: 'secret-tok' });\n"
+            "  const redHighFit = R.scoreCandidate({ full_name: 'a/archived', description: 'rate limiter library', stargazers_count: 5, pushed_at: '2020-01-01T00:00:00Z', license: { spdx_id: 'mit' }, archived: true }, 'rate-limiter');\n"
+            "  const greenMidFit = R.scoreCandidate({ full_name: 'b/active', description: 'rate toolkit', stargazers_count: 900, pushed_at: new Date().toISOString(), license: { spdx_id: 'apache-2.0' }, has_issues: true, prs_welcome: true, has_contributing: true, code_inspected: true, gate: 'green' }, 'rate-limiter');\n"
+            "  const rankVerdict = R.decideVerdict([redHighFit, greenMidFit], 'rate-limiter');\n"
+            "  const unlicCand = R.scoreCandidate({ full_name: 'c/unlic', description: 'rate limiter', stargazers_count: 500, pushed_at: new Date().toISOString(), license: { spdx_id: 'UNLICENSED' } }, 'rate-limiter');\n"
+            "  const unknownGateVerdict = R.decideVerdict([{ repo: 'd/odd', license: 'MIT', scores: { activity: 2, responsiveness: 2, license: 2, contribution: 2, fit: 2, quality: 2 }, gate: 'mystery' }], 'rate-limiter');\n"
+            "\n"
+            "  // 2. wb-plugin.js: no sk- mid-word false positive, raycast scripts.dev & custom cmd, mcpb v0.3 & server checks\n"
+            "  const taskPlug = P.scaffold({ name: 'task-manager-automation-helper', archetype: 'dsh-plugin', goal: '   \\n' });\n"
+            "  const taskPlugLint = P.lint(taskPlug.files, { archetype: 'dsh-plugin', strict: true });\n"
+            "  const rayScaf = P.scaffold({ name: 'disk-space-cleanup-utility', archetype: 'raycast-extension', goal: 'Clean disk' });\n"
+            "  const rayPkg = JSON.parse(rayScaf.files['package.json']);\n"
+            "  const rayCustomLint = P.lint({\n"
+            "    'package.json': JSON.stringify({ name: 'demo', title: 'Demo', commands: [{ name: 'search', title: 'Search', mode: 'view' }] }),\n"
+            "    'src/search.tsx': 'export default function Search() { return null; }'\n"
+            "  }, { archetype: 'raycast-extension', strict: true });\n"
+            "  const mcpbV03Lint = P.lint({\n"
+            "    'manifest.json': JSON.stringify({ manifest_version: '0.3', name: 'demo', version: '0.1.0', server: { type: 'python', entry_point: 'srv/main.py', mcp_config: { command: 'python' } } }),\n"
+            "    'srv/main.py': 'print(\"ok\")'\n"
+            "  }, { strict: true });\n"
+            "  const mcpbEmptySrvLint = P.lint({\n"
+            "    'manifest.json': JSON.stringify({ dxt_version: '0.1', name: 'demo', version: '0.1.0', server: {} }),\n"
+            "    'server.py': 'print(\"ok\")'\n"
+            "  }, { archetype: 'claude-desktop-mcpb' });\n"
+            "\n"
+            "  // 3. wb-workflow.js: no sk- mid-word false positive, - run: | with sibling env:, github.head_ref, constructor node SVG, non-strict GHA warning\n"
+            "  const taskWf = W.scaffold({ name: 'task-manager-automation-helper', archetype: 'dify-dsl', goal: '   \\n' });\n"
+            "  const taskWfLint = W.lint(taskWf.files, { archetype: 'dify-dsl', strict: true });\n"
+            "  const ghaSafeEnv = W.lint({\n"
+            "    '.github/workflows/ci.yml': 'name: ci\\npermissions:\\n  contents: read\\njobs:\\n  j:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - run: |\\n          echo \"$BODY\"\\n        env:\\n          BODY: ${{ github.event.issue.body }}\\n'\n"
+            "  }, { archetype: 'github-action-ai', strict: true });\n"
+            "  const ghaHeadRef = W.lint({\n"
+            "    '.github/workflows/ci.yml': 'name: ci\\npermissions:\\n  contents: read\\njobs:\\n  j:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - run: echo ${{ github.head_ref }}\\n'\n"
+            "  }, { archetype: 'github-action-ai' });\n"
+            "  const ghaWarnSandbox = W.runSandbox({\n"
+            "    '.github/workflows/ci.yml': 'name: ci\\njobs:\\n  j:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - name: Hi\\n        run: echo hi\\n'\n"
+            "  }, { archetype: 'github-action-ai', strict: false });\n"
+            "  const protoSvg = W.buildGraphSvg({\n"
+            "    'workflow.json': JSON.stringify({ nodes: [{ id: 'constructor', name: 'constructor', type: 't' }, { id: 'toString', name: 'toString', type: 't' }], connections: { constructor: { main: [[{ node: 'toString' }]] } } })\n"
+            "  }, 'n8n-workflow');\n"
+            "\n"
+            "  // 4. studio-core.js: __proto__ rejection, binary doesn't starve text, ProjectStore QuotaExceeded fallback\n"
+            "  const zipRes = await C.readZipBytes(new Uint8Array(payload.zipBytes), { maxFiles: 1, maxTotalBytes: 2000 });\n"
+            "  const quotaMap = {};\n"
+            "  const quotaStorage = {\n"
+            "    getItem: (k) => (Object.prototype.hasOwnProperty.call(quotaMap, k) ? quotaMap[k] : null),\n"
+            "    setItem: (k, v) => { if (v.length > 900) throw new Error('QuotaExceededError'); quotaMap[k] = String(v); },\n"
+            "    removeItem: (k) => { delete quotaMap[k]; }\n"
+            "  };\n"
+            "  const qCtx = { TextEncoder, TextDecoder, Uint8Array, Uint32Array, DataView, Blob, localStorage: quotaStorage };\n"
+            "  qCtx.window = qCtx; qCtx.globalThis = qCtx;\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), qCtx);\n"
+            "  qCtx.RBBStudioCore.ProjectStore.save({ id: 'p-old', name: 'Old', workbench: 'skill', files: { 'a.txt': 'x'.repeat(500) }, updatedAt: '2026-01-01T00:00:00Z' });\n"
+            "  qCtx.RBBStudioCore.ProjectStore.save({ id: 'p-new', name: 'New', workbench: 'skill', files: { 'b.txt': 'y'.repeat(500) }, updatedAt: '2026-12-28T00:00:00Z' });\n"
+            "  const afterQuotaIds = qCtx.RBBStudioCore.ProjectStore.list().map(p => p.id);\n"
+            "\n"
+            "  // 5. evidence-ui.js: fmtDate does not truncate 'unavailable', safeHref blocks javascript:, ok:false shows 解析失败\n"
+            "  const els = {};\n"
+            "  function getEl(id) {\n"
+            "    if (!els[id]) {\n"
+            "      const ls = {};\n"
+            "      els[id] = { id, value: '', textContent: '', innerHTML: '', disabled: false, style: {}, classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, getAttribute: () => '', addEventListener: (e, f) => { (ls[e] = ls[e] || []).push(f); }, click: () => Promise.all((ls.click || []).map(f => f({ target: els[id] }))) };\n"
+            "    }\n"
+            "    return els[id];\n"
+            "  }\n"
+            "  const evCtx = {\n"
+            "    URL, encodeURIComponent, setTimeout, clearTimeout,\n"
+            "    RBBBrowserResearch: {\n"
+            "      buildManualChecklist: () => [],\n"
+            "      runResearch: async () => ({ need: 'x', verdict: 'Unverified', reason: 'r', next_action: { kind: 'a', text: 't' }, candidates: [{ repo: 'x/y', url: 'javascript:alert(1)', pushed_at: 'unavailable', license: 'MIT', scores: { activity: 'unavailable', responsiveness: 'unavailable', license: 'unavailable', contribution: 'unavailable', fit: 'unavailable', quality: 'unavailable' }, gate: 'unavailable', evidence: {} }], rounds: { round1_github_repos: { status: 'error', error: 'boom' } }, packages: [], discussions: [] }),\n"
+            "      recheckVerdictMarkdown: async (md) => md === 'BAD' ? { ok: false, error: 'custom parse error' } : { ok: true, generated_at: '2026-12-29T00:00:00Z', items: [{ repo: 'good/repo', status: 'unavailable', pushed_at_before: 'unavailable', pushed_at_now: null, note: '' }] }\n"
+            "    },\n"
+            "    document: { getElementById: getEl, createElement: () => getEl('tmp'), body: { appendChild: () => {}, removeChild: () => {} } },\n"
+            "    navigator: {}, location: { protocol: 'https:', hostname: '1-dcjiang.github.io' }\n"
+            "  };\n"
+            "  evCtx.window = evCtx; evCtx.globalThis = evCtx;\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ev_ui_path))}, 'utf8'), evCtx);\n"
+            "  getEl('need-input').value = 'demo';\n"
+            "  await getEl('btn-discover').click();\n"
+            "  await new Promise(r => setTimeout(r, 15));\n"
+            "  const evWbHtml = getEl('workbench-output').innerHTML;\n"
+            "  getEl('recheck-input').value = 'OK';\n"
+            "  await getEl('btn-recheck').click();\n"
+            "  await new Promise(r => setTimeout(r, 15));\n"
+            "  const evRecheckOkHtml = getEl('recheck-output').innerHTML;\n"
+            "  getEl('recheck-input').value = 'BAD';\n"
+            "  await getEl('btn-recheck').click();\n"
+            "  await new Promise(r => setTimeout(r, 15));\n"
+            "  const evRecheckBadHtml = getEl('recheck-output').innerHTML;\n"
+            "\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    npmQ, npmTextParam, longQueries: longRes.queries,\n"
+            "    spoofVerdict: parsedSpoof ? parsedSpoof.verdict : null,\n"
+            "    spoofCandUrl: parsedSpoof && parsedSpoof.candidates[0] ? parsedSpoof.candidates[0].url : null,\n"
+            "    recheckItems: recheckSpoof.items,\n"
+            "    calledUserEndpoint: calledUrls.some(u => u.includes('/user')),\n"
+            "    rankVerdict: rankVerdict.verdict, rankReason: rankVerdict.reason,\n"
+            "    redLicScore: redHighFit.scores.license, greenFitScore: greenMidFit.scores.fit, unlicScore: unlicCand.scores.license,\n"
+            "    unknownGateVerdict: unknownGateVerdict.verdict,\n"
+            "    taskPlugOk: taskPlugLint.ok, rayDevScript: rayPkg.scripts && rayPkg.scripts.dev,\n"
+            "    rayCustomOk: rayCustomLint.ok, mcpbV03Arch: mcpbV03Lint.archetype, mcpbV03Ok: mcpbV03Lint.ok,\n"
+            "    mcpbEmptySrvCodes: mcpbEmptySrvLint.issues.map(i => i.code),\n"
+            "    taskWfOk: taskWfLint.ok, ghaSafeEnvOk: ghaSafeEnv.ok,\n"
+            "    ghaHeadRefCodes: ghaHeadRef.issues.map(i => i.code),\n"
+            "    ghaWarnSandboxOk: ghaWarnSandbox.ok, protoSvgHasNaN: protoSvg.includes('NaN'),\n"
+            "    zipFiles: Object.keys(zipRes.files), afterQuotaIds,\n"
+            "    evWbHtml, evRecheckOkHtml, evRecheckBadHtml\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run(
+            [node, "-e", script],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        res = json.loads(proc.stdout)
+
+        self.assertLessEqual(len(res["npmQ"]), 64)
+        self.assertLessEqual(len(res["npmTextParam"]), 64)
+        self.assertNotIn(":", res["npmTextParam"])
+        self.assertEqual(res["spoofVerdict"], "Unverified")
+        self.assertEqual(res["spoofCandUrl"], "")
+        self.assertFalse(res["calledUserEndpoint"])
+        self.assertEqual(res["recheckItems"][0]["status"], "unavailable")
+        self.assertEqual(res["recheckItems"][1]["status"], "unavailable")
+        self.assertEqual(res["recheckItems"][1]["note"], "pushed_at unavailable")
+        self.assertEqual(res["rankVerdict"], "Join")
+        self.assertIn("b/active", res["rankReason"])
+        self.assertEqual(res["redLicScore"], 2)
+        self.assertGreaterEqual(res["greenFitScore"], 1)
+        self.assertEqual(res["unlicScore"], 0)
+        self.assertEqual(res["unknownGateVerdict"], "Unverified")
+
+        self.assertTrue(res["taskPlugOk"])
+        self.assertEqual(res["rayDevScript"], "ray develop")
+        self.assertTrue(res["rayCustomOk"])
+        self.assertEqual(res["mcpbV03Arch"], "claude-desktop-mcpb")
+        self.assertTrue(res["mcpbV03Ok"])
+        self.assertIn("INVALID_MCPB_SERVER", res["mcpbEmptySrvCodes"])
+
+        self.assertTrue(res["taskWfOk"])
+        self.assertTrue(res["ghaSafeEnvOk"])
+        self.assertIn("GHA_SCRIPT_INJECTION", res["ghaHeadRefCodes"])
+        self.assertTrue(res["ghaWarnSandboxOk"])
+        self.assertFalse(res["protoSvgHasNaN"])
+
+        self.assertEqual(res["zipFiles"], ["README.md"])
+        self.assertIn("p-new", res["afterQuotaIds"])
+
+        self.assertNotIn("javascript:", res["evWbHtml"])
+        self.assertIn("总分 unavailable", res["evWbHtml"])
+        self.assertIn("pushed unavailable", res["evWbHtml"])
+        self.assertNotIn("unavailabl", res["evRecheckOkHtml"].replace("unavailable", ""))
+        self.assertIn("push unavailable → ?", res["evRecheckOkHtml"])
+        self.assertIn("解析失败", res["evRecheckBadHtml"])
+        self.assertIn("custom parse error", res["evRecheckBadHtml"])
+
 
 if __name__ == "__main__":
     unittest.main()

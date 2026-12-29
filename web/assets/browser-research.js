@@ -6,37 +6,105 @@
 (function (root) {
   "use strict";
 
-  var MARKER_FENCE_RE = /<!--\s*RBB:VERDICT:BEGIN\s*-->\s*```(?:json)?\s*([\s\S]*?)\s*```\s*<!--\s*RBB:VERDICT:END\s*-->/;
-  var MARKER_SERVER_RE = /<!--\s*RBB:VERDICT:JSON:BEGIN\s*([\s\S]*?)\s*RBB:VERDICT:JSON:END\s*-->/;
-  var MARKER_RE = /<!--\s*RBB:VERDICT:JSON\s*([\s\S]*?)\s*-->/;
-  var PERMISSIVE = { MIT: 2, "Apache-2.0": 2, "BSD-2-Clause": 2, "BSD-3-Clause": 2, ISC: 2, Unlicense: 2, "0BSD": 2, "CC0-1.0": 2 };
+  var MARKER_FENCE_RE = /<!--\s*RBB:VERDICT:BEGIN\s*-->\s*```(?:json)?\s*([\s\S]*?)\s*```\s*<!--\s*RBB:VERDICT:END\s*-->/g;
+  var MARKER_SERVER_RE = /<!--\s*RBB:VERDICT:JSON:BEGIN\s*([\s\S]*?)\s*RBB:VERDICT:JSON:END\s*-->/g;
+  var MARKER_RE = /<!--\s*RBB:VERDICT:JSON\s+([\s\S]*?)\s*-->/g;
+  var PERMISSIVE_LC = Object.create(null);
+  ["mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc", "unlicense", "0bsd", "cc0-1.0"].forEach(function (k) {
+    PERMISSIVE_LC[k] = 2;
+  });
+  var INVALID_LICENSE_LC = Object.create(null);
+  ["unavailable", "noassertion", "none", "unlicensed", "other", "proprietary"].forEach(function (k) {
+    INVALID_LICENSE_LC[k] = 1;
+  });
   var DAY_MS = 86400000;
   var CJK_SEG_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g;
   var CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-  var STOPWORDS = {
-    the: 1, and: 1, "for": 1, "with": 1, that: 1, "this": 1, from: 1, into: 1,
-    to: 1, a: 1, an: 1, of: 1, "in": 1, on: 1, is: 1, are: 1, be: 1, by: 1,
-    as: 1, or: 1, my: 1, me: 1, make: 1, build: 1, create: 1, write: 1,
-    tool: 1, app: 1, want: 1, need: 1, help: 1
-  };
+  var STOPWORDS = Object.create(null);
+  [
+    "the", "and", "for", "with", "that", "this", "from", "into",
+    "to", "a", "an", "of", "in", "on", "is", "are", "be", "by",
+    "as", "or", "my", "me", "make", "build", "create", "write",
+    "tool", "app", "want", "need", "help"
+  ].forEach(function (w) { STOPWORDS[w] = 1; });
+  var GITHUB_REPO_RE = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/((?!\.{1,2}$)[A-Za-z0-9._-]+)$/;
 
   function cleanStr(v, fallback) {
     var s = v == null ? "" : String(v).trim();
     return s || (fallback !== undefined ? fallback : "");
   }
 
+  function safeHttpUrl(u) {
+    var s = cleanStr(u);
+    if (!s || !/^https?:\/\//i.test(s)) return "";
+    try {
+      var parsed = new URL(s);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return parsed.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  function sanitizeMdText(v) {
+    return cleanStr(v)
+      .replace(/[\r\n]+/g, " ")
+      .replace(/<!--/g, "&lt;!--")
+      .replace(/-->/g, "--&gt;");
+  }
+
+  function sanitizeMdCell(v) {
+    return sanitizeMdText(v).replace(/\|/g, "/");
+  }
+
+  function buildSearchQuery(need, maxLen) {
+    var limit = maxLen || 64;
+    var cleaned = cleanStr(need)
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/[:'"()[\]{}<>/\\;,!?|&*~^=+`@#$%]+/g, " ")
+      .replace(/[\u3000-\u303f\uff00-\uffef]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return "reuse";
+    if (cleaned.length <= limit) return cleaned;
+
+    var parts = cleaned.split(" ").filter(Boolean);
+    var filtered = parts.filter(function (tok) {
+      var lc = tok.toLowerCase();
+      return !STOPWORDS[lc];
+    });
+    var chosen = filtered.length ? filtered : parts;
+    var acc = [];
+    var len = 0;
+    for (var i = 0; i < chosen.length; i += 1) {
+      var piece = chosen[i];
+      if (!acc.length && piece.length > limit) {
+        return piece.slice(0, limit).trim() || "reuse";
+      }
+      var addLen = (acc.length ? 1 : 0) + piece.length;
+      if (len + addLen > limit) break;
+      acc.push(piece);
+      len += addLen;
+    }
+    return acc.join(" ").trim() || cleaned.slice(0, limit).trim() || "reuse";
+  }
+
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
   function extractNeedTokens(text) {
     var lower = cleanStr(text).toLowerCase();
-    var seen = {};
+    var seen = Object.create(null);
     var ascii = [];
     var cjk = [];
     var rawAscii = lower.match(/[a-z0-9][a-z0-9_-]*/g) || [];
     rawAscii.forEach(function (tok) {
-      if (STOPWORDS[tok] || tok.length < 2 || seen["a:" + tok]) return;
-      seen["a:" + tok] = 1;
-      ascii.push(tok);
+      var sub = tok.split(/[_-]+/).filter(Boolean);
+      var candidates = sub.length > 1 ? [tok].concat(sub) : [tok];
+      candidates.forEach(function (piece) {
+        if (STOPWORDS[piece] || piece.length < 2 || seen["a:" + piece]) return;
+        seen["a:" + piece] = 1;
+        ascii.push(piece);
+      });
     });
     var cjkSegs = lower.match(CJK_SEG_RE) || [];
     cjkSegs.forEach(function (seg) {
@@ -70,8 +138,9 @@
   }
 
   function scoreLicenseVal(lic) {
-    if (!lic || lic === "unavailable" || lic === "NOASSERTION") return 0;
-    if (PERMISSIVE[lic]) return PERMISSIVE[lic];
+    var key = cleanStr(lic).toLowerCase();
+    if (!key || INVALID_LICENSE_LC[key]) return 0;
+    if (PERMISSIVE_LC[key]) return PERMISSIVE_LC[key];
     return 1;
   }
 
@@ -86,15 +155,67 @@
     return h;
   }
 
-  async function fetchJson(fetchFn, url, headers) {
+  function getHeader(res, name) {
+    if (!res || !res.headers) return "";
+    if (typeof res.headers.get === "function") return String(res.headers.get(name) || "");
+    var target = name.toLowerCase();
+    var keys = Object.keys(res.headers);
+    for (var i = 0; i < keys.length; i += 1) {
+      if (keys[i].toLowerCase() === target) return String(res.headers[keys[i]] || "");
+    }
+    return "";
+  }
+
+  async function fetchJson(fetchFn, url, headers, opts) {
     if (!fetchFn) throw new Error("fetch unavailable");
-    var res = await fetchFn(url, { method: "GET", headers: headers || {} });
-    if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "error"));
-    return await res.json();
+    var o = opts || {};
+    var timeoutMs = (typeof o.timeoutMs === "number" && o.timeoutMs > 0) ? o.timeoutMs : 10000;
+    var fetchInit = { method: "GET", headers: headers || {} };
+    var controller = null;
+    var timer = null;
+    var onAbort = null;
+    if (typeof AbortController !== "undefined") {
+      controller = new AbortController();
+      fetchInit.signal = controller.signal;
+      if (o.signal) {
+        if (o.signal.aborted) {
+          controller.abort();
+        } else if (typeof o.signal.addEventListener === "function") {
+          onAbort = function () { controller.abort(); };
+          o.signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+      if (typeof setTimeout === "function") {
+        timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+      }
+    }
+    var res;
+    try {
+      res = await fetchFn(url, fetchInit);
+    } finally {
+      if (timer != null && typeof clearTimeout === "function") clearTimeout(timer);
+      if (onAbort && o.signal && typeof o.signal.removeEventListener === "function") {
+        o.signal.removeEventListener("abort", onAbort);
+      }
+    }
+    if (!res || !res.ok) {
+      var status = res ? res.status : "error";
+      var rem = getHeader(res, "x-ratelimit-remaining");
+      var isRateLimited = status === 429 || (status === 403 && rem === "0");
+      var err = new Error(isRateLimited ? ("rate-limited (HTTP " + status + ")") : ("HTTP " + status));
+      err.status = status;
+      err.rateLimited = isRateLimited;
+      throw err;
+    }
+    try {
+      return await res.json();
+    } catch (_e) {
+      throw new Error("Invalid JSON response");
+    }
   }
 
   function buildManualChecklist(need) {
-    var raw = cleanStr(need, "open source library");
+    var raw = cleanStr(need, "open source library").replace(/[\r\n]+/g, " ").slice(0, 200).trim() || "open source library";
     var q = encodeURIComponent(raw);
     return [
       { id: "github-repos", label: "GitHub Repos", url: "https://github.com/search?q=" + q + "&type=repositories" },
@@ -110,7 +231,7 @@
   function scoreCandidate(repo, need) {
     var r = repo || {};
     var fullName = cleanStr(r.full_name || r.repo || r.name, "unavailable");
-    var url = cleanStr(r.html_url || r.url, "");
+    var url = safeHttpUrl(r.html_url || r.url);
     var starsNum = typeof r.stargazers_count === "number" ? r.stargazers_count : (typeof r.stars === "number" ? r.stars : null);
     var stars = starsNum != null ? starsNum : "unavailable";
     var pushedAt = cleanStr(r.pushed_at || r.updated_at, "unavailable");
@@ -144,7 +265,7 @@
 
     var repoTextRaw = [fullName, cleanStr(r.description), Array.isArray(r.topics) ? r.topics.join(" ") : ""].join(" ");
     var hay = [repoTextRaw, cleanStr(r.language)].join(" ").toLowerCase();
-    var hayAsciiSet = {};
+    var hayAsciiSet = Object.create(null);
     (hay.match(/[a-z0-9][a-z0-9_-]*/g) || []).forEach(function (w) { hayAsciiSet[w] = 1; });
     (hay.match(/[a-z0-9]+/g) || []).forEach(function (w) { hayAsciiSet[w] = 1; });
 
@@ -240,16 +361,16 @@
       var bFitTier = getFitTier(b, bScores);
       if (bFitTier !== aFitTier) return bFitTier - aFitTier;
 
-      var aFitNum = typeof aScores.fit === "number" ? aScores.fit : -1;
-      var bFitNum = typeof bScores.fit === "number" ? bScores.fit : -1;
-      if (bFitNum !== aFitNum) return bFitNum - aFitNum;
-
       var aGate = Object.prototype.hasOwnProperty.call(order, a && a.gate) ? order[a.gate] : 0;
       var bGate = Object.prototype.hasOwnProperty.call(order, b && b.gate) ? order[b.gate] : 0;
       if (bGate !== aGate) return bGate - aGate;
 
       var diffTotal = sumScores(bScores) - sumScores(aScores);
       if (diffTotal !== 0) return diffTotal;
+
+      var aFitNum = typeof aScores.fit === "number" ? aScores.fit : -1;
+      var bFitNum = typeof bScores.fit === "number" ? bScores.fit : -1;
+      if (bFitNum !== aFitNum) return bFitNum - aFitNum;
 
       var aStars = typeof (a && a.stars) === "number" ? a.stars : -1;
       var bStars = typeof (b && b.stars) === "number" ? b.stars : -1;
@@ -350,10 +471,10 @@
       };
     }
 
-    if (gate === "unavailable") {
+    if (!/^(green|yellow|red)$/.test(gate)) {
       return {
         verdict: "Unverified",
-        reason: top.repo + " scored " + total + "/12 (" + top.license + "), but code modifiability gate is unavailable without code inspection; audit before Join/Extend/Fork/Build.",
+        reason: top.repo + " scored " + total + "/12 (" + top.license + "), but code modifiability gate is " + gate + " without verified code inspection; audit before Join/Extend/Fork/Build.",
         next_action: { kind: "modifiability_audit", text: "Inspect " + top.repo + " code/tests (or run local /api/audit) to confirm green/yellow/red modifiability before deciding Join/Extend/Fork/Build." }
       };
     }
@@ -407,7 +528,7 @@
       candidates: cands.map(function (c) {
         return {
           repo: c.repo,
-          url: c.url,
+          url: safeHttpUrl(c.url),
           stars: typeof c.stars === "number" ? c.stars : "unavailable",
           pushed_at: cleanStr(c.pushed_at, "unavailable"),
           license: cleanStr(c.license, "unavailable"),
@@ -423,10 +544,10 @@
     };
     var lines = [
       "# Reuse-Before-Build Verdict", "",
-      "- **Need**: " + (payload.need || "unavailable"),
-      "- **Verdict**: **" + payload.verdict + "**",
-      "- **Reason**: " + (payload.reason || "unavailable"),
-      "- **Next Action (`" + cleanStr(na.kind, "action") + "`)**: " + cleanStr(na.text, "unavailable"), "",
+      "- **Need**: " + (sanitizeMdText(payload.need) || "unavailable"),
+      "- **Verdict**: **" + sanitizeMdText(payload.verdict) + "**",
+      "- **Reason**: " + (sanitizeMdText(payload.reason) || "unavailable"),
+      "- **Next Action (`" + sanitizeMdText(na.kind || "action").replace(/`/g, "'") + "`)**: " + (sanitizeMdText(na.text) || "unavailable"), "",
       "## Candidates", "",
       "| Repo | Stars | Pushed | License | Scores (A/R/L/C/F/Q) | Gate | Evidence |",
       "|---|---:|---|---|---|---|---|"
@@ -435,7 +556,9 @@
     else cands.forEach(function (c) {
       var s = c.scores || {};
       var sc = [s.activity != null ? s.activity : 0, s.responsiveness != null ? s.responsiveness : 0, s.license != null ? s.license : 0, s.contribution != null ? s.contribution : 0, s.fit != null ? s.fit : 0, s.quality != null ? s.quality : 0].join("/");
-      lines.push("| " + (c.url ? "[" + c.repo + "](" + c.url + ")" : c.repo) + " | " + (typeof c.stars === "number" ? c.stars : "unavailable") + " | " + c.pushed_at + " | " + c.license + " | " + sc + " | `" + c.gate + "` | " + formatEvidenceText(c.evidence).replace(/\|/g, "/") + " |");
+      var safeRepo = sanitizeMdCell(c.repo).replace(/[\[\]]/g, "");
+      var safeUrl = safeHttpUrl(c.url);
+      lines.push("| " + (safeUrl ? "[" + safeRepo + "](" + safeUrl + ")" : safeRepo) + " | " + (typeof c.stars === "number" ? c.stars : "unavailable") + " | " + sanitizeMdCell(c.pushed_at) + " | " + sanitizeMdCell(c.license) + " | " + sanitizeMdCell(sc) + " | `" + sanitizeMdCell(c.gate).replace(/`/g, "'") + "` | " + sanitizeMdCell(formatEvidenceText(c.evidence)) + " |");
     });
     lines.push("", "<!-- RBB:VERDICT:JSON", JSON.stringify(payload, null, 2).replace(/-->/g, "--\\u003e"), "-->");
     return lines.join("\n");
@@ -443,17 +566,39 @@
 
   function parseVerdictMarkdown(mdText) {
     if (typeof mdText !== "string") return null;
-    var m = MARKER_FENCE_RE.exec(mdText) || MARKER_SERVER_RE.exec(mdText) || MARKER_RE.exec(mdText);
-    if (!m || !m[1]) return null;
-    try {
-      var parsed = JSON.parse(m[1]);
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch (_e) { return null; }
+    var patterns = [MARKER_FENCE_RE, MARKER_SERVER_RE, MARKER_RE];
+    var matches = [];
+    for (var i = 0; i < patterns.length; i += 1) {
+      var re = patterns[i];
+      re.lastIndex = 0;
+      var m;
+      while ((m = re.exec(mdText)) !== null) {
+        if (m[1]) matches.push({ index: m.index, raw: m[1], prio: i });
+      }
+      re.lastIndex = 0;
+    }
+    matches.sort(function (a, b) {
+      if (b.index !== a.index) return b.index - a.index;
+      return a.prio - b.prio;
+    });
+    for (var j = 0; j < matches.length; j += 1) {
+      try {
+        var parsed = JSON.parse(matches[j].raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch (_e) { /* try earlier valid block */ }
+    }
+    return null;
   }
 
   async function safeRound(fn) {
     try { return { ok: true, data: await fn() }; }
-    catch (err) { return { ok: false, error: err && err.message ? err.message : "unavailable" }; }
+    catch (err) {
+      return {
+        ok: false,
+        rateLimited: Boolean(err && err.rateLimited),
+        error: err && err.message ? err.message : "unavailable"
+      };
+    }
   }
 
   async function runResearch(need, opts) {
@@ -462,28 +607,41 @@
     var limit = clamp(parseInt(o.limit, 10) || 5, 1, 20);
     var fetchFn = resolveFetch(o);
     var headers = ghHeaders(o.githubToken);
-    var queries = [cleanNeed, cleanNeed + " alternative"].filter(Boolean);
-    var q = encodeURIComponent(cleanNeed || "reuse");
+    var ghQuery = buildSearchQuery(cleanNeed, 200);
+    var npmQuery = buildSearchQuery(cleanNeed, 64);
+    var hnQuery = buildSearchQuery(cleanNeed, 200);
+    var queries = [ghQuery];
+    if (npmQuery && npmQuery !== ghQuery) queries.push(npmQuery);
+    var qGh = encodeURIComponent(ghQuery);
+    var qNpm = encodeURIComponent(npmQuery);
+    var qHn = encodeURIComponent(hnQuery);
+    var reqOpts = { timeoutMs: o.timeoutMs, signal: o.signal };
 
-    var r1 = await safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/repositories?q=" + q + "&sort=stars&per_page=" + limit, headers); });
-    var r2 = await safeRound(function () { return fetchJson(fetchFn, "https://registry.npmjs.org/-/v1/search?text=" + q + "&size=5"); });
-    var r3h = await safeRound(function () { return fetchJson(fetchFn, "https://hn.algolia.com/api/v1/search?query=" + q + "&hitsPerPage=5"); });
-    var r3i = await safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/issues?q=" + q + "&per_page=5", headers); });
+    var roundResults = await Promise.all([
+      safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/repositories?q=" + qGh + "&sort=stars&per_page=" + limit, headers, reqOpts); }),
+      safeRound(function () { return fetchJson(fetchFn, "https://registry.npmjs.org/-/v1/search?text=" + qNpm + "&size=5", null, reqOpts); }),
+      safeRound(function () { return fetchJson(fetchFn, "https://hn.algolia.com/api/v1/search?query=" + qHn + "&hitsPerPage=5", null, reqOpts); }),
+      safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/issues?q=" + qGh + "&per_page=5", headers, reqOpts); })
+    ]);
+    var r1 = roundResults[0];
+    var r2 = roundResults[1];
+    var r3h = roundResults[2];
+    var r3i = roundResults[3];
 
     var rawRepos = r1.ok && Array.isArray(r1.data && r1.data.items) ? r1.data.items.slice(0, limit) : [];
     var packages = (r2.ok && Array.isArray(r2.data && r2.data.objects) ? r2.data.objects : []).map(function (entry) {
       var p = entry && entry.package ? entry.package : {};
-      return { name: cleanStr(p.name, "unavailable"), version: cleanStr(p.version, "unavailable"), description: cleanStr(p.description), url: cleanStr(p.links && (p.links.repository || p.links.npm)) };
+      return { name: cleanStr(p.name, "unavailable"), version: cleanStr(p.version, "unavailable"), description: cleanStr(p.description), url: safeHttpUrl(p.links && (p.links.repository || p.links.npm)) };
     });
     var discussions = [];
     if (r3h.ok && Array.isArray(r3h.data && r3h.data.hits)) {
       r3h.data.hits.forEach(function (h) {
-        discussions.push({ source: "hacker-news", title: cleanStr(h.title || h.story_title, "unavailable"), url: cleanStr(h.url || h.story_url || (h.objectID ? "https://news.ycombinator.com/item?id=" + h.objectID : "")), points: typeof h.points === "number" ? h.points : null });
+        discussions.push({ source: "hacker-news", title: cleanStr(h.title || h.story_title, "unavailable"), url: safeHttpUrl(h.url || h.story_url || (h.objectID ? "https://news.ycombinator.com/item?id=" + encodeURIComponent(String(h.objectID)) : "")), points: typeof h.points === "number" ? h.points : null });
       });
     }
     if (r3i.ok && Array.isArray(r3i.data && r3i.data.items)) {
       r3i.data.items.forEach(function (it) {
-        discussions.push({ source: "github-issues", title: cleanStr(it.title, "unavailable"), url: cleanStr(it.html_url), state: cleanStr(it.state, "unavailable") });
+        discussions.push({ source: "github-issues", title: cleanStr(it.title, "unavailable"), url: safeHttpUrl(it.html_url), state: cleanStr(it.state, "unavailable") });
       });
     }
 
@@ -524,22 +682,31 @@
     var o = opts || {};
     var fetchFn = resolveFetch(o);
     var headers = ghHeaders(o.githubToken);
+    var reqOpts = { timeoutMs: o.timeoutMs, signal: o.signal };
     var generatedAt = new Date().toISOString();
     var parsed = parseVerdictMarkdown(mdText);
     if (!parsed || !Array.isArray(parsed.candidates)) return { ok: false, generated_at: generatedAt, unavailable: false, items: [] };
 
     var items = [];
+    var rateLimitedHit = false;
     for (var i = 0; i < parsed.candidates.length; i += 1) {
       var c = parsed.candidates[i] || {};
       var repoName = cleanStr(c.repo, "unavailable");
       var starsBefore = typeof c.stars === "number" ? c.stars : null;
       var pushedBefore = cleanStr(c.pushed_at, "unavailable");
-      if (!/^[^/\s]+\/[^/\s]+$/.test(repoName)) {
+      var slugMatch = GITHUB_REPO_RE.exec(repoName);
+      if (!slugMatch) {
         items.push({ repo: repoName, status: "unavailable", stars_before: starsBefore, stars_now: null, pushed_at_before: pushedBefore, pushed_at_now: null, archived: null, note: "Invalid or missing owner/repo slug" });
         continue;
       }
-      var res = await safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/repos/" + repoName, headers); });
+      if (rateLimitedHit) {
+        items.push({ repo: repoName, status: "unavailable", stars_before: starsBefore, stars_now: null, pushed_at_before: pushedBefore, pushed_at_now: null, archived: null, note: "Skipped after GitHub rate limit" });
+        continue;
+      }
+      var safeApiUrl = "https://api.github.com/repos/" + encodeURIComponent(slugMatch[1]) + "/" + encodeURIComponent(slugMatch[2]);
+      var res = await safeRound(function () { return fetchJson(fetchFn, safeApiUrl, headers, reqOpts); });
       if (!res.ok) {
+        if (res.rateLimited) rateLimitedHit = true;
         items.push({ repo: repoName, status: "unavailable", stars_before: starsBefore, stars_now: null, pushed_at_before: pushedBefore, pushed_at_now: null, archived: null, note: res.error });
         continue;
       }
@@ -548,8 +715,12 @@
       var pushedNow = cleanStr(d.pushed_at, "unavailable");
       var isArchived = typeof d.archived === "boolean" ? d.archived : null;
       var age = daysSince(pushedNow);
-      var status = (isArchived === true || age == null || age > 180) ? "stale" : "fresh";
-      var note = isArchived === true ? "Repository is archived" : (pushedNow !== pushedBefore ? "Updated since snapshot" : (status === "fresh" ? "Active within 180 days" : "No push in >180 days"));
+      var status = isArchived === true ? "stale" : (age == null ? "unavailable" : (age > 180 ? "stale" : "fresh"));
+      var note = isArchived === true
+        ? "Repository is archived"
+        : (age == null
+          ? "pushed_at unavailable"
+          : (pushedNow !== pushedBefore ? "Updated since snapshot" : (status === "fresh" ? "Active within 180 days" : "No push in >180 days")));
       items.push({ repo: repoName, status: status, stars_before: starsBefore, stars_now: starsNow, pushed_at_before: pushedBefore, pushed_at_now: pushedNow, archived: isArchived, note: note });
     }
     var unavailable = items.some(function (it) { return it && it.status === "unavailable"; });
@@ -557,6 +728,7 @@
   }
 
   root.RBBBrowserResearch = {
+    buildSearchQuery: buildSearchQuery,
     buildManualChecklist: buildManualChecklist,
     scoreCandidate: scoreCandidate,
     decideVerdict: decideVerdict,

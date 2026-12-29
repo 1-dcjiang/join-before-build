@@ -132,6 +132,15 @@
     return (c ^ 0xffffffff) >>> 0;
   }
 
+  function setOwn(obj, key, val) {
+    Object.defineProperty(obj, key, {
+      value: val,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  }
+
   function sanitizeZipPath(rawName) {
     var raw = String(rawName == null ? "" : rawName);
     if (!raw || raw.indexOf("\0") !== -1) return "";
@@ -144,7 +153,7 @@
     for (var i = 0; i < parts.length; i++) {
       var seg = parts[i];
       if (!seg) continue;
-      if (seg === "." || seg === ".." || seg.trim() === "." || seg.trim() === "..") {
+      if (seg === "." || seg === ".." || seg === "__proto__" || seg.trim() === "." || seg.trim() === ".." || seg.trim() === "__proto__") {
         return "";
       }
       safe.push(seg);
@@ -329,7 +338,7 @@
     var stripped = {};
     for (var j = 0; j < keys.length; j++) {
       var rel = keys[j].slice(prefix.length);
-      if (rel) stripped[rel] = filesMap[keys[j]];
+      if (rel) setOwn(stripped, rel, filesMap[keys[j]]);
     }
     return stripped;
   }
@@ -430,6 +439,10 @@
       var extraLen = view.getUint16(cur + 30, true);
       var commentLen = view.getUint16(cur + 32, true);
       var lfhOffset = view.getUint32(cur + 42, true);
+      if (compSize === 0xffffffff || uncompSize === 0xffffffff || lfhOffset === 0xffffffff) {
+        warnings.push("ZIP64 entry sizes/offsets are not supported");
+        break;
+      }
 
       var next = cur + 46 + nameLen + extraLen + commentLen;
       if (next > cdEnd) {
@@ -449,10 +462,10 @@
       cur = next;
     }
 
-    return { view: view, entries: entries };
+    return { view: view, entries: entries, cdOffset: cdOffset };
   }
 
-  function sliceLocalEntryData(bytes, view, entry) {
+  function sliceLocalEntryData(bytes, view, entry, cdOffset) {
     var off = entry.lfhOffset;
     if (off < 0 || off + 30 > bytes.length) return null;
     if (view.getUint32(off, true) !== 0x04034b50) return null;
@@ -460,7 +473,8 @@
     var extraLen = view.getUint16(off + 28, true);
     var dataStart = off + 30 + nameLen + extraLen;
     var dataEnd = dataStart + entry.compSize;
-    if (dataStart < 0 || dataEnd < dataStart || dataEnd > bytes.length) return null;
+    var limit = typeof cdOffset === "number" ? Math.min(bytes.length, cdOffset) : bytes.length;
+    if (dataStart < 0 || dataEnd < dataStart || dataEnd > limit) return null;
     return bytes.subarray(dataStart, dataEnd);
   }
 
@@ -510,17 +524,17 @@
       }
       if (entry.uncompSize > o.maxTotalBytes || totalBytes + entry.uncompSize > o.maxTotalBytes) {
         warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
-        break;
+        skipped.push({ path: cls.cleanPath, reason: "exceeds maxTotalBytes" });
+        if (totalBytes >= o.maxTotalBytes) break;
+        continue;
       }
 
-      var dataSlice = sliceLocalEntryData(bytes, view, entry);
+      var dataSlice = sliceLocalEntryData(bytes, view, entry, parsed.cdOffset);
       if (!dataSlice || dataSlice.length !== entry.uncompSize) {
         warnings.push("Malformed or truncated local entry for " + cls.cleanPath);
         break;
       }
 
-      processedCount += 1;
-      totalBytes += dataSlice.length;
       if (crc32(dataSlice) !== (entry.crc >>> 0)) {
         skipped.push({ path: cls.cleanPath, reason: "CRC-32 mismatch" });
         continue;
@@ -529,7 +543,9 @@
         skipped.push({ path: cls.cleanPath, reason: "binary file (contains NUL byte)" });
         continue;
       }
-      files[cls.cleanPath] = utf8Decode(dataSlice);
+      processedCount += 1;
+      totalBytes += dataSlice.length;
+      setOwn(files, cls.cleanPath, utf8Decode(dataSlice));
     }
 
     if (o.stripCommonRoot) {
@@ -546,8 +562,11 @@
     }
     var ds = new DecompressionStream("deflate-raw");
     var writer = ds.writable.getWriter();
+    var writeErr = null;
     var writePromise = writer.write(compressedBytes).then(function () {
       return writer.close();
+    }).catch(function (e) {
+      writeErr = e;
     });
     var reader = ds.readable.getReader();
     var chunks = [];
@@ -561,6 +580,7 @@
         if (total > maxRemainingBytes) {
           try { await reader.cancel(); } catch (_e) { /* noop */ }
           try { await writer.abort(); } catch (_e2) { /* noop */ }
+          await writePromise;
           var bombErr = new Error("ZIP total uncompressed size limit exceeded");
           bombErr.code = "ZIP_BOMB_SIZE";
           throw bombErr;
@@ -568,8 +588,9 @@
         chunks.push(chunk);
       }
       await writePromise;
+      if (writeErr) throw writeErr;
     } catch (err) {
-      try { await writePromise; } catch (_e3) { /* noop */ }
+      await writePromise;
       throw err;
     }
     var out = new Uint8Array(total);
@@ -618,10 +639,12 @@
       }
       if (entry.uncompSize > o.maxTotalBytes || totalBytes + entry.uncompSize > o.maxTotalBytes) {
         warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
-        break;
+        skipped.push({ path: cls.cleanPath, reason: "exceeds maxTotalBytes" });
+        if (totalBytes >= o.maxTotalBytes) break;
+        continue;
       }
 
-      var dataSlice = sliceLocalEntryData(bytes, view, entry);
+      var dataSlice = sliceLocalEntryData(bytes, view, entry, parsed.cdOffset);
       if (!dataSlice) {
         warnings.push("Malformed or truncated local entry for " + cls.cleanPath);
         break;
@@ -640,6 +663,7 @@
         } catch (err) {
           if (err && err.code === "ZIP_BOMB_SIZE") {
             warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
+            skipped.push({ path: cls.cleanPath, reason: "exceeds maxTotalBytes" });
             break;
           }
           if (err && err.code === "NO_DECOMPRESSION_STREAM") {
@@ -651,10 +675,12 @@
           skipped.push({ path: cls.cleanPath, reason: "decompression failed" });
           continue;
         }
+        if (rawBytes.length !== entry.uncompSize) {
+          skipped.push({ path: cls.cleanPath, reason: "uncompressed size mismatch" });
+          continue;
+        }
       }
 
-      processedCount += 1;
-      totalBytes += rawBytes.length;
       if (crc32(rawBytes) !== (entry.crc >>> 0)) {
         skipped.push({ path: cls.cleanPath, reason: "CRC-32 mismatch" });
         continue;
@@ -663,7 +689,9 @@
         skipped.push({ path: cls.cleanPath, reason: "binary file (contains NUL byte)" });
         continue;
       }
-      files[cls.cleanPath] = utf8Decode(rawBytes);
+      processedCount += 1;
+      totalBytes += rawBytes.length;
+      setOwn(files, cls.cleanPath, utf8Decode(rawBytes));
     }
 
     if (o.stripCommonRoot) {
@@ -881,6 +909,7 @@
   var MAX_STORE_CHARS = 1500000;
   var MAX_PROJECT_BYTES = 500 * 1024;
   var memoryProjectsJson = "";
+  var projectsStorageFailed = false;
 
   function isPlainObject(v) {
     return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -892,6 +921,7 @@
   }
 
   function readProjectsRaw() {
+    if (projectsStorageFailed) return memoryProjectsJson;
     var storage = safeStorage("local");
     if (storage) {
       try {
@@ -908,8 +938,13 @@
     if (storage) {
       try {
         storage.setItem(PROJECTS_STORAGE_KEY, jsonStr);
-      } catch (e) { /* fallback to in-memory */ }
+        projectsStorageFailed = false;
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
+    return true;
   }
 
   function sanitizeProjectFiles(rawFiles) {
@@ -924,7 +959,7 @@
           skippedCount += 1;
           return;
         }
-        clean[cls.cleanPath] = stripBom(rawFiles[rawPath]);
+        setOwn(clean, cls.cleanPath, stripBom(rawFiles[rawPath]));
       });
     }
     return { files: clean, inputCount: inputCount, skippedCount: skippedCount };
@@ -985,7 +1020,7 @@
     var filesCopy = {};
     if (isPlainObject(proj.files)) {
       Object.keys(proj.files).forEach(function (k) {
-        filesCopy[k] = proj.files[k];
+        setOwn(filesCopy, k, proj.files[k]);
       });
     }
     return {
@@ -1043,7 +1078,16 @@
     if (serialized.length > MAX_STORE_CHARS) {
       return false;
     }
-    writeProjectsRaw(serialized);
+    while (!writeProjectsRaw(serialized)) {
+      if (sorted.length > 1) {
+        sorted.pop();
+        serialized = JSON.stringify(sorted);
+      } else {
+        projectsStorageFailed = true;
+        memoryProjectsJson = serialized;
+        return true;
+      }
+    }
     return true;
   }
 
@@ -1093,7 +1137,9 @@
       var all = loadAllProjectsRaw();
       var next = all.filter(function (p) { return p.id !== id; });
       if (next.length === all.length) return false;
-      writeProjectsRaw(JSON.stringify(sortNewestFirst(next)));
+      if (!writeProjectsRaw(JSON.stringify(sortNewestFirst(next)))) {
+        projectsStorageFailed = true;
+      }
       return true;
     },
     exportAllJson: function () {
@@ -1199,11 +1245,12 @@
     ].join("\n");
 
     var chatBridge = [
-      "你现在连接到 Reuse-Before-Build 多工作台工坊（Skill / 前端 UI / 多生态插件）。",
+      "你现在连接到 Reuse-Before-Build 多工作台工坊（Skill / 前端 UI / 多生态插件 / AI 工作流）。",
       "请按以下格式输出产物，方便我一键导入并打包下载：",
       "1. 若为 Skill：必须包含 YAML frontmatter（kebab-case `name` + <=500 字符 `description` + `license`）。",
       "2. 若为前端 UI：请输出零外部 CDN 依赖的 `index.html`、`styles.css`、`app.js`，支持直接浏览器打开。",
-      "3. 若为插件（DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify）：请严格遵循目标生态 manifest 规范，不写死任何 API Key。",
+      "3. 若为插件（DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify & Coze / Raycast / Claude Desktop .mcpb）：请严格遵循目标生态 manifest 规范，不写死任何 API Key。",
+      "4. 若为工作流（Dify DSL / n8n / Coze Bot / GitHub Actions AI / Python Agent）：请输出最小权限、无硬编码密钥的可导入结构。",
       "请使用 `===FILE: 相对路径===` 分隔多文件。"
     ].join("\n");
 
