@@ -36,13 +36,70 @@ html, body {
 .topbar h1 { font-size: 16px; margin: 0; font-weight: 600; }
 .topbar .hint { color: var(--muted); font-size: 12px; }
 
-.topnav {
+.topnav-group {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.topnav {
   font-size: 12px;
   color: var(--accent);
   text-decoration: none;
 }
 .topnav:hover { text-decoration: underline; }
+
+/* ── 小白版 / 详细版 双模式切换 ── */
+.ui-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+.ui-mode-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ui-mode-btn:hover { color: var(--text); }
+.ui-mode-btn.active { background: var(--accent); color: #08101c; font-weight: 600; }
+
+.simple-guide-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, rgba(76, 154, 255, .12), rgba(62, 207, 142, .08));
+  border: 1px solid rgba(76, 154, 255, .35);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 20px;
+}
+.simple-guide-strip p { margin: 0; font-size: 14.5px; line-height: 1.65; color: var(--text); }
+.simple-guide-strip strong { color: var(--ok); }
+.install-meta { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+.btn.btn-accent { border-color: rgba(76, 154, 255, .6); color: #eaf3ff; background: rgba(76, 154, 255, .18); }
+.btn.btn-accent:hover { background: var(--accent); color: #08101c; }
+
+body[data-ui-mode="simple"] .pro-only { display: none !important; }
+body[data-ui-mode="detail"] .simple-only { display: none !important; }
+body[data-ui-mode="simple"] .panel { padding: 22px 24px; }
+body[data-ui-mode="simple"] .card { padding: 18px 20px; border-radius: 12px; }
+body[data-ui-mode="simple"] .path-row { margin-bottom: 12px; gap: 10px; }
+body[data-ui-mode="simple"] .path-val { font-size: 13.5px; line-height: 1.6; }
+body[data-ui-mode="simple"] .host-item { padding: 12px 14px; margin-bottom: 8px; }
+body[data-ui-mode="simple"] .host-item .nm { font-size: 14.5px; font-weight: 500; }
+body[data-ui-mode="simple"] .btn { font-size: 13px; padding: 8px 14px; min-height: 38px; }
 
 /* ── 选型页布局 ── */
 .layout {
@@ -82,10 +139,11 @@ html, body {
 }
 .host-item:hover { background: var(--panel); }
 .host-item.active { background: var(--panel-2); border-color: var(--accent); }
+.host-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .host-item .nm { display: block; font-size: 13px; }
-.host-item .meta { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.host-item .meta { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 
-.panel { padding: 16px 18px; overflow-y: auto; }
+.panel { padding: 16px 18px; overflow-y: auto; min-width: 0; }
 .block { margin-bottom: 24px; }
 .block h2 {
   font-size: 13px;
@@ -113,16 +171,18 @@ html, body {
 .path-os {
   font-size: 11px;
   color: var(--muted);
-  min-width: 46px;
+  min-width: 72px;
+  flex-shrink: 0;
 }
 .path-val {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  flex: 1;
-  white-space: nowrap;
-  overflow-x: auto;
+  flex: 1 1 220px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   padding-bottom: 2px;
-  min-width: 180px;
 }
 
 .btn {
@@ -192,6 +252,7 @@ pre.code .ln.rule {
   border-left: 2px solid rgba(62, 207, 142, .35);
   margin-left: 12px;
   padding-left: 4px;
+  min-width: calc(100% - 12px);
 }
 pre.code .ln.rule.diff { border-left-color: var(--warn); }
 
@@ -308,9 +369,9 @@ details.trimmed summary { cursor: pointer; }
   .compare-page { padding: 14px 14px 28px; }
   .compare-grid { grid-template-columns: 1fr; }
   .compare-pickers .picker { min-width: 140px; }
-  .topbar .topnav { margin-left: 0; }
+  .topbar .topnav-group { margin-left: 0; }
 
   pre.code { font-size: 11px; }
-  .path-val { min-width: 140px; }
+  .path-val { flex-basis: 140px; min-width: 0; }
   .btn { min-height: 40px; padding: 9px 14px; }
 }

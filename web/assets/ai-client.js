@@ -64,32 +64,39 @@
     custom: {
       id: "custom",
       protocol: "openai",
-      baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      baseUrl: "",
+      model: "",
       requiresKey: true
     }
   };
 
   function resolvePreset(provider) {
+    var key = String(provider == null ? "" : provider).trim().toLowerCase();
+    if (!key) return null;
     var core = root.RBBStudioCore;
-    if (core && typeof core.getPreset === "function" && provider) {
-      return core.getPreset(provider);
+    if (core && typeof core.getPreset === "function") {
+      var fromCore = core.getPreset(key);
+      if (fromCore && (!fromCore.id || String(fromCore.id).trim().toLowerCase() === key)) {
+        return fromCore;
+      }
     }
-    if (provider && Object.prototype.hasOwnProperty.call(FALLBACK_PRESETS, provider)) {
-      return FALLBACK_PRESETS[provider];
+    if (Object.prototype.hasOwnProperty.call(FALLBACK_PRESETS, key)) {
+      return FALLBACK_PRESETS[key];
     }
-    return FALLBACK_PRESETS.deepseek;
+    return null;
   }
 
   function resolveConfig(cfg) {
     var c = cfg && typeof cfg === "object" ? cfg : {};
-    var preset = c.provider ? resolvePreset(c.provider) : null;
+    var provider = String(c.provider || "").trim().toLowerCase();
+    var preset = provider ? resolvePreset(provider) : null;
+    var isCustom = provider === "custom";
     var protocol = String(c.protocol || (preset && preset.protocol) || "openai").trim().toLowerCase();
-    var baseUrl = String(c.baseUrl || (preset && preset.baseUrl) || "").trim().replace(/\/+$/, "");
-    var model = String(c.model || (preset && preset.model) || "").trim();
+    var baseUrl = String(c.baseUrl || (!isCustom && preset && preset.baseUrl) || "").trim().replace(/\/+$/, "");
+    var model = String(c.model || (!isCustom && preset && preset.model) || "").trim();
     var apiKey = String(c.apiKey || "").trim();
     return {
-      provider: c.provider || (preset && preset.id) || "",
+      provider: provider || (preset && preset.id) || "",
       protocol: protocol,
       baseUrl: baseUrl,
       model: model,
@@ -97,6 +104,20 @@
       temperature: c.temperature,
       maxTokens: c.maxTokens
     };
+  }
+
+  function parseOptionalNumber(val) {
+    if (val === undefined || val === null || typeof val === "boolean") return undefined;
+    if (typeof val === "string" && !val.trim()) return undefined;
+    var num = Number(val);
+    return Number.isFinite(num) ? num : undefined;
+  }
+
+  function parsePositiveInt(val) {
+    var num = parseOptionalNumber(val);
+    if (num === undefined) return undefined;
+    var floored = Math.floor(num);
+    return floored > 0 ? floored : undefined;
   }
 
   function redactSecret(text, apiKey) {
@@ -139,6 +160,7 @@
     var baseUrl = rc.baseUrl;
     var model = rc.model;
     var apiKey = rc.apiKey;
+    var rawApiKey = cfg && typeof cfg === "object" && cfg.apiKey != null ? String(cfg.apiKey) : "";
     var msgs = normalizeMessages(messages);
 
     if (!baseUrl) {
@@ -147,18 +169,38 @@
     if (!model) {
       throw new Error("Missing model in AI provider configuration.");
     }
+    if (/[\r\n]|[^\x00-\xff]/.test(rawApiKey) || /[\r\n]|[^\x00-\xff]/.test(apiKey)) {
+      throw new Error("API Key contains invalid or non-ASCII characters.");
+    }
 
-    var temperature = o.temperature !== undefined
-      ? o.temperature
-      : (rc.temperature !== undefined ? rc.temperature : 0.2);
-    var explicitMaxTokens = o.maxTokens !== undefined
-      ? o.maxTokens
-      : (o.max_tokens !== undefined ? o.max_tokens : rc.maxTokens);
+    var u;
+    try {
+      u = new URL(baseUrl);
+    } catch (e) {
+      throw new Error("Invalid baseUrl in AI provider configuration.");
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") {
+      throw new Error("Invalid baseUrl protocol: only http and https are allowed.");
+    }
+    if (u.username || u.password) {
+      throw new Error("Invalid baseUrl: embedded credentials are not allowed.");
+    }
+    u.hash = "";
+    var basePath = u.pathname.replace(/\/+$/, "");
+
+    var optTemp = parseOptionalNumber(o.temperature);
+    var cfgTemp = parseOptionalNumber(rc.temperature);
+    var temperature = optTemp !== undefined ? optTemp : (cfgTemp !== undefined ? cfgTemp : 0.2);
+
+    var explicitMaxTokens = parsePositiveInt(o.maxTokens);
+    if (explicitMaxTokens === undefined) explicitMaxTokens = parsePositiveInt(o.max_tokens);
+    if (explicitMaxTokens === undefined) explicitMaxTokens = parsePositiveInt(rc.maxTokens);
 
     if (protocol === "openai") {
-      var openaiUrl = /\/chat\/completions$/i.test(baseUrl)
-        ? baseUrl
-        : (baseUrl + "/chat/completions");
+      u.pathname = /\/chat\/completions$/i.test(basePath)
+        ? basePath
+        : (basePath + "/chat/completions");
+      var openaiUrl = u.toString();
       var openaiHeaders = {
         "Content-Type": "application/json"
       };
@@ -170,7 +212,7 @@
         messages: msgs,
         temperature: temperature
       };
-      if (explicitMaxTokens !== undefined && explicitMaxTokens !== null) {
+      if (explicitMaxTokens !== undefined) {
         openaiBody.max_tokens = explicitMaxTokens;
       }
       return {
@@ -181,9 +223,10 @@
     }
 
     if (protocol === "anthropic") {
-      var anthropicUrl = /\/messages$/i.test(baseUrl)
-        ? baseUrl
-        : (baseUrl + "/messages");
+      u.pathname = /\/messages$/i.test(basePath)
+        ? basePath
+        : (basePath + "/messages");
+      var anthropicUrl = u.toString();
       var anthropicHeaders = {
         "Content-Type": "application/json",
         "anthropic-version": "2023-06-01",
@@ -206,7 +249,7 @@
       }
       var anthropicBody = {
         model: model,
-        max_tokens: explicitMaxTokens !== undefined && explicitMaxTokens !== null ? explicitMaxTokens : 4096,
+        max_tokens: explicitMaxTokens !== undefined ? explicitMaxTokens : 4096,
         temperature: temperature,
         messages: convo
       };
@@ -222,9 +265,16 @@
 
     if (protocol === "gemini") {
       var cleanModel = model.replace(/^models\//i, "");
-      var geminiUrl = /:generateContent$/i.test(baseUrl)
-        ? baseUrl
-        : (baseUrl + "/models/" + encodeURIComponent(cleanModel) + ":generateContent");
+      if (!cleanModel) {
+        throw new Error("Missing model in AI provider configuration.");
+      }
+      if (/:generateContent$/i.test(basePath)) {
+        u.pathname = basePath;
+      } else {
+        var geminiBasePath = basePath.replace(/\/models$/i, "");
+        u.pathname = geminiBasePath + "/models/" + encodeURIComponent(cleanModel) + ":generateContent";
+      }
+      var geminiUrl = u.toString();
       var geminiHeaders = {
         "Content-Type": "application/json"
       };
@@ -246,7 +296,7 @@
       var generationConfig = {
         temperature: temperature
       };
-      if (explicitMaxTokens !== undefined && explicitMaxTokens !== null) {
+      if (explicitMaxTokens !== undefined) {
         generationConfig.maxOutputTokens = explicitMaxTokens;
       }
       var geminiBody = {
@@ -338,24 +388,33 @@
   }
 
   /* ── 3. Multi-file ===FILE: path=== parser with fence unwrap & traversal guard ── */
+  function isUnsafeObjectKey(key) {
+    return key === "__proto__" || Object.prototype.hasOwnProperty.call(Object.prototype, key);
+  }
+
   function sanitizeRelativePath(rawPath) {
     var cleaned = String(rawPath == null ? "" : rawPath)
-      .replace(/\0/g, "")
+      .replace(/[\x00-\x1f\x7f]/g, "")
       .trim()
       .replace(/^["'`]+|["'`]+$/g, "")
-      .replace(/\\/g, "/")
-      .replace(/^[a-zA-Z]:/, "")
-      .replace(/^\/+/, "");
+      .trim()
+      .replace(/\\/g, "/");
+    if (!cleaned) return "";
+    if (/^\/*[a-zA-Z]:/.test(cleaned)) return "";
+    cleaned = cleaned.replace(/^\/+/, "");
     if (!cleaned) return "";
     var segments = cleaned.split("/");
     var safe = [];
     for (var i = 0; i < segments.length; i++) {
       var seg = segments[i].trim();
       if (!seg || seg === ".") continue;
-      if (seg === "..") return "";
+      if (seg === ".." || seg.indexOf(":") !== -1) return "";
+      if (isUnsafeObjectKey(seg)) return "";
       safe.push(seg);
     }
-    return safe.join("/");
+    var joined = safe.join("/");
+    if (!joined || isUnsafeObjectKey(joined)) return "";
+    return joined;
   }
 
   function unwrapOuterFence(text) {
@@ -394,29 +453,104 @@
     return lines.slice(1, lines.length - 1).join("\n");
   }
 
+  function findUnclosedOpeningFence(text) {
+    var lines = String(text || "").split("\n");
+    var openFence = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (openFence) {
+        var closeRe = new RegExp("^[ \\t]*" + openFence.char + "{" + openFence.len + ",}[ \\t]*$");
+        if (closeRe.test(line)) {
+          openFence = null;
+        }
+      } else {
+        var openMatch = /^[ \t]*(`{3,}|~{3,})([^\n]*)$/.exec(line);
+        if (openMatch) {
+          var ch = openMatch[1][0];
+          var info = openMatch[2] || "";
+          if (ch === "`" && info.indexOf("`") !== -1) continue;
+          openFence = { char: ch, len: openMatch[1].length };
+        }
+      }
+    }
+    return openFence;
+  }
+
+  function stripTrailingClosingFence(chunk, fence) {
+    if (!fence) return chunk;
+    var trimmedEnd = String(chunk || "").replace(/[ \t\n]+$/, "");
+    if (!trimmedEnd) return chunk;
+    var lines = trimmedEnd.split("\n");
+    var lastLine = lines[lines.length - 1];
+    var closeRe = new RegExp("^[ \\t]*" + fence.char + "{" + fence.len + ",}[ \\t]*$");
+    if (!closeRe.test(lastLine)) return chunk;
+
+    var openFence = null;
+    for (var i = 0; i < lines.length - 1; i++) {
+      var line = lines[i];
+      if (openFence) {
+        var innerCloseRe = new RegExp("^[ \\t]*" + openFence.char + "{" + openFence.len + ",}[ \\t]*$");
+        if (innerCloseRe.test(line)) {
+          openFence = null;
+        }
+      } else {
+        var openMatch = /^[ \t]*(`{3,}|~{3,})([^\n]*)$/.exec(line);
+        if (openMatch) {
+          var ch = openMatch[1][0];
+          var info = openMatch[2] || "";
+          if (ch === "`" && info.indexOf("`") !== -1) continue;
+          openFence = { char: ch, len: openMatch[1].length };
+        }
+      }
+    }
+    if (openFence) {
+      return chunk;
+    }
+    return lines.slice(0, lines.length - 1).join("\n");
+  }
+
   var REFUSAL_RE = /^(?:i'?m\s+sorry|sorry[,!.\s]|i\s+cannot|i\s+can'?t|as\s+an\s+ai|unable\s+to|抱歉|很抱歉|对不起|我无法|不能为您提供|无法协助)/i;
 
   function isValidFallbackArtifact(body, fallbackFile, opts) {
     var trimmed = String(body || "").trim();
     if (!trimmed) return false;
+    if (REFUSAL_RE.test(trimmed)) return false;
+
     var o = opts && typeof opts === "object" ? opts : {};
     var wb = String(o.workbenchId || "").trim().toLowerCase();
+    var arch = String(o.archetypeId || "").trim().toLowerCase();
     var fb = String(fallbackFile || "").trim();
     if (!wb) {
       if (fb === "SKILL.md") wb = "skill";
       else if (fb === "index.html") wb = "ui";
+      else if (
+        fb === "agent.py" ||
+        fb === "workflow.yml" ||
+        fb === "workflow.json" ||
+        fb === "bot-config.json" ||
+        fb === ".github/workflows/ai-assistant.yml"
+      ) {
+        wb = "workflow";
+      }
     }
     if (wb === "skill") {
-      return /^---\s*\n[\s\S]*?\n---(?:\s*\n|$)/m.test(trimmed);
+      return /^---\s*\n[\s\S]*?\n---(?:\s*\n|$)/.test(trimmed);
     }
     if (wb === "ui") {
-      return /<(?:!doctype\s+html|html)\b/i.test(trimmed);
+      return /^<(?:!doctype\s+html|html)\b/i.test(trimmed);
     }
     if (wb === "workflow") {
-      if (REFUSAL_RE.test(trimmed)) return false;
+      if (arch === "python-agent" || /\.py$/i.test(fb)) {
+        return /^(?:#!|"""|'''|import\s|from\s|def\s|class\s|#)/.test(trimmed);
+      }
       return /^(?:[a-z_][a-z0-9_-]*\s*:|#|\{|\[|---)/i.test(trimmed);
     }
-    if (REFUSAL_RE.test(trimmed)) return false;
+    if (/\.py$/i.test(fb)) {
+      return /^(?:#!|"""|'''|import\s|from\s|def\s|class\s|#)/.test(trimmed);
+    }
+    if (/\.ya?ml$/i.test(fb)) {
+      return /^(?:[a-z_][a-z0-9_-]*\s*:|#|---|\{|\[)/i.test(trimmed);
+    }
     return /^(?:#|---|\{|\[|<[a-z])/i.test(trimmed);
   }
 
@@ -451,12 +585,17 @@
       return outFallback;
     }
 
+    var preambleFence = findUnclosedOpeningFence(source.slice(0, matches[0].markerStart));
     var files = {};
     for (var i = 0; i < matches.length; i++) {
       var cur = matches[i];
       var nextStart = (i + 1 < matches.length) ? matches[i + 1].markerStart : source.length;
       var rawChunk = source.slice(cur.contentStart, nextStart);
       rawChunk = rawChunk.replace(/\n[ \t]*===\s*END(?:\s+FILE)?\s*===[ \t]*\s*$/i, "");
+      if (i === matches.length - 1 && preambleFence) {
+        rawChunk = stripTrailingClosingFence(rawChunk, preambleFence);
+        rawChunk = rawChunk.replace(/\n[ \t]*===\s*END(?:\s+FILE)?\s*===[ \t]*\s*$/i, "");
+      }
 
       var safePath = sanitizeRelativePath(cur.rawPath);
       if (!safePath) continue;
@@ -506,6 +645,7 @@
         "",
         "Workbench: Multi-ecosystem Plugin (" + arch + ").",
         "- Emit a complete, minimal, manifest-compliant plugin package for target ecosystem `" + arch + "` (manifest/config, entry point, and `README.md`).",
+        "- Ecosystem manifest & entry conventions: `dsh-plugin` (`.claude-plugin/plugin.json` + `commands/` or `skills/`); `mcp-plugin` (`server.py` stdio JSON-RPC 2.0 entry + `mcp.json`); `vscode-extension` (`package.json` with `engines.vscode`/`contributes` + `extension.js`); `obsidian-plugin` (`manifest.json` with `minAppVersion` + `main.js`); `chrome-mv3` (`manifest.json` with `manifest_version: 3` + `popup.html`/`popup.js` or `background.js`); `dify-coze-tool` (`openapi.yaml` or `openapi.json` OpenAPI 3.x tool schema + `README.md`); `raycast-extension` (`package.json` with `commands` + `src/index.tsx`); `claude-desktop-mcpb` (`manifest.json` MCPB bundle manifest + `server/server.py` or `server/index.js`).",
         "- Enforce least-privilege permissions, zero or standard-library-only dependencies, and read any credentials from environment variables or user settings—never hardcode keys."
       ]).join("\n");
     }
@@ -531,9 +671,8 @@
   /* ── 5. Async chat transport with sanitized diagnostics & CORS hint ── */
   function isLikelyNetworkOrCorsError(err) {
     if (!err) return false;
-    if (err.name === "TypeError") return true;
     var msg = String(err.message || err);
-    return /failed to fetch|networkerror|load failed|fetch failed|cors/i.test(msg);
+    return /failed to fetch|network\s*error|network request failed|load failed|fetch failed|cors/i.test(msg);
   }
 
   function extractErrorSnippet(rawText, apiKey) {
@@ -542,17 +681,22 @@
     try {
       var parsed = JSON.parse(trimmed);
       if (parsed && typeof parsed === "object") {
-        var msg =
-          (parsed.error && (parsed.error.message || parsed.error.detail)) ||
-          parsed.message ||
-          parsed.detail ||
-          "";
-        if (msg) return redactSecret(String(msg).slice(0, 300), apiKey);
+        var errField = parsed.error;
+        var msg = "";
+        if (typeof errField === "string") {
+          msg = errField;
+        } else if (errField && typeof errField === "object") {
+          msg = errField.message || errField.detail || "";
+        }
+        if (!msg) {
+          msg = parsed.message || parsed.detail || "";
+        }
+        if (msg) return redactSecret(String(msg), apiKey).slice(0, 300);
       }
     } catch (e) {
       /* plain text error body */
     }
-    return redactSecret(trimmed.slice(0, 300), apiKey);
+    return redactSecret(trimmed, apiKey).slice(0, 300);
   }
 
   function statusHint(status) {
@@ -578,16 +722,36 @@
 
     var controller = null;
     var timer = null;
-    var signal = o.signal;
-    if (!signal && o.timeoutMs > 0 && typeof AbortController !== "undefined") {
+    var timedOut = false;
+    var externalSignal = o.signal || null;
+    var onExternalAbort = null;
+    var signal = externalSignal || undefined;
+    var timeoutMs = parseOptionalNumber(o.timeoutMs);
+
+    if (timeoutMs !== undefined && timeoutMs > 0 && typeof AbortController !== "undefined") {
       controller = new AbortController();
       signal = controller.signal;
-      timer = setTimeout(function () {
-        controller.abort();
-      }, o.timeoutMs);
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else if (typeof externalSignal.addEventListener === "function") {
+          onExternalAbort = function () {
+            controller.abort();
+          };
+          externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+        }
+      }
+      if (!controller.signal.aborted) {
+        timer = setTimeout(function () {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs);
+      }
     }
 
     var resp;
+    var rawBodyText = "";
+    var data = null;
     try {
       var fetchOpts = {
         method: "POST",
@@ -596,10 +760,31 @@
       };
       if (signal) fetchOpts.signal = signal;
       resp = await fetchFn(req.url, fetchOpts);
+
+      if (typeof resp.text === "function") {
+        rawBodyText = await resp.text();
+        if (rawBodyText) {
+          try {
+            data = JSON.parse(rawBodyText);
+          } catch (e) {
+            data = null;
+          }
+        }
+      } else if (typeof resp.json === "function") {
+        try {
+          data = await resp.json();
+        } catch (e) {
+          if ((e && e.name === "AbortError") || timedOut || (signal && signal.aborted)) {
+            throw e;
+          }
+          data = null;
+        }
+      }
     } catch (err) {
-      if (err && err.name === "AbortError") {
-        var abortErr = new Error("请求已超时或被取消。");
-        abortErr.isTimeout = true;
+      if ((err && err.name === "AbortError") || timedOut || (signal && signal.aborted)) {
+        var abortErr = new Error(timedOut ? "请求已超时。" : "请求已被取消。");
+        abortErr.name = "AbortError";
+        abortErr.isTimeout = timedOut;
         throw abortErr;
       }
       var safeMsg = redactSecret(err && err.message ? err.message : String(err || "Network error"), rc.apiKey);
@@ -611,21 +796,9 @@
       throw netErr;
     } finally {
       if (timer) clearTimeout(timer);
-    }
-
-    var rawBodyText = "";
-    var data = null;
-    if (typeof resp.text === "function") {
-      rawBodyText = await resp.text();
-      if (rawBodyText) {
-        try {
-          data = JSON.parse(rawBodyText);
-        } catch (e) {
-          data = null;
-        }
+      if (externalSignal && onExternalAbort && typeof externalSignal.removeEventListener === "function") {
+        externalSignal.removeEventListener("abort", onExternalAbort);
       }
-    } else if (typeof resp.json === "function") {
-      data = await resp.json();
     }
 
     if (!resp.ok) {
@@ -644,6 +817,19 @@
     }
 
     var text = extractResponseText(rc.protocol, data);
+    if (!text && data && data.error) {
+      var payloadErrDetail = extractErrorSnippet(JSON.stringify(data), rc.apiKey);
+      var payloadErr = new Error("模型接口返回错误" + (payloadErrDetail ? "：" + payloadErrDetail : "。"));
+      payloadErr.status = resp.status || 200;
+      throw payloadErr;
+    }
+    if (!text && rc.protocol === "gemini" && data && data.promptFeedback && data.promptFeedback.blockReason) {
+      var blockReason = String(data.promptFeedback.blockReason);
+      var blockErr = new Error("Gemini 拒绝了本次请求（blockReason: " + redactSecret(blockReason, rc.apiKey) + "）。");
+      blockErr.blockReason = blockReason;
+      throw blockErr;
+    }
+
     return {
       text: text,
       protocol: rc.protocol,
@@ -664,15 +850,26 @@
         [{ role: "user", content: "Reply OK" }],
         {
           fetchImpl: o.fetchImpl,
+          signal: o.signal,
           temperature: 0,
           maxTokens: 32,
-          timeoutMs: o.timeoutMs || 20000
+          timeoutMs: (o.timeoutMs !== undefined && o.timeoutMs !== null && o.timeoutMs !== "") ? o.timeoutMs : 20000
         }
       );
+      var preview = String(res.text || "").trim().slice(0, 120);
+      if (!preview) {
+        return {
+          ok: false,
+          latencyMs: Math.max(0, Date.now() - started),
+          preview: "",
+          error: "模型接口返回了空响应，请检查模型名称与协议配置。",
+          corsHint: ""
+        };
+      }
       return {
         ok: true,
         latencyMs: Math.max(0, Date.now() - started),
-        preview: String(res.text || "").trim().slice(0, 120),
+        preview: preview,
         error: "",
         corsHint: ""
       };
@@ -688,11 +885,25 @@
   }
 
   /* ── Shared helpers for generation & repair ── */
-  function defaultFallbackFile(workbenchId) {
+  function defaultFallbackFile(workbenchId, archetypeId) {
     var wb = String(workbenchId || "skill").trim().toLowerCase();
+    var arch = String(archetypeId || "").trim().toLowerCase();
     if (wb === "ui") return "index.html";
-    if (wb === "plugin") return "README.md";
-    if (wb === "workflow") return "workflow.yml";
+    if (wb === "workflow") {
+      if (arch === "n8n-workflow") return "workflow.json";
+      if (arch === "coze-bot") return "bot-config.json";
+      if (arch === "github-action-ai") return ".github/workflows/ai-assistant.yml";
+      if (arch === "python-agent") return "agent.py";
+      return "workflow.yml";
+    }
+    if (wb === "plugin") {
+      if (arch === "dsh-plugin") return ".claude-plugin/plugin.json";
+      if (arch === "mcp-plugin") return "server.py";
+      if (arch === "vscode-extension" || arch === "raycast-extension") return "package.json";
+      if (arch === "obsidian-plugin" || arch === "chrome-mv3" || arch === "claude-desktop-mcpb") return "manifest.json";
+      if (arch === "dify-coze-tool") return "openapi.yaml";
+      return "README.md";
+    }
     return "SKILL.md";
   }
 
@@ -762,13 +973,18 @@
         ],
         {
           fetchImpl: p.fetchImpl,
+          signal: p.signal,
           temperature: p.temperature !== undefined ? p.temperature : 0.15,
           maxTokens: p.maxTokens,
-          timeoutMs: p.timeoutMs
+          timeoutMs: (p.timeoutMs !== undefined && p.timeoutMs !== null && p.timeoutMs !== "") ? p.timeoutMs : 120000
         }
       );
 
-      var parsed = parseMultiFileResponse(res.text, defaultFallbackFile(workbenchId), { workbenchId: workbenchId });
+      var parsed = parseMultiFileResponse(
+        res.text,
+        defaultFallbackFile(workbenchId, archetypeId),
+        { workbenchId: workbenchId, archetypeId: archetypeId }
+      );
       var parsedKeys = Object.keys(parsed);
       var hasNonEmpty = parsedKeys.some(function (k) { return String(parsed[k] || "").trim().length > 0; });
       if (parsedKeys.length === 0 || !hasNonEmpty) {
@@ -831,9 +1047,10 @@
         ],
         {
           fetchImpl: p.fetchImpl,
+          signal: p.signal,
           temperature: p.temperature !== undefined ? p.temperature : 0.25,
           maxTokens: p.maxTokens,
-          timeoutMs: p.timeoutMs
+          timeoutMs: (p.timeoutMs !== undefined && p.timeoutMs !== null && p.timeoutMs !== "") ? p.timeoutMs : 120000
         }
       );
       rawText = res.text;
@@ -849,7 +1066,11 @@
       };
     }
 
-    var files = parseMultiFileResponse(rawText, defaultFallbackFile(workbenchId), { workbenchId: workbenchId });
+    var files = parseMultiFileResponse(
+      rawText,
+      defaultFallbackFile(workbenchId, archetypeId),
+      { workbenchId: workbenchId, archetypeId: archetypeId }
+    );
     var fileKeys = Object.keys(files);
     var hasContent = fileKeys.some(function (k) { return String(files[k] || "").trim().length > 0; });
     if (fileKeys.length === 0 || !hasContent) {
@@ -877,6 +1098,7 @@
           files: files,
           report: report,
           fetchImpl: p.fetchImpl,
+          signal: p.signal,
           maxTokens: p.maxTokens,
           timeoutMs: p.timeoutMs
         });

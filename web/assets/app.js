@@ -5,6 +5,8 @@
   var current = null;
   var STALE_DAYS = 180;
 
+  var UI_MODE_STORAGE_KEY = "rbb_ui_mode";
+
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;")
@@ -13,31 +15,123 @@
       .replace(/"/g, "&quot;");
   }
 
+  function safeHttpUrl(u) {
+    var s = String(u == null ? "" : u).trim();
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+
+  function shQuote(p) {
+    var s = String(p == null ? "" : p);
+    if (s.indexOf("~/") === 0) {
+      return "~/" + "'" + s.slice(2).replace(/'/g, "'\\''") + "'";
+    }
+    return "'" + s.replace(/'/g, "'\\''") + "'";
+  }
+
+  function psQuote(p) {
+    var s = String(p == null ? "" : p);
+    var m = /^%([A-Za-z0-9_]+)%(?:[\\/](.*))?$/.exec(s);
+    if (m) {
+      var envExpr = "$env:" + m[1];
+      return m[2] ? "(Join-Path " + envExpr + " '" + m[2].replace(/'/g, "''") + "')" : envExpr;
+    }
+    if (s.indexOf("~/") === 0 || s.indexOf("~\\") === 0) {
+      return "(Join-Path $HOME '" + s.slice(2).replace(/'/g, "''") + "')";
+    }
+    return "'" + s.replace(/'/g, "''") + "'";
+  }
+
   function isStaleDate(isoDate) {
     if (!isoDate) return false;
-    var parsed = Date.parse(isoDate + "T00:00:00Z");
-    if (isNaN(parsed)) return false;
-    return (Date.now() - parsed) / 86400000 > STALE_DAYS;
+    var s = String(isoDate).trim();
+    if (!s) return false;
+    var parsed;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (m) {
+      var y = parseInt(m[1], 10);
+      var mo = parseInt(m[2], 10);
+      var d = parseInt(m[3], 10);
+      var dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return false;
+      parsed = dt.getTime();
+    } else {
+      parsed = Date.parse(s);
+      if (isNaN(parsed)) return false;
+    }
+    var now = new Date();
+    var todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return Math.floor((todayUtc - parsed) / 86400000) > STALE_DAYS;
+  }
+
+  function resolveInitialUiMode() {
+    try {
+      if (window.location && window.location.search) {
+        var m = /[?&]mode=(simple|detail)(?:&|$)/i.exec(window.location.search);
+        if (m) return m[1].toLowerCase();
+      }
+    } catch (_e) { /* noop */ }
+    try {
+      if (window.localStorage) {
+        var saved = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
+        if (saved === "simple" || saved === "detail") return saved;
+      }
+    } catch (_e2) { /* noop */ }
+    return "simple";
+  }
+
+  function applyUiMode(mode, persist) {
+    var next = mode === "detail" ? "detail" : "simple";
+    if (document.body) {
+      document.body.setAttribute("data-ui-mode", next);
+    }
+    var btns = document.querySelectorAll ? document.querySelectorAll("#ui-mode-switch [data-ui-mode]") : [];
+    for (var i = 0; i < btns.length; i += 1) {
+      var isAct = btns[i].getAttribute("data-ui-mode") === next;
+      if (btns[i].classList) btns[i].classList.toggle("active", isAct);
+      btns[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+    }
+    if (persist) {
+      try {
+        if (window.localStorage) window.localStorage.setItem(UI_MODE_STORAGE_KEY, next);
+      } catch (_e) { /* noop */ }
+    }
+  }
+
+  function getHostsList() {
+    return (typeof HOSTS !== "undefined" && Array.isArray(HOSTS)) ? HOSTS : [];
+  }
+
+  function getPreviewLines(slug) {
+    return (typeof PREVIEW_LINES !== "undefined" && PREVIEW_LINES && Array.isArray(PREVIEW_LINES[slug]))
+      ? PREVIEW_LINES[slug]
+      : [];
   }
 
   /* ── 左侧列表 ── */
   function renderList(keyword) {
-    var kw = (keyword || "").trim().toLowerCase();
-    var list = HOSTS.filter(function (h) {
+    var kw = String(keyword || "").trim().toLowerCase();
+    var classMatch = /^([abcd])(?:\s*类)?$/i.exec(kw);
+    var list = getHostsList().filter(function (h) {
       if (!kw) return true;
-      return (h.name + " " + h.slug + " " + h.class + " " + h.variant).toLowerCase().indexOf(kw) !== -1;
+      if (classMatch) {
+        return String(h.class || "").toLowerCase() === classMatch[1].toLowerCase();
+      }
+      var hay = [h.name, h.slug, h.class, h.variant, h.target].filter(Boolean).join(" ").toLowerCase();
+      return hay.indexOf(kw) !== -1;
     });
 
     var ul = el("host-list");
+    if (!ul) return;
     if (!list.length) {
       ul.innerHTML = '<li class="empty">没有匹配的宿主</li>';
       return;
     }
 
     ul.innerHTML = list.map(function (h) {
-      var active = current && current.slug === h.slug ? " active" : "";
+      var isAct = Boolean(current && current.slug === h.slug);
+      var active = isAct ? " active" : "";
       var stale = isStaleDate(h.verified_at) ? ' <span class="tag warn">待复核</span>' : "";
-      return '<li class="host-item' + active + '" data-slug="' + esc(h.slug) + '">' +
+      return '<li class="host-item' + active + '" data-slug="' + esc(h.slug) + '" tabindex="0" role="button" aria-current="' + (isAct ? "true" : "false") + '">' +
                '<span class="nm">' + esc(h.name) + stale + '</span>' +
                '<span class="meta">' + esc(h.class) + ' 类 · ' + esc(h.target) + '</span>' +
              '</li>';
@@ -57,52 +151,73 @@
       return '<div class="path-row">' +
                '<span class="path-os">' + o.label + '</span>' +
                '<span class="path-val">' + esc(p) + '</span>' +
-               '<button class="btn" data-copy="' + esc(p) + '">复制</button>' +
+               '<button class="btn" type="button" data-copy="' + esc(p) + '">复制</button>' +
              '</div>';
     }).join("");
 
     var artifactPath = h.path || ("dist/" + h.slug + "/");
-    var cmd = h.variant === "skill_dir"
-      ? "cp -r dist/" + h.slug + "/skill " + h.target
+    var posixTarget = (h.paths && (h.paths.mac || h.paths.linux)) || h.target;
+    var winTarget = (h.paths && h.paths.win) || h.target;
+    var cmdPosix = h.variant === "skill_dir"
+      ? "cp -r " + shQuote("dist/" + h.slug + "/skill") + " " + shQuote(posixTarget)
       : (h.class === "C" || h.class === "D"
-        ? "cat " + artifactPath
-        : "cp " + artifactPath + " " + h.target);
+        ? "cat " + shQuote(artifactPath)
+        : "cp " + shQuote(artifactPath) + " " + shQuote(posixTarget));
+    var cmdWin = h.variant === "skill_dir"
+      ? "Copy-Item -Recurse -Force " + psQuote("dist\\" + h.slug + "\\skill") + " " + psQuote(winTarget)
+      : (h.class === "C" || h.class === "D"
+        ? "Get-Content -Raw " + psQuote(artifactPath.replace(/\//g, "\\"))
+        : "Copy-Item -Force " + psQuote(artifactPath.replace(/\//g, "\\")) + " " + psQuote(winTarget));
 
     var staleBadge = isStaleDate(h.verified_at)
       ? ' · <span class="tag warn">超过 180 天待复核</span>'
       : "";
+    var docsHref = safeHttpUrl(h.source_url);
+    var docsHtml = docsHref
+      ? '<a href="' + esc(docsHref) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">官方文档</a>'
+      : '官方文档：—';
 
-    el("install-card").innerHTML =
+    var card = el("install-card");
+    if (!card) return;
+    card.innerHTML =
       rows +
       '<div class="path-row" style="margin-top:12px">' +
-        '<span class="path-os">命令</span>' +
-        '<span class="path-val">' + esc(cmd) + '</span>' +
-        '<button class="btn" data-copy="' + esc(cmd) + '">复制</button>' +
-        '<button id="download-host-zip" class="btn" type="button" data-action="download-zip">下载 .zip 安装包</button>' +
+        '<span class="path-os">macOS/Linux</span>' +
+        '<span class="path-val">' + esc(cmdPosix) + '</span>' +
+        '<button class="btn" type="button" data-copy="' + esc(cmdPosix) + '">复制</button>' +
       '</div>' +
-      '<p style="margin:10px 0 0;font-size:11px;color:var(--muted)">' +
-        '核对日期 ' + esc(h.verified_at) + staleBadge + ' · ' +
-        '<a href="' + esc(h.source_url) + '" target="_blank" rel="noopener" style="color:var(--accent)">官方文档</a>' +
+      '<div class="path-row">' +
+        '<span class="path-os">PowerShell</span>' +
+        '<span class="path-val">' + esc(cmdWin) + '</span>' +
+        '<button class="btn" type="button" data-copy="' + esc(cmdWin) + '">复制</button>' +
+        '<button id="download-host-zip" class="btn btn-accent" type="button" data-action="download-zip">下载 .zip 安装包</button>' +
+      '</div>' +
+      '<p class="install-meta">' +
+        '核对日期 ' + esc(h.verified_at || "—") + staleBadge + ' · ' + docsHtml +
       '</p>';
   }
 
-  /* ── 内容预览（修复 #18：按 budget.field 区分字段级 vs 全文级红标） ── */
+  /* ── 内容预览（按 budget.field 区分字段级 vs 全文级红标） ── */
   function renderContent(h) {
-    var lines = PREVIEW_LINES[h.slug] || ["（暂无预览）"];
-    var fullText = lines.join("\n");
-    var limit = h.budget.limit;
-    var field = h.budget.field;
+    var rawLines = getPreviewLines(h.slug);
+    var lines = rawLines.length ? rawLines : ["（暂无预览）"];
+    var fullText = rawLines.length ? (rawLines.join("\n") + "\n") : "";
+    var budget = h.budget || { limit: 0, field: "file", unit: "chars", used: 0 };
+    var limit = typeof budget.limit === "number" ? budget.limit : 0;
+    var field = budget.field || "file";
     var count = 0;
 
     var html = lines.map(function (line, i) {
       var isOver = false;
-      if (field === "description") {
-        if (line.indexOf("description:") === 0) {
-          isOver = line.slice("description:".length).trim().length > limit;
+      if (limit > 0) {
+        if (field === "description") {
+          if (line.indexOf("description:") === 0) {
+            isOver = line.slice("description:".length).trim().length > limit;
+          }
+        } else {
+          count += line.length + 1;
+          isOver = count > limit;
         }
-      } else {
-        count += line.length + 1;
-        isOver = count > limit;
       }
       return '<div class="ln' + (isOver ? " over" : "") + '">' +
                '<span class="no">' + (i + 1) + '</span>' +
@@ -119,14 +234,16 @@
           ? '<pre class="code" style="margin-top:8px"><div class="ln"><span>' + esc(orig) + '</span></div></pre>'
           : '<p style="margin:6px 0">已裁剪段：' + esc(key) + '</p>';
       }).join("");
-      trimmedHtml = '<details class="trimmed"><summary>为满足预算（' + esc(h.budget.limit) + ' ' + esc(h.budget.unit) +
+      trimmedHtml = '<details class="trimmed"><summary>为满足预算（' + esc(limit) + ' ' + esc(budget.unit || "") +
         '），编译器自动裁剪：' + esc(h.trimmed.join(", ")) + '（点击展开查看原文）</summary>' +
         '<p style="margin:6px 0">仅裁剪示例/次要备注，六条核心不变式（RBB:INVARIANTS）与硬约束逐字节保留。</p>' +
         detailBlocks + '</details>';
     }
 
-    var dlName = (h.path || (h.slug + ".md")).split("/").pop();
-    el("content-card").innerHTML =
+    var dlName = String(h.path || "").split("/").pop() || (h.slug + ".md");
+    var card = el("content-card");
+    if (!card) return;
+    card.innerHTML =
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px;flex-wrap:wrap">' +
         '<button class="btn" type="button" data-copy="' + esc(fullText) + '">复制完整产物</button>' +
         '<button class="btn" type="button" data-download="' + esc(dlName) + '">下载产物</button>' +
@@ -152,13 +269,14 @@
 
   /* ── 自检块（真实 SHA-256 核验，拒绝假绿） ── */
   function renderVerify(h) {
-    var used = h.budget.used;
-    var limit = h.budget.limit;
-    var pct = Math.min(100, Math.round(used / limit * 100));
-    var over = used > limit;
+    var budget = h.budget || { used: 0, limit: 0, field: "—", unit: "" };
+    var used = typeof budget.used === "number" ? budget.used : 0;
+    var limit = typeof budget.limit === "number" ? budget.limit : 0;
+    var pct = limit > 0 ? Math.max(0, Math.min(100, Math.round(used / limit * 100))) : 0;
+    var over = limit > 0 && used > limit;
     var manifestSha = h.sha256 || "";
     var manifestBytes = typeof h.bytes === "number" ? h.bytes : 0;
-    var previewLines = PREVIEW_LINES[h.slug] || [];
+    var previewLines = getPreviewLines(h.slug);
     var previewText = previewLines.length ? (previewLines.join("\n") + "\n") : "";
     var hasCore = typeof RBBStudioCore !== "undefined" && typeof RBBStudioCore.sha256Hex === "function";
     var actualSha = (hasCore && previewText) ? RBBStudioCore.sha256Hex(previewText) : "";
@@ -189,7 +307,9 @@
       : (h.frontmatter_valid === false ? "frontmatter 不合法" : "无需 frontmatter（纯 Markdown/Prompt）");
     var fmClass = h.frontmatter_valid === false ? "warn" : "ok";
 
-    el("verify-panel").innerHTML =
+    var panel = el("verify-panel");
+    if (!panel) return;
+    panel.innerHTML =
       '<div class="verify-row">' +
         '<span class="k">字节数</span>' +
         '<span class="v">' + esc(manifestBytes) + ' (实测 ' + esc(actualBytes) + ')</span>' +
@@ -199,7 +319,7 @@
         '<span class="k">sha256</span>' +
         '<span class="v">' + esc(manifestSha || "unavailable") + '</span>' +
         shaStatusTag +
-        '<button class="btn" data-copy="' + esc(actualSha || manifestSha) + '">复制</button>' +
+        '<button class="btn" type="button" data-copy="' + esc(actualSha || manifestSha) + '">复制</button>' +
       '</div>' +
       '<div class="verify-row">' +
         '<span class="k">invariants</span>' +
@@ -207,9 +327,9 @@
         invStatusTag +
       '</div>' +
       '<div class="verify-row">' +
-        '<span class="k">' + esc(h.budget.field) + '</span>' +
-        '<span class="bar"><i class="' + (over ? "over" : "") + '" style="width:' + pct + '%"></i></span>' +
-        '<span class="v">' + used + ' / ' + limit + ' ' + esc(h.budget.unit) + '</span>' +
+        '<span class="k">' + esc(budget.field || "—") + '</span>' +
+        '<span class="bar"><i class="' + (over ? "over" : "") + '" style="width:' + esc(pct) + '%"></i></span>' +
+        '<span class="v">' + esc(used) + ' / ' + esc(limit) + ' ' + esc(budget.unit || "") + '</span>' +
         '<span class="tag ' + (over ? "warn" : "ok") + '">' + (over ? "超预算" : "PASS") + '</span>' +
       '</div>' +
       '<div class="verify-row">' +
@@ -221,18 +341,22 @@
 
   /* ── 选中一个宿主 ── */
   function select(slug) {
-    var h = HOSTS.filter(function (x) { return x.slug === slug; })[0];
+    var h = getHostsList().filter(function (x) { return x.slug === slug; })[0];
     if (!h) return;
     current = h;
-    renderList(el("search").value);
+    var searchInput = el("search");
+    renderList(searchInput ? searchInput.value : "");
     renderInstall(h);
     renderContent(h);
     renderVerify(h);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   /* ── 复制（三层兜底，file:// 下也要能用） ── */
   function copyText(text, btn) {
+    var safeText = String(text == null ? "" : text);
     var label = btn.getAttribute("data-label") || btn.textContent;
     btn.setAttribute("data-label", label);
 
@@ -246,8 +370,8 @@
     }
 
     function manual() {
-      var cell = btn.parentNode.querySelector(".path-val");
-      if (cell) {
+      var cell = btn.parentNode ? btn.parentNode.querySelector(".path-val") : null;
+      if (cell && cell.textContent === safeText) {
         var r = document.createRange();
         r.selectNodeContents(cell);
         var sel = window.getSelection();
@@ -255,6 +379,10 @@
         sel.addRange(r);
         btn.textContent = "已选中，按 Ctrl+C";
         setTimeout(function () { btn.textContent = label; }, 2600);
+        return;
+      }
+      if (typeof window.prompt === "function") {
+        window.prompt("请按 Ctrl+C / Cmd+C 复制：", safeText);
         return;
       }
       btn.textContent = "复制失败";
@@ -265,12 +393,15 @@
       var ok2 = false;
       try {
         var ta = document.createElement("textarea");
-        ta.value = text;
+        ta.value = safeText;
         ta.setAttribute("readonly", "");
         ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
         document.body.appendChild(ta);
+        if (typeof ta.focus === "function") {
+          try { ta.focus({ preventScroll: true }); } catch (_fe) { ta.focus(); }
+        }
         ta.select();
-        ta.setSelectionRange(0, text.length);
+        ta.setSelectionRange(0, safeText.length);
         ok2 = document.execCommand("copy");
         document.body.removeChild(ta);
       } catch (e) {
@@ -280,7 +411,7 @@
     }
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () {
+      navigator.clipboard.writeText(safeText).then(function () {
         ok();
       }).catch(legacy);
     } else {
@@ -294,9 +425,9 @@
     if (typeof RBBStudioCore === "undefined" || !RBBStudioCore.createZipBlob || !RBBStudioCore.downloadBlob) {
       return;
     }
-    var lines = PREVIEW_LINES[h.slug] || [];
-    var content = lines.join("\n") + "\n";
-    var dlName = (h.path || (h.slug + ".md")).split("/").pop();
+    var lines = getPreviewLines(h.slug);
+    var content = lines.length ? (lines.join("\n") + "\n") : "";
+    var dlName = String(h.path || "").split("/").pop() || (h.slug + ".md");
     var sha = h.sha256 || RBBStudioCore.sha256Hex(content);
     var previewSha = RBBStudioCore.sha256Hex(content);
     var winPath = (h.paths && h.paths.win) || h.target;
@@ -353,6 +484,13 @@
 
   /* ── 事件绑定 ── */
   document.addEventListener("click", function (e) {
+    var modeBtn = e.target.closest ? e.target.closest("[data-ui-mode], [data-switch-ui-mode]") : null;
+    if (modeBtn) {
+      var nextMode = modeBtn.getAttribute("data-ui-mode") || modeBtn.getAttribute("data-switch-ui-mode");
+      applyUiMode(nextMode, true);
+      return;
+    }
+
     var item = e.target.closest ? e.target.closest(".host-item") : null;
     if (item) { select(item.getAttribute("data-slug")); return; }
 
@@ -367,24 +505,48 @@
 
     var dl = e.target.closest ? e.target.closest("[data-download]") : null;
     if (dl && current) {
-      var content = (PREVIEW_LINES[current.slug] || []).join("\n") + "\n";
+      var raw = getPreviewLines(current.slug);
+      var content = raw.length ? (raw.join("\n") + "\n") : "";
+      var fileName = dl.getAttribute("data-download") || (current.slug + ".md");
       var blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
-      var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = dl.getAttribute("data-download") || (current.slug + ".md");
-      a.click();
+      if (typeof RBBStudioCore !== "undefined" && typeof RBBStudioCore.downloadBlob === "function") {
+        RBBStudioCore.downloadBlob(fileName, blob);
+      } else {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      }
     }
   });
 
-  el("search").addEventListener("input", function (e) {
-    renderList(e.target.value);
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var item = e.target.closest ? e.target.closest(".host-item") : null;
+    if (item) {
+      e.preventDefault();
+      select(item.getAttribute("data-slug"));
+    }
   });
+
+  var searchInput = el("search");
+  if (searchInput) {
+    searchInput.addEventListener("input", function (e) {
+      renderList(e.target.value);
+    });
+  }
 
   var quickBtn = el("quick-paste-btn");
   var quickDrawer = el("quick-paste-drawer");
   if (quickBtn && quickDrawer) {
     quickBtn.addEventListener("click", function () {
-      quickDrawer.style.display = quickDrawer.style.display === "none" ? "block" : "none";
+      var willOpen = quickDrawer.style.display === "none";
+      quickDrawer.style.display = willOpen ? "block" : "none";
+      quickBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
     });
   }
   if (typeof QUICK_PROMPTS !== "undefined") {
@@ -395,6 +557,8 @@
   }
 
   /* ── 初始化 ── */
+  applyUiMode(resolveInitialUiMode(), false);
+  var hostsList = getHostsList();
   renderList("");
-  if (HOSTS.length) select(HOSTS[0].slug);
+  if (hostsList.length) select(hostsList[0].slug);
 })();

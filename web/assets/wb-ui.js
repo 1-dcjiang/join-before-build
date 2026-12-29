@@ -13,9 +13,10 @@
 
   var Core = root.RBBStudioCore || null;
 
-  var EXTERNAL_CDN_RE = /(<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/|<link\b[^>]*\bhref\s*=\s*["']https?:\/\/|@import\s+(?:url\s*\(\s*)?["']?https?:\/\/)/i;
-  var UNSAFE_EVAL_RE = /(\beval\s*\(|\bnew\s+Function\s*\(|\bdocument\.write\s*\()/;
-  var SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"])/i;
+  var EXTERNAL_CDN_RE = /(<(?:script|img|iframe)\b[^>]*[\s"'/]src\s*=\s*["']?\s*(?:https?:)?\/\/|<link\b[^>]*[\s"'/]href\s*=\s*["']?\s*(?:https?:)?\/\/|@import\s+(?:url\s*\(\s*)?["']?\s*(?:https?:)?\/\/|\burl\s*\(\s*["']?\s*(?:https?:)?\/\/|\bimport\b\s*(?:\(\s*["'`]|["'`]|[A-Za-z0-9_$*,\s{}]+\bfrom\s*["'`])\s*(?:https?:)?\/\/)/gi;
+  var UNSAFE_EVAL_RE = /(\beval\s*\(|\bFunction\s*\(|\bdocument\.write(?:ln)?\s*\(|\bset(?:Timeout|Interval)\s*\(\s*["'`])/;
+  var SECRET_TOKEN_RE = /(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])/;
+  var SECRET_ASSIGN_RE = /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
 
   var ARCHETYPES = [
     {
@@ -57,7 +58,20 @@
   }
 
   function utf8Len(str) {
-    return Core && typeof Core.utf8Bytes === "function" ? Core.utf8Bytes(str).length : String(str || "").length;
+    var s = String(str || "");
+    if (Core && typeof Core.utf8Bytes === "function") return Core.utf8Bytes(s).length;
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s).length;
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+        var c2 = s.charCodeAt(i + 1);
+        if (c2 >= 0xDC00 && c2 <= 0xDFFF) { n += 4; i += 1; } else { n += 3; }
+      } else n += 3;
+    }
+    return n;
   }
 
   function sha256(str) {
@@ -148,7 +162,7 @@
         ""
       ].join("\n");
     } else if (archetype === "web-component") {
-      var tag = slug.indexOf("-") === -1 ? ("rbb-" + slug) : slug;
+      var tag = (!/^[a-z]/.test(slug) || slug.indexOf("-") === -1) ? ("rbb-" + slug) : slug;
       bodyHtml = [
         '  <main class="shell">',
         "    <h1>" + escHtml(title) + "</h1>",
@@ -165,7 +179,8 @@
         '      var root = this.attachShadow({ mode: "open" });',
         '      var title = this.getAttribute("heading") || "Web Component";',
         '      root.innerHTML = "<style>.box{padding:14px;border:1px solid #334155;border-radius:10px;background:#0b1220;color:#f8fafc;display:flex;justify-content:space-between;align-items:center}button{background:#38bdf8;color:#082f49;border:0;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}</style>" +',
-        '        "<div class=\\"box\\"><span>" + title + " · clicks: <strong id=\\"c\\">0</strong></span><button id=\\"b\\" type=\\"button\\">+1</button></div>";',
+        '        "<div class=\\"box\\"><span><span id=\\"t\\"></span> · clicks: <strong id=\\"c\\">0</strong></span><button id=\\"b\\" type=\\"button\\">+1</button></div>";',
+        '      root.getElementById("t").textContent = title;',
         '      root.getElementById("b").addEventListener("click", function () {',
         '        count += 1; root.getElementById("c").textContent = String(count);',
         "      });",
@@ -286,26 +301,68 @@
     return { slug: slug, archetype: archetype, files: files };
   }
 
+  function prependPreservingDoctype(doc, snippet) {
+    var m = /^(\s*<!doctype\b[^>]*>\s*)/i.exec(doc);
+    if (m) {
+      var sep = /\n$/.test(m[1]) ? "" : "\n";
+      return m[1] + sep + snippet + doc.slice(m[1].length);
+    }
+    return snippet + doc;
+  }
+
+  function insertBeforeLastMatch(str, re, insertBefore) {
+    var lastIdx = -1;
+    var lastText = "";
+    re.lastIndex = 0;
+    var m;
+    while ((m = re.exec(str)) !== null) {
+      lastIdx = m.index;
+      lastText = m[0];
+    }
+    if (lastIdx === -1) return null;
+    return str.slice(0, lastIdx) + insertBefore + lastText + str.slice(lastIdx + lastText.length);
+  }
+
   function buildPreviewHtml(filesInput) {
     var files = normalizeFiles(filesInput);
     var html = files["index.html"] || "<!doctype html><html><head><meta charset=\"utf-8\"><title>Preview</title></head><body><p>Missing index.html</p></body></html>";
     var css = files["styles.css"] || "";
     var js = files["app.js"] || "";
 
-    html = html.replace(/<link\b[^>]*href\s*=\s*["'](?:\.\/)?styles\.css["'][^>]*>\s*/gi, "");
-    html = html.replace(/<script\b[^>]*src\s*=\s*["'](?:\.\/)?app\.js["'][^>]*><\/script>\s*/gi, "");
+    html = html.replace(/<link\b[^>]*\bhref\s*=\s*(?:["'](?:\.\/)?styles\.css["']|(?:\.\/)?styles\.css(?=[\s/>]))[^>]*>\s*/gi, "");
+    html = html.replace(/<script\b[^>]*\bsrc\s*=\s*(?:["'](?:\.\/)?app\.js["']|(?:\.\/)?app\.js(?=[\s/>]))[^>]*>[\s\S]*?<\/script\s*>\s*/gi, "");
+
+    var cspMeta = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\';">';
+    var hasCsp = /<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?/i.test(html);
+    var hasHeadOpen = /<head\b[^>]*>/i.test(html);
+    var hasHeadClose = /<\/head\s*>/i.test(html);
+    var hasBodyClose = /<\/body\s*>/i.test(html);
+
+    if (!hasCsp && hasHeadOpen) {
+      html = html.replace(/<head\b[^>]*>/i, function (m) { return m + "\n  " + cspMeta; });
+      hasCsp = true;
+    }
 
     if (css.trim()) {
-      var styleBlock = "<style>\n" + css.replace(/<\/style>/gi, "<\\/style>") + "\n</style>\n";
-      html = /<\/head>/i.test(html)
-        ? html.replace(/<\/head>/i, function () { return styleBlock + "</head>"; })
-        : (styleBlock + html);
+      var safeCss = css
+        .replace(/<\/style(?=[\s/>]|$)/gi, "<\\/style")
+        .replace(/<!--/g, "<\\!--");
+      var styleBlock = "<style>\n" + safeCss + "\n</style>\n";
+      var withStyle = hasHeadClose ? insertBeforeLastMatch(html, /<\/head\s*>/gi, styleBlock) : null;
+      html = withStyle !== null ? withStyle : prependPreservingDoctype(html, styleBlock);
     }
+
+    if (!hasCsp) {
+      html = prependPreservingDoctype(html, cspMeta + "\n");
+    }
+
     if (js.trim()) {
-      var scriptBlock = "<script>\n" + js.replace(/<\/script>/gi, "<\\/script>") + "\n</script>\n";
-      html = /<\/body>/i.test(html)
-        ? html.replace(/<\/body>/i, function () { return scriptBlock + "</body>"; })
-        : (html + scriptBlock);
+      var safeJs = js
+        .replace(/<\/script(?=[\s/>]|$)/gi, "<\\/script")
+        .replace(/<!--/g, "<\\!--");
+      var scriptBlock = "<script>\n" + safeJs + "\n</script>\n";
+      var withScript = hasBodyClose ? insertBeforeLastMatch(html, /<\/body\s*>/gi, scriptBlock) : null;
+      html = withScript !== null ? withScript : (html + scriptBlock);
     }
     return html;
   }
@@ -333,13 +390,13 @@
     if (!html || !html.trim()) {
       add("MISSING_INDEX_HTML", "error", "index.html", 1, "缺少入口文件 index.html", "创建包含完整 HTML5 结构的 index.html。", false);
     } else {
-      if (!/<meta[^>]+charset/i.test(html)) {
+      if (!/<meta\b[^>]+charset/i.test(html)) {
         add("MISSING_CHARSET", "warning", "index.html", 1, "index.html 缺少 <meta charset=\"utf-8\">", "在 <head> 内添加 UTF-8 声明。", true);
       }
-      if (!/<meta[^>]+name\s*=\s*["']viewport["']/i.test(html)) {
+      if (!/<meta\b[^>]+name\s*=\s*["']viewport["']/i.test(html)) {
         add("MISSING_VIEWPORT", "warning", "index.html", 1, "index.html 缺少响应式 viewport meta 标签", "添加 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">。", true);
       }
-      if (!/<title>[\s\S]*?<\/title>/i.test(html)) {
+      if (!/<title\b[^>]*>[\s\S]*?<\/title>/i.test(html)) {
         add("MISSING_TITLE", "warning", "index.html", 1, "index.html 缺少 <title> 标签", "在 <head> 内添加页面标题。", true);
       }
     }
@@ -356,16 +413,22 @@
     }
 
     Object.keys(files).sort().forEach(function (rel) {
-      var lines = files[rel].replace(/\r\n/g, "\n").split("\n");
+      var text = files[rel].replace(/\r\n/g, "\n");
+      if (/\.(html|css|js)$/i.test(rel)) {
+        EXTERNAL_CDN_RE.lastIndex = 0;
+        var cm;
+        while ((cm = EXTERNAL_CDN_RE.exec(text)) !== null) {
+          var lineNo = text.slice(0, cm.index).split("\n").length;
+          add("EXTERNAL_CDN_ASSET", "error", rel, lineNo, "检测到外部 CDN 资源引用（违反零外部请求约束）", "移除外部 CDN URL，改为本地内联或纯 CSS/JS 实现。", false);
+        }
+      }
+      var lines = text.split("\n");
       for (var i = 0; i < lines.length; i++) {
         var ln = lines[i];
-        if (/\.(html|css|js)$/i.test(rel) && EXTERNAL_CDN_RE.test(ln)) {
-          add("EXTERNAL_CDN_ASSET", "error", rel, i + 1, "检测到外部 CDN 资源引用（违反零外部请求约束）", "移除外部 CDN URL，改为本地内联或纯 CSS/JS 实现。", false);
-        }
         if (/\.(html|js)$/i.test(rel) && UNSAFE_EVAL_RE.test(ln)) {
-          add("UNSAFE_EVAL", "error", rel, i + 1, "检测到不安全动态代码执行（eval / new Function / document.write）", "改用安全 DOM API 或 JSON.parse。", false);
+          add("UNSAFE_EVAL", "error", rel, i + 1, "检测到不安全动态代码执行（eval / Function / document.write / 字符串定时执行）", "改用安全 DOM API、函数回调或 JSON.parse。", false);
         }
-        if (SECRET_RE.test(ln)) {
+        if (SECRET_TOKEN_RE.test(ln) || SECRET_ASSIGN_RE.test(ln)) {
           add("HARDCODED_SECRET", "error", rel, i + 1, "检测到疑似硬编码 API Key / Token", "移除明文密钥，改为在运行时由用户配置输入。", false);
         }
       }
@@ -394,12 +457,14 @@
     if (files["index.html"]) {
       var html = files["index.html"];
       var inject = [];
-      if (!/<meta[^>]+charset/i.test(html)) { inject.push('  <meta charset="utf-8">'); actions.push("注入 UTF-8 charset meta"); }
-      if (!/<meta[^>]+name\s*=\s*["']viewport["']/i.test(html)) { inject.push('  <meta name="viewport" content="width=device-width, initial-scale=1">'); actions.push("注入响应式 viewport meta"); }
-      if (!/<title>[\s\S]*?<\/title>/i.test(html)) { inject.push("  <title>UI Studio App</title>"); actions.push("注入默认 <title>"); }
+      if (!/<meta\b[^>]+charset/i.test(html)) { inject.push('  <meta charset="utf-8">'); actions.push("注入 UTF-8 charset meta"); }
+      if (!/<meta\b[^>]+name\s*=\s*["']viewport["']/i.test(html)) { inject.push('  <meta name="viewport" content="width=device-width, initial-scale=1">'); actions.push("注入响应式 viewport meta"); }
+      if (!/<title\b[^>]*>[\s\S]*?<\/title>/i.test(html)) { inject.push("  <title>UI Studio App</title>"); actions.push("注入默认 <title>"); }
       if (inject.length) {
-        if (/<head[^>]*>/i.test(html)) {
-          html = html.replace(/<head[^>]*>/i, function (m) { return m + "\n" + inject.join("\n"); });
+        if (/<head\b[^>]*>/i.test(html)) {
+          html = html.replace(/<head\b[^>]*>/i, function (m) { return m + "\n" + inject.join("\n"); });
+        } else if (/<html\b[^>]*>/i.test(html)) {
+          html = html.replace(/<html\b[^>]*>/i, function (m) { return m + "\n<head>\n" + inject.join("\n") + "\n</head>"; });
         } else {
           html = "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n" + inject.join("\n") + "\n</head>\n<body>\n" + html + "\n</body>\n</html>\n";
         }
@@ -437,7 +502,7 @@
       { step: 2, id: "structure_check", label: "前端工程结构检查", status: hasHtml ? "pass" : "fail", owner: "author", detail: hasHtml ? ("共 " + Object.keys(files).length + " 个文件，入口 index.html 就绪") : "缺少 index.html" },
       { step: 3, id: "lint_gate", label: "零 CDN 与 HTML 规范门禁", status: rep.ok ? "pass" : "fail", owner: "author", detail: rep.error_count + " error(s), " + rep.warning_count + " warning(s)" },
       { step: 4, id: "security_scan", label: "安全扫描（禁用 eval / 外链 / 明文密钥）", status: secFails.length ? "fail" : "pass", owner: "author", detail: secFails.length ? ("拦截 " + secFails.length + " 项安全违规") : "零安全风险" },
-      { step: 5, id: "preview_bundle", label: "单文件沙箱预览构建", status: previewBytes > 0 ? "pass" : "fail", owner: "author", detail: previewBytes + " bytes · sha256=" + (previewSha ? previewSha.slice(0, 12) + "…" : "n/a") },
+      { step: 5, id: "preview_bundle", label: "单文件沙箱预览构建", status: (hasHtml && previewBytes > 0) ? "pass" : "fail", owner: "author", detail: hasHtml ? (previewBytes + " bytes · sha256=" + (previewSha ? previewSha.slice(0, 12) + "…" : "n/a")) : "缺少 index.html，无法构建有效预览" },
       { step: 6, id: "zip_readiness", label: "离线 ZIP 交付包核验", status: hasHtml ? "pass" : "fail", owner: "author", detail: "含源码 + standalone-preview.html，支持双击打开" }
     ];
 
