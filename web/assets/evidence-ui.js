@@ -12,6 +12,18 @@
       .replace(/"/g, "&quot;");
   }
 
+  function fmtDate(val, fallback) {
+    if (val == null || val === "") return fallback;
+    var s = String(val).trim();
+    if (!s) return fallback;
+    return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
+  }
+
+  function safeHref(url) {
+    var s = String(url == null ? "" : url).trim();
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+
   function statusTag(status) {
     if (status === "pass") return '<span class="tag ok">PASS</span>';
     if (status === "fail") return '<span class="tag warn">FAIL</span>';
@@ -40,9 +52,10 @@
 
     var repo = data.repo || {};
     var vc = repo.version_consistency || {};
+    var commitShort = repo.commit != null ? String(repo.commit).trim().slice(0, 12) : "";
     el("repo-version").innerHTML =
       esc(repo.version || "—") +
-      " (" + esc(repo.tag || "—") + " · " + esc((repo.commit || "").slice(0, 12)) + ") " +
+      " (" + esc(repo.tag || "—") + (commitShort ? " · " + esc(commitShort) : "") + ") " +
       statusTag(vc.status || "unverified");
 
     var checks = data.checks || [];
@@ -161,13 +174,16 @@
 
   function roundBadge(info) {
     if (!info) return '<span class="tag warn">UNAVAILABLE</span>';
+    if (info.status === "ok") {
+      return '<span class="tag ok">' + esc("OK (" + (info.count || 0) + ")") + '</span>';
+    }
     if (info.status === "unavailable") {
       return '<span class="tag warn">' + esc("UNAVAILABLE: " + (info.error || "unavailable")) + '</span>';
     }
     if (info.status === "degraded") {
       return '<span class="tag warn">' + esc("DEGRADED (" + (info.count || 0) + "): " + (info.error || "partial failure")) + '</span>';
     }
-    return '<span class="tag ok">' + esc("OK (" + (info.count || 0) + ")") + '</span>';
+    return '<span class="tag warn">' + esc(String(info.status || "unavailable").toUpperCase() + (info.error ? ": " + info.error : "")) + '</span>';
   }
 
   function filterWarnings(warnings, prefixes) {
@@ -202,15 +218,20 @@
     }
     return candidates.map(function (c) {
       var s = c.scores || {};
-      var total = numScore(s.activity) + numScore(s.responsiveness) + numScore(s.license) +
-        numScore(s.contribution) + numScore(s.fit) + numScore(s.quality);
-      var repoLabel = c.url
-        ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">' + esc(c.repo) + '</a>'
+      var dims = [s.activity, s.responsiveness, s.license, s.contribution, s.fit, s.quality];
+      var known = dims.filter(function (v) { return typeof v === "number" && !isNaN(v); });
+      var total = known.reduce(function (acc, v) { return acc + v; }, 0);
+      var totalText = known.length === 0
+        ? " (总分 unavailable)"
+        : (" (总分 " + total + "/" + (known.length * 2) + (known.length < 6 ? "，部分不可用" : "") + ")");
+      var repoHref = safeHref(c.url);
+      var repoLabel = repoHref
+        ? '<a href="' + esc(repoHref) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600">' + esc(c.repo) + '</a>'
         : '<strong>' + esc(c.repo) + '</strong>';
       var starsText = c.stars != null ? String(c.stars) : "unavailable";
       var scoreLine = "A:" + fmtScore(s.activity) + " R:" + fmtScore(s.responsiveness) +
         " L:" + fmtScore(s.license) + " C:" + fmtScore(s.contribution) +
-        " F:" + fmtScore(s.fit) + " Q:" + fmtScore(s.quality) + " (总分 " + total + "/12)";
+        " F:" + fmtScore(s.fit) + " Q:" + fmtScore(s.quality) + totalText;
 
       return '<div class="card" style="margin-bottom:8px;background:var(--panel-2)">' +
         '<div class="verify-row" style="margin-bottom:6px">' +
@@ -218,7 +239,7 @@
           '<span>' + repoLabel + '</span>' +
           '<span class="tag">★ ' + esc(starsText) + '</span>' +
           '<span class="tag">' + esc(c.license || "unavailable") + '</span>' +
-          '<span class="tag">pushed ' + esc((c.pushed_at || "—").slice(0, 10)) + '</span>' +
+          '<span class="tag">pushed ' + esc(fmtDate(c.pushed_at, "—")) + '</span>' +
         '</div>' +
         '<div class="verify-row" style="margin-bottom:4px">' +
           '<span class="k">六维评分</span>' +
@@ -237,8 +258,9 @@
       return '<p class="empty" style="padding:6px 0">第 2 轮包生态未返回匹配 npm 包。</p>';
     }
     return packages.map(function (p) {
-      var title = p.url
-        ? '<a href="' + esc(p.url) + '" target="_blank" rel="noopener" style="color:var(--accent)">' + esc(p.name) + '</a>'
+      var pkgHref = safeHref(p.url);
+      var title = pkgHref
+        ? '<a href="' + esc(pkgHref) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">' + esc(p.name) + '</a>'
         : esc(p.name);
       return '<div class="verify-row" style="margin-bottom:6px">' +
         '<span class="tag">' + esc(p.version || "latest") + '</span>' +
@@ -256,8 +278,9 @@
       var meta = d.source === "hacker-news"
         ? ("HN" + (d.points != null ? (" · " + d.points + " pts") : ""))
         : ("Issue" + (d.state ? (" · " + d.state) : ""));
-      var title = d.url
-        ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener" style="color:var(--accent)">' + esc(d.title) + '</a>'
+      var discHref = safeHref(d.url);
+      var title = discHref
+        ? '<a href="' + esc(discHref) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">' + esc(d.title) + '</a>'
         : esc(d.title);
       return '<div class="verify-row" style="margin-bottom:6px">' +
         '<span class="tag">' + esc(meta) + '</span>' +
@@ -270,7 +293,11 @@
     if (!list || !list.length) return "";
     return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">' +
       list.map(function (item) {
-        return '<a class="btn" href="' + esc(item.url) + '" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">' +
+        var href = safeHref(item && item.url);
+        if (!href) {
+          return '<span class="tag">' + esc(item && item.label) + '</span>';
+        }
+        return '<a class="btn" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center">' +
           esc(item.label) + ' ↗</a>';
       }).join("") +
     '</div>';
@@ -318,7 +345,8 @@
       error: r3IssWarn.join("; ")
     } : null);
 
-    var packages = result.packages || ((rounds.round2_ecosystem || {}).npm) || [];
+    var eco = rounds.round2_ecosystem || {};
+    var packages = result.packages || [].concat(eco.npm || [], eco.crates || [], eco.pypi || []);
     var discussions = result.discussions || [];
     if (!discussions.length && rounds.round3_people) {
       discussions = (rounds.round3_people.discussions || []).concat(rounds.round3_people.github_issues || []);
@@ -393,26 +421,28 @@
   }
 
   function renderRecheckResult(res, modeLabel) {
-    if (res && Array.isArray(res.items)) {
-      if (!res.ok) {
-        el("recheck-output").innerHTML = '<span class="tag warn">解析失败</span> 未检测到合法的 <code>RBB:VERDICT:JSON</code> 块。';
-        return;
-      }
-      var itemsUnavailable = Boolean(res.unavailable) || (res.items.length > 0 && res.items.some(function (it) { return it && it.status === "unavailable"; }));
-      var rows = res.items.map(function (it) {
+    if (!res || res.ok === false) {
+      el("recheck-output").innerHTML = '<span class="tag warn">解析失败</span> ' +
+        (res && res.error ? esc(res.error) : '未检测到合法的 <code>RBB:VERDICT:JSON</code> 块。');
+      return;
+    }
+    if (Array.isArray(res.items)) {
+      var validItems = res.items.filter(Boolean);
+      var itemsUnavailable = Boolean(res.unavailable) || (validItems.length > 0 && validItems.some(function (it) { return it.status === "unavailable"; }));
+      var rows = validItems.map(function (it) {
         var cls = it.status === "fresh" ? "ok" : ((it.status === "stale" || it.status === "unavailable") ? "warn" : "");
         var starsDiff = (it.stars_before != null ? it.stars_before : "?") + " → " + (it.stars_now != null ? it.stars_now : "?");
-        var pushDiff = (it.pushed_at_before || "?").slice(0, 10) + " → " + (it.pushed_at_now ? it.pushed_at_now.slice(0, 10) : "?");
+        var pushDiff = fmtDate(it.pushed_at_before, "?") + " → " + fmtDate(it.pushed_at_now, "?");
         return '<div class="verify-row" style="margin-bottom:6px">' +
           '<span class="tag ' + cls + '">' + esc(it.status) + '</span>' +
           '<strong>' + esc(it.repo) + '</strong>' +
           '<span class="v">★ ' + esc(starsDiff) + ' · push ' + esc(pushDiff) +
-            (it.archived === true ? ' · ARCHIVED' : '') + ' · ' + esc(it.note || "") + '</span>' +
+            (it.archived === true ? ' · ARCHIVED' : '') + (it.note ? ' · ' + esc(it.note) : '') + '</span>' +
         '</div>';
       }).join("");
       el("recheck-output").innerHTML =
         '<div style="margin-bottom:6px">' +
-          (res.items.length === 0 ? '<span class="tag">无候选可复核</span> ' : '') +
+          (validItems.length === 0 ? '<span class="tag">无候选可复核</span> ' : '') +
           (itemsUnavailable ? '<span class="tag warn">无法复核（限流或网络不可用）</span> ' : '') +
           '<span class="tag">' + esc(modeLabel) + '</span> 核查时间：' + esc(res.generated_at || "—") +
         '</div>' +
@@ -449,10 +479,13 @@
     var btnSaveToken = el("btn-save-token");
     var btnClearToken = el("btn-clear-token");
 
+    var discoverReqId = 0;
+    var recheckReqId = 0;
+
     if (tokenInput && typeof RBBStudioCore !== "undefined" && RBBStudioCore.ConfigStore) {
       tokenInput.value = RBBStudioCore.ConfigStore.load().githubToken || "";
     }
-    if (btnSaveToken && tokenInput && typeof RBBStudioCore !== "undefined") {
+    if (btnSaveToken && tokenInput && typeof RBBStudioCore !== "undefined" && RBBStudioCore.ConfigStore) {
       btnSaveToken.addEventListener("click", function () {
         var cfg = RBBStudioCore.ConfigStore.load();
         cfg.githubToken = (tokenInput.value || "").trim();
@@ -461,7 +494,7 @@
         setTimeout(function () { btnSaveToken.textContent = "保存 Token"; }, 1400);
       });
     }
-    if (btnClearToken && tokenInput && typeof RBBStudioCore !== "undefined") {
+    if (btnClearToken && tokenInput && typeof RBBStudioCore !== "undefined" && RBBStudioCore.ConfigStore) {
       btnClearToken.addEventListener("click", function () {
         var cfg = RBBStudioCore.ConfigStore.load();
         cfg.githubToken = "";
@@ -481,6 +514,7 @@
         return;
       }
 
+      var myReq = ++discoverReqId;
       if (!shouldPreferLocalApi()) {
         runBrowserResearch(need);
         return;
@@ -489,6 +523,7 @@
       el("workbench-status").textContent = "本机服务三轮调研与六维打分中…";
       var latestResearch = null;
       postJson("/api/research", { need: need, limit: 6 }).then(function (disc) {
+        if (myReq !== discoverReqId) return null;
         latestResearch = disc;
         var discWarnings = Array.isArray(disc.warnings) ? disc.warnings : [];
         var discFailed = Boolean(disc.search_failed);
@@ -504,21 +539,26 @@
           warnings: discWarnings
         });
       }).then(function (res) {
+        if (!res || myReq !== discoverReqId) return;
         el("workbench-status").textContent = "本机三轮调研与裁决完成：" + (res.verdict || "—");
+        var mergedWarnings = ((latestResearch && latestResearch.warnings) || [])
+          .concat(Array.isArray(res.warnings) ? res.warnings : []);
         var merged = {
           need: need,
           verdict: res.verdict,
           reason: res.reason,
           next_action: res.next_action,
-          markdown: res.markdown || "",
+          markdown: res.verdict_md || res.markdown || "",
           candidates: (latestResearch && latestResearch.candidates) || [],
           rounds: (latestResearch && latestResearch.rounds) || {},
-          warnings: (latestResearch && latestResearch.warnings) || [],
+          warnings: mergedWarnings,
           packages: (latestResearch && latestResearch.packages) || undefined,
+          discussions: (latestResearch && latestResearch.discussions) || undefined,
           manual_checklist: (latestResearch && latestResearch.manual_checklist) || undefined
         };
         renderResearchResult(merged, "本机服务 /api/research");
       }).catch(function () {
+        if (myReq !== discoverReqId) return;
         runBrowserResearch(need);
       });
     });
@@ -530,18 +570,24 @@
       });
     }
 
-    btnExport.addEventListener("click", function () {
-      if (!lastVerdict || !lastVerdict.markdown) return;
-      if (typeof RBBStudioCore !== "undefined" && RBBStudioCore.downloadText) {
-        RBBStudioCore.downloadText("verdict.md", lastVerdict.markdown, "text/markdown;charset=utf-8");
-        return;
-      }
-      var blob = new Blob([lastVerdict.markdown], { type: "text/markdown;charset=utf-8" });
-      var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "verdict.md";
-      a.click();
-    });
+    if (btnExport) {
+      btnExport.addEventListener("click", function () {
+        if (!lastVerdict || !lastVerdict.markdown) return;
+        if (typeof RBBStudioCore !== "undefined" && RBBStudioCore.downloadText) {
+          RBBStudioCore.downloadText("verdict.md", lastVerdict.markdown, "text/markdown;charset=utf-8");
+          return;
+        }
+        var blob = new Blob([lastVerdict.markdown], { type: "text/markdown;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "verdict.md";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      });
+    }
 
     var btnAudit = el("btn-audit");
     if (btnAudit) {
@@ -552,7 +598,10 @@
           el("audit-output").textContent = "深度本地代码审计需启动本机服务（python -m server.app）并通过 http://127.0.0.1:8787/evidence.html 访问。";
           return;
         }
-        var body = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target) ? { repo: target } : { path: target };
+        var ghMatch = target.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/.*)?$/i);
+        var slug = ghMatch ? (ghMatch[1] + "/" + ghMatch[2]) : target;
+        var isRepo = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(slug);
+        var body = isRepo ? { repo: slug } : { path: target };
         el("audit-output").textContent = "深度审计中…";
         postJson("/api/audit", body).then(function (res) {
           var cls = res.gate === "green" ? "ok" : (res.gate === "red" ? "warn" : "");
@@ -568,37 +617,44 @@
       });
     }
 
-    btnRecheck.addEventListener("click", function () {
-      var md = (el("recheck-input").value || "").trim();
-      if (!md) return;
+    if (btnRecheck) {
+      btnRecheck.addEventListener("click", function () {
+        var md = (el("recheck-input").value || "").trim();
+        if (!md) return;
+        var myReq = ++recheckReqId;
 
-      function runBrowserRecheck() {
-        if (typeof RBBBrowserResearch === "undefined") {
-          el("recheck-output").textContent = "未加载 browser-research.js，无法执行回填复核。";
+        function runBrowserRecheck() {
+          if (typeof RBBBrowserResearch === "undefined") {
+            el("recheck-output").textContent = "未加载 browser-research.js，无法执行回填复核。";
+            return;
+          }
+          el("recheck-output").textContent = "浏览器直连复核中…";
+          RBBBrowserResearch.recheckVerdictMarkdown(md, {
+            githubToken: getGithubToken()
+          }).then(function (res) {
+            if (myReq !== recheckReqId) return;
+            renderRecheckResult(res, "浏览器直连复核");
+          }).catch(function (err) {
+            if (myReq !== recheckReqId) return;
+            el("recheck-output").textContent = "浏览器复核失败：" + String(err);
+          });
+        }
+
+        if (!shouldPreferLocalApi()) {
+          runBrowserRecheck();
           return;
         }
-        el("recheck-output").textContent = "浏览器直连复核中…";
-        RBBBrowserResearch.recheckVerdictMarkdown(md, {
-          githubToken: getGithubToken()
-        }).then(function (res) {
-          renderRecheckResult(res, "浏览器直连复核");
-        }).catch(function (err) {
-          el("recheck-output").textContent = "浏览器复核失败：" + String(err);
+
+        el("recheck-output").textContent = "本机服务复核中…";
+        postJson("/api/recheck", { markdown: md }).then(function (res) {
+          if (myReq !== recheckReqId) return;
+          renderRecheckResult(res, "本机服务 /api/recheck");
+        }).catch(function () {
+          if (myReq !== recheckReqId) return;
+          runBrowserRecheck();
         });
-      }
-
-      if (!shouldPreferLocalApi()) {
-        runBrowserRecheck();
-        return;
-      }
-
-      el("recheck-output").textContent = "本机服务复核中…";
-      postJson("/api/recheck", { markdown: md }).then(function (res) {
-        renderRecheckResult(res, "本机服务 /api/recheck");
-      }).catch(function () {
-        runBrowserRecheck();
       });
-    });
+    }
   }
 
   if (typeof EVIDENCE !== "undefined") {
