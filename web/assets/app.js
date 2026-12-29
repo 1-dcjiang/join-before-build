@@ -517,7 +517,7 @@
 
   /* ── 事件绑定 ── */
   document.addEventListener("click", function (e) {
-    var modeBtn = e.target.closest ? e.target.closest("[data-ui-mode], [data-switch-ui-mode]") : null;
+    var modeBtn = e.target.closest ? e.target.closest("#ui-mode-switch [data-ui-mode], [data-switch-ui-mode]") : null;
     if (modeBtn) {
       var nextMode = modeBtn.getAttribute("data-ui-mode") || modeBtn.getAttribute("data-switch-ui-mode");
       applyUiMode(nextMode, true);

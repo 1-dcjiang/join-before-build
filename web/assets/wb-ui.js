@@ -219,8 +219,72 @@
         "})();",
         ""
       ].join("\n");
+    } else if (archetype === "single-file-app") {
+      var storageKey = "rbb_ui_items_" + slug;
+      bodyHtml = [
+        '  <main class="shell">',
+        "    <h1>" + escHtml(title) + "</h1>",
+        '    <p class="sub">' + escHtml(goal) + "</p>",
+        '    <div class="row">',
+        '      <input id="item-input" placeholder="输入一条新任务或待办，回车或点添加…">',
+        '      <button id="add-btn" type="button">添加</button>',
+        "    </div>",
+        '    <div class="row">',
+        '      <input id="search-input" type="search" placeholder="搜索 / 筛选条目…" aria-label="搜索筛选">',
+        "    </div>",
+        '    <p class="sub" id="item-count">0 项</p>',
+        '    <div class="list" id="item-list"></div>',
+        "  </main>"
+      ].join("\n");
+      appJs = [
+        "(function () {",
+        '  "use strict";',
+        '  var KEY = ' + JSON.stringify(storageKey) + ';',
+        "  var defaults = ['检查现有开源方案', '运行严格模式校验', '导出离线安装包'];",
+        "  function loadItems() {",
+        "    try {",
+        "      var raw = window.localStorage.getItem(KEY);",
+        "      if (raw) { var parsed = JSON.parse(raw); if (Array.isArray(parsed)) return parsed.filter(function (x) { return typeof x === 'string'; }); }",
+        "    } catch (e) { /* sandboxed preview may deny storage; fall back to memory */ }",
+        "    return defaults.slice();",
+        "  }",
+        "  function saveItems() {",
+        "    try { window.localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) { /* in-memory fallback */ }",
+        "  }",
+        "  var items = loadItems();",
+        "  var query = '';",
+        "  var listEl = document.getElementById('item-list');",
+        "  var inputEl = document.getElementById('item-input');",
+        "  var searchEl = document.getElementById('search-input');",
+        "  function render() {",
+        "    listEl.innerHTML = '';",
+        "    var shown = 0;",
+        "    items.forEach(function (txt, idx) {",
+        "      if (query && txt.toLowerCase().indexOf(query.toLowerCase()) === -1) return;",
+        "      shown += 1;",
+        "      var row = document.createElement('div'); row.className = 'item';",
+        "      var span = document.createElement('span'); span.textContent = txt;",
+        "      var del = document.createElement('button'); del.type = 'button'; del.textContent = '删除';",
+        "      del.setAttribute('data-idx', String(idx));",
+        "      del.addEventListener('click', function () { items.splice(idx, 1); saveItems(); render(); });",
+        "      row.appendChild(span); row.appendChild(del); listEl.appendChild(row);",
+        "    });",
+        "    var countEl = document.getElementById('item-count');",
+        "    if (countEl) countEl.textContent = '显示 ' + shown + ' / 共 ' + items.length + ' 项（自动本地保存）';",
+        "  }",
+        "  function addCurrent() {",
+        "    var v = inputEl.value.trim(); if (!v) return;",
+        "    items.unshift(v); inputEl.value = ''; saveItems(); render();",
+        "  }",
+        "  document.getElementById('add-btn').addEventListener('click', addCurrent);",
+        "  inputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addCurrent(); } });",
+        "  searchEl.addEventListener('input', function () { query = searchEl.value.trim(); render(); });",
+        "  render();",
+        "})();",
+        ""
+      ].join("\n");
     } else {
-      // single-file-app & chrome-sidepanel
+      // chrome-sidepanel
       bodyHtml = [
         '  <main class="shell">',
         "    <h1>" + escHtml(title) + "</h1>",
@@ -284,6 +348,7 @@
       "",
       "## Quick Start",
       "- Open `index.html` directly in any modern browser, or load the folder as an unpacked side-panel extension.",
+      archetype === "single-file-app" ? "- 添加/删除的条目自动保存在浏览器 `localStorage`，刷新页面不丢失；顶部搜索框支持实时过滤。" : "",
       ""
     ].join("\n");
 

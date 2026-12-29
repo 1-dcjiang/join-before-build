@@ -137,7 +137,7 @@
             <input id="ws-goal" class="studio-input" type="text" placeholder="一句话描述目标、核心功能与触发条件…" aria-label="产物目标与核心功能描述" style="flex:1">
           </div>
           <div class="field-row gen-row">
-            <button id="ws-reuse-check" class="btn-ghost pro-only" type="button">先查开源复用</button>
+            <button id="ws-reuse-check" class="btn-ghost" type="button">先查开源复用</button>
             <button id="ws-generate" class="btn-secondary" type="button">本地极速生成</button>
             <button id="ws-ai-generate" class="btn-primary" type="button">AI 一句话生成</button>
           </div>
@@ -184,7 +184,7 @@
           <button id="ws-check" class="btn-ghost" type="button">校验</button>
           <button id="ws-autofix" class="btn-ghost pro-only" type="button">自动修复</button>
           <button id="ws-ai-fix" class="btn-ghost pro-only" type="button">AI 修复</button>
-          <button id="ws-sandbox" class="btn-ghost pro-only" type="button">沙箱试运行</button>
+          <button id="ws-sandbox" class="btn-ghost pro-only" type="button" title="静态检查与离线模拟演练（不执行外部代码）">沙箱试运行</button>
           <button id="ws-copy-fix" class="btn-ghost pro-only" type="button" disabled>复制 AI 修复包</button>
           <button id="ws-download-skill" class="btn-ghost pro-only" type="button">下载当前文件</button>
           <button id="ws-download-zip" class="btn-primary" type="button">下载 .zip 安装包</button>
@@ -290,7 +290,7 @@
 
         <div id="tab-sandbox" class="tab-panel" role="tabpanel">
           <div id="ws-sandbox-output" class="surface-card">
-            <p class="empty" style="padding:12px 0;margin:0">点击左侧「沙箱试运行」在隔离环境下执行完整流水线核验。</p>
+            <p class="empty" style="padding:12px 0;margin:0">点击左侧「沙箱试运行」进行静态检查与离线模拟演练（不执行外部代码）。</p>
           </div>
         </div>
       </div>

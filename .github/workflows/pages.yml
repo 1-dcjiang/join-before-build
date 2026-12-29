@@ -29,6 +29,7 @@ jobs:
           mkdir -p _site
           cp index.html _site/index.html
           cp -r web _site/web
+          rm -f _site/web/evidence-handoff.md
           touch _site/.nojekyll
       - name: Verify zero external CDN assets
         run: |
