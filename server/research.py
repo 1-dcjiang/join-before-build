@@ -24,7 +24,7 @@ from server.providers.github import search_issues, search_repositories
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.scoring import score_candidate
 
-USER_AGENT = "reuse-before-build-evidence/1.3.1"
+USER_AGENT = "reuse-before-build-evidence/1.3.2"
 
 ZH_EN_HINTS: dict[str, list[str]] = {
     "视频": ["video", "ffmpeg", "clip"],

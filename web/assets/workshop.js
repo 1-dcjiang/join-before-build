@@ -677,7 +677,8 @@
       targetPath: sc.targetPath || "",
       installHint: sc.installHint || "",
       lastCheck: null,
-      lastSandbox: null
+      lastSandbox: null,
+      projectId: ""
     };
   }
 
@@ -832,6 +833,7 @@
     var meta = WORKBENCH_META[activeWb];
 
     currentProjectId = "";
+    st.projectId = "";
     refreshProjectSelect("");
     st.archetype = preset.archetype;
     st.name = preset.name;
@@ -1126,6 +1128,8 @@
     el("ws-slug-preview").textContent = "slug: " + slugify(st.name, meta.defaultName);
 
     renderRightPane(nextWb);
+    currentProjectId = st.projectId || "";
+    refreshProjectSelect(currentProjectId);
 
     renderArchetypes();
     renderShowcase();
@@ -2334,8 +2338,10 @@
     var st = wbState[activeWb];
     var meta = WORKBENCH_META[activeWb];
     var slug = slugify(st.name, meta.defaultName);
+    var existingProj = currentProjectId ? Core.ProjectStore.get(currentProjectId) : null;
+    var saveId = (existingProj && existingProj.workbench === activeWb) ? currentProjectId : undefined;
     var saved = Core.ProjectStore.save({
-      id: currentProjectId || undefined,
+      id: saveId,
       name: st.name || slug,
       slug: slug,
       workbench: activeWb,
@@ -2350,6 +2356,7 @@
       return;
     }
     currentProjectId = saved.id;
+    st.projectId = saved.id;
     refreshProjectSelect(saved.id);
     setStatus("已保存到本机项目库（" + saved.name + "）。", "ok");
   }
@@ -2357,6 +2364,7 @@
   function loadSavedProject(id) {
     if (!id) {
       currentProjectId = "";
+      if (wbState[activeWb]) wbState[activeWb].projectId = "";
       if (el("ws-project-delete")) el("ws-project-delete").disabled = true;
       return;
     }
@@ -2370,6 +2378,7 @@
     currentProjectId = proj.id;
     var targetWb = WORKBENCH_META[proj.workbench] ? proj.workbench : activeWb;
     var st = wbState[targetWb];
+    st.projectId = proj.id;
     var eng = getEngine(targetWb);
     var validArch = eng && eng.ARCHETYPES && eng.ARCHETYPES.some(function (a) { return a.id === proj.archetype; });
     if (validArch) st.archetype = proj.archetype;
@@ -2405,6 +2414,9 @@
       if (!id) return;
       Core.ProjectStore.remove(id);
       currentProjectId = "";
+      Object.keys(wbState).forEach(function (k) {
+        if (wbState[k] && wbState[k].projectId === id) wbState[k].projectId = "";
+      });
       refreshProjectSelect("");
       setStatus("已从本机项目库删除该项目。", "ok");
     });

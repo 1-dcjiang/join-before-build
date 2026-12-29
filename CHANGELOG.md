@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.2 — 2026-12-29
+
+围绕「4 大多工作台前端 Studio + 全面未审计模块安全加固 + GitHub Pages 零安装在线版」完成新一轮加固与拓展：
+
+- **第 4 大工作台与 8 大插件生态**：
+  - 新增 **工作流工作台**（`web/assets/wb-workflow.js`），覆盖 **Dify DSL / n8n / Coze·扣子 / GitHub Actions AI 自动化 / 零依赖 Python Agent** 5 大主流平台，内置防 XSS 纯 SVG 拓扑图实时预览、GitHub Actions 表达式注入检查与 6 步静态沙箱；`ai-client.js` 同步支持工作流生成。
+  - **插件工作台**（`web/assets/wb-plugin.js`）从 6 大生态扩至 **8 大生态**，新增 **Raycast 扩展** 与 **Claude Desktop `.mcpb` Bundle**。
+- **纯前端 `.zip` 解包、拖拽导入、内置「先查开源复用」与本机项目库**：
+  - `studio-core.js` 新增 Store + Deflate（`DecompressionStream`）纯前端 PKZIP 解包器（防 Zip Slip、过滤 `.env`/私钥/`token.json` 等敏感文件、单根目录自动剥离与防压缩炸弹上限）及多工作台本机项目库 `ProjectStore`（跨工作台隔离保存/切换/删除、无密钥 JSON 备份导入导出）。
+  - `web/workshop.html` 集成拖拽与文件/`.zip` 导入、工坊内一键「先查开源复用」三轮检索面板、12 套四大工作台精品样例与右侧固定预览栏。
+- **未细审模块深度加固（PR #59–#60）**：
+  - 修复 `wb-plugin.js` 9 项校验/安全/脚手架缺陷（含修正 DSH 路径至 `~/.dsh/skills/`、plain-object JSON 校验、BOM 与多行 YAML 防注入、`RegExp.exec()` 误报、拓宽密钥正则与 MCP `server.py` Windows UTF-8 兜底）；修复 `compare.js` 473 对中英双语对比误报红条与补齐行号偏移。
+  - 加固 `workshop/{checker,sandbox,cli}.py`（相对链接防 SMB UNC / 越界与 `#anchor`、排除 `tests/`/`dist/`、Step 6 真实复算 SHA-256）、`server/providers/{licenses,packages}.py`（SPDX 大小写不敏感 + `OR`/`AND`/`+`/`WITH`、阻断 `UNLICENSED`/`Proprietary`/`SSPL` fail-open、捕获 `HTTPException` 与 PyPI PEP 508 防穿越）与 `compiler/`（`chat_prompt` 伴生文件预算、`description` 降级、`agents_md` 防穿越、`cursor_mdc` 安全 YAML、`skill_dir` 仅打包 3 个独立用户脚本并纳入 `canonical_digest`、`manifest.py` `%ct` 纪元）。
+- **GitHub Pages 在线站点**：新增 `.github/workflows/pages.yml`（固定真实 commit SHA + 零 CDN 门禁）并正式上线 `https://1-dcjiang.github.io/reuse-before-build/`；全仓同步至 `1.3.2`，离线测试增至 **232 项**。
+
 ## 1.3.1 — 2026-12-27
 
 补齐 `v1.3.0` 复审发现的全部调用链、打分一致性、工作区安全边界与正典细节问题：
