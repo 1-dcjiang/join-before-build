@@ -1,0 +1,60 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: Stage static site (index.html + web/ only)
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+          cp -r web _site/web
+          touch _site/.nojekyll
+      - name: Verify zero external CDN assets
+        run: |
+          python3 -c '
+          import pathlib, re, sys
+          rx = re.compile(r"""(?:src|href)\s*=\s*["'\'']https?://""", re.I)
+          for p in sorted(pathlib.Path("_site").rglob("*.html")):
+              txt = re.sub(r"<a\b[^>]*>", "", p.read_text(encoding="utf-8"), flags=re.I)
+              if rx.search(txt):
+                  print(f"FAIL external asset in {p}", file=sys.stderr)
+                  sys.exit(1)
+          print("OK zero external CDN assets")
+          '
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4
