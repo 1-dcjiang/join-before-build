@@ -33,7 +33,12 @@
       <button type="button" class="wb-btn" data-wb="plugin" role="tab" aria-selected="false">
         <span class="wb-num">③</span>
         <span class="wb-name">插件工作台</span>
-        <span class="wb-sub">Plugin · 6 大生态</span>
+        <span class="wb-sub">Plugin · 8 大生态</span>
+      </button>
+      <button type="button" class="wb-btn" data-wb="workflow" role="tab" aria-selected="false">
+        <span class="wb-num">④</span>
+        <span class="wb-name">工作流工作台</span>
+        <span class="wb-sub">Dify / n8n / GHA</span>
       </button>
     </div>
 
@@ -55,6 +60,18 @@
   <main class="studio-grid">
     <!-- 左栏：原型选择 + 元信息 + 多文件编辑器 + 校验/修复/导出 -->
     <section class="studio-pane left">
+      <div id="ws-project-bar" class="project-bar" aria-label="本机项目库">
+        <span class="project-bar-label">项目库</span>
+        <select id="ws-project-select" class="studio-input" aria-label="选择已保存项目">
+          <option value="">未保存草稿</option>
+        </select>
+        <button id="ws-project-save" class="btn-secondary" type="button">保存项目</button>
+        <button id="ws-project-delete" class="btn-ghost" type="button" disabled>删除</button>
+        <button id="ws-project-export" class="btn-ghost" type="button">导出库</button>
+        <button id="ws-project-import" class="btn-ghost" type="button">导入库</button>
+        <input id="ws-project-import-input" type="file" hidden accept=".json">
+      </div>
+
       <div class="pane-section">
         <div class="section-label">
           <span>1 · 产物原型</span>
@@ -196,6 +213,30 @@
             </div>
             <div id="ws-plugin-files" class="plugin-files"></div>
           </div>
+
+          <!-- Workflow 模式拓扑预览与打包 -->
+          <div id="ws-stage-workflow" class="surface-card" hidden>
+            <div class="wf-meta">
+              <div class="verify-row">
+                <span class="k">目标平台</span>
+                <span id="ws-wf-target" class="tag ok">Dify DSL</span>
+              </div>
+              <div class="verify-row">
+                <span class="k">部署指引</span>
+                <span id="ws-wf-hint"></span>
+              </div>
+            </div>
+            <div class="section-label" style="margin-top:12px">
+              <span>实时工作流拓扑预览</span>
+              <button id="ws-wf-zip" class="btn-primary" type="button">下载工作流 .zip</button>
+            </div>
+            <div id="ws-wf-graph" class="wf-graph-stage"></div>
+            <div class="section-label" style="margin-top:12px">
+              <span>工作流文件清单</span>
+              <span id="ws-wf-file-count">0 files</span>
+            </div>
+            <div id="ws-wf-files" class="plugin-files"></div>
+          </div>
         </div>
 
         <div id="tab-check" class="tab-panel">
@@ -282,6 +323,7 @@
 <script src="assets/wb-skill.js"></script>
 <script src="assets/wb-ui.js"></script>
 <script src="assets/wb-plugin.js"></script>
+<script src="assets/wb-workflow.js"></script>
 <script src="assets/ai-client.js"></script>
 <script src="assets/browser-research.js"></script>
 <script src="assets/workshop.js"></script>

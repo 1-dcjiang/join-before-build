@@ -71,6 +71,11 @@ WORKSHOP_REQUIRED_IDS = {
     "ws-import-btn",
     "ws-import-input",
     "ws-showcase",
+    "ws-project-bar",
+    "ws-project-select",
+    "ws-project-save",
+    "ws-stage-workflow",
+    "ws-wf-graph",
 }
 EXTERNAL_REF_RE = re.compile(r"""(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
 
@@ -94,13 +99,25 @@ class TestWebContract(unittest.TestCase):
         self.assertTrue(WORKSHOP_REQUIRED_IDS.issubset(extract_html_ids(workshop_html)))
 
     def test_static_pages_have_zero_external_network_assets(self):
-        for html_file in sorted(WEB_DIR.glob("*.html")):
+        html_files = [ROOT / "index.html", *sorted(WEB_DIR.glob("*.html"))]
+        for html_file in html_files:
             text = html_file.read_text(encoding="utf-8")
             no_anchors = re.sub(r"<a\b[^>]*>", "", text, flags=re.IGNORECASE)
             self.assertIsNone(
                 EXTERNAL_REF_RE.search(no_anchors),
                 f"{html_file.name} 存在外部网络资源引用（违反零外部请求约束）",
             )
+
+    def test_workshop_html_loads_workflow_workbench_and_switcher(self):
+        workshop_html = (WEB_DIR / "workshop.html").read_text(encoding="utf-8")
+        self.assertIn('data-wb="workflow"', workshop_html)
+        self.assertIn("8 大生态", workshop_html)
+        idx_plugin = workshop_html.find("assets/wb-plugin.js")
+        idx_workflow = workshop_html.find("assets/wb-workflow.js")
+        idx_ai = workshop_html.find("assets/ai-client.js")
+        self.assertGreater(idx_plugin, -1)
+        self.assertGreater(idx_workflow, idx_plugin)
+        self.assertGreater(idx_ai, idx_workflow)
 
     def test_hosts_js_covers_all_registered_hosts(self):
         registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
@@ -1355,6 +1372,118 @@ class TestWebContract(unittest.TestCase):
             names = set(zf.namelist())
             self.assertIn("triager/agent.py", names)
             self.assertIn("triager/tools.py", names)
+
+    def test_workshop_ui_wiring_workflow_showcases_and_project_library(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        skill_path = WEB_DIR / "assets" / "wb-skill.js"
+        ui_path = WEB_DIR / "assets" / "wb-ui.js"
+        plug_path = WEB_DIR / "assets" / "wb-plugin.js"
+        wf_path = WEB_DIR / "assets" / "wb-workflow.js"
+        ws_path = WEB_DIR / "assets" / "workshop.js"
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const els = {};\n"
+            "const buttonsBySelector = { '#ws-wb-switcher .wb-btn': [], '.showcase-pill': [] };\n"
+            "function getEl(id) {\n"
+            "  if (!els[id]) {\n"
+            "    const listeners = {};\n"
+            "    els[id] = {\n"
+            "      id, value: '', textContent: '', innerHTML: '', disabled: false, checked: true, hidden: false,\n"
+            "      style: {}, className: '',\n"
+            "      classList: { toggle: () => {}, add: () => {}, remove: () => {} },\n"
+            "      setAttribute: () => {}, getAttribute: () => '',\n"
+            "      addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },\n"
+            "      trigger: (ev) => Promise.all((listeners[ev] || []).map(fn => fn({ target: els[id] }))),\n"
+            "      click: () => Promise.all((listeners.click || []).map(fn => fn({ target: els[id] })))\n"
+            "    };\n"
+            "  }\n"
+            "  return els[id];\n"
+            "}\n"
+            "const docListeners = {};\n"
+            "const mem = {};\n"
+            "const storage = { getItem: k => mem[k] || null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };\n"
+            "const downloads = [];\n"
+            "const ctx = {\n"
+            "  URL, encodeURIComponent, TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout,\n"
+            "  localStorage: storage, sessionStorage: storage,\n"
+            "  HOSTS: [{ slug: 'deepseek-harness', name: 'DSH', class: 'A', variant: 'skill_dir', target: '~/.dsh/skills/<slug>/', budget: { unit: 'chars', field: 'description', limit: 500 } }],\n"
+            "  document: {\n"
+            "    documentElement: { setAttribute: () => {} },\n"
+            "    getElementById: getEl,\n"
+            "    querySelectorAll: (sel) => buttonsBySelector[sel] || [],\n"
+            "    addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); }\n"
+            "  },\n"
+            "  location: { protocol: 'file:', hostname: '' }\n"
+            "};\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            "ctx.RBBStudioCore.downloadText = (fname, text) => { downloads.push({ fname, text }); };\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ui_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(wf_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ws_path))}, 'utf8'), ctx);\n"
+            "const clickDoc = (selMatch, val) => {\n"
+            "  const target = { closest: (sel) => sel === selMatch ? { getAttribute: () => val } : null };\n"
+            "  (docListeners.click || []).forEach(fn => fn({ target }));\n"
+            "};\n"
+            "(async () => {\n"
+            "  clickDoc('#ws-wb-switcher .wb-btn', 'workflow');\n"
+            "  const wfStageVisible = els['ws-stage-workflow'].hidden === false;\n"
+            "  const wfGraphHasSvg = els['ws-wf-graph'].innerHTML.includes('<svg');\n"
+            "  const wfHint = els['ws-wf-hint'].textContent;\n"
+            "  const results = [];\n"
+            "  for (const wb of ['skill', 'ui', 'plugin', 'workflow']) {\n"
+            "    clickDoc('#ws-wb-switcher .wb-btn', wb);\n"
+            "    for (const idx of [0, 1, 2]) {\n"
+            "      clickDoc('[data-showcase]', String(idx));\n"
+            "      await new Promise(r => setTimeout(r, 15));\n"
+            "      results.push({ wb, idx, checkHtml: els['ws-check-output'].innerHTML, status: els['ws-status'].textContent });\n"
+            "    }\n"
+            "  }\n"
+            "  // Save workflow showcase #2 to Project Library, switch to skill, then load it back\n"
+            "  await els['ws-project-save'].click();\n"
+            "  const saveStatus = els['ws-status'].textContent;\n"
+            "  const savedId = els['ws-project-select'].value;\n"
+            "  const selectHtml = els['ws-project-select'].innerHTML;\n"
+            "  clickDoc('#ws-wb-switcher .wb-btn', 'skill');\n"
+            "  els['ws-project-select'].value = savedId;\n"
+            "  await els['ws-project-select'].trigger('change');\n"
+            "  await new Promise(r => setTimeout(r, 15));\n"
+            "  const restoredWbHidden = els['ws-stage-workflow'].hidden;\n"
+            "  const restoredName = els['ws-name'].value;\n"
+            "  await els['ws-project-export'].click();\n"
+            "  await els['ws-project-delete'].click();\n"
+            "  const afterDeleteVal = els['ws-project-select'].value;\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    wfStageVisible, wfGraphHasSvg, wfHint, results,\n"
+            "    saveStatus, savedId, selectHtml, restoredWbHidden, restoredName, downloads, afterDeleteVal\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        self.assertTrue(res["wfStageVisible"])
+        self.assertTrue(res["wfGraphHasSvg"])
+        self.assertIn("Dify", res["wfHint"])
+        self.assertEqual(len(res["results"]), 12)
+        for item in res["results"]:
+            self.assertIn(">PASS<", item["checkHtml"], f"{item['wb']}[{item['idx']}] failed: {item['checkHtml']}")
+            self.assertIn("PASS", item["status"])
+        self.assertIn("已保存到本机项目库", res["saveStatus"])
+        self.assertTrue(res["savedId"])
+        self.assertIn("gha-pr-summarizer", res["selectHtml"])
+        self.assertFalse(res["restoredWbHidden"])
+        self.assertEqual(res["restoredName"], "gha-pr-summarizer")
+        self.assertEqual(res["downloads"][0]["fname"], "rbb-studio-projects.json")
+        self.assertEqual(res["afterDeleteVal"], "")
 
 
 if __name__ == "__main__":
