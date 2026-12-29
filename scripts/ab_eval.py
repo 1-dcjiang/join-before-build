@@ -35,7 +35,7 @@ if str(ROOT) not in sys.path:
 
 from compiler.canonical import normalize_lf  # noqa: E402
 
-__version__ = "1.3.6"
+__version__ = "1.3.7"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -77,6 +77,7 @@ _EXCLUDED_PAIRS = frozenset({
     ("input", "output"), ("output", "input"), ("client", "server"), ("server", "client"),
     ("read", "write"), ("write", "read"), ("day", "night"), ("yes", "no"), ("left", "right"),
     ("host", "port"), ("key", "value"), ("name", "value"), ("type", "id"), ("cla", "dco"),
+    ("join", "extend"), ("long-lived", "maintained"),
 })
 _EXCLUDED_EXT = (
     ".py", ".md", ".js", ".ts", ".json", ".yml", ".yaml", ".txt", ".csv", ".html", ".css", ".sh",
@@ -594,7 +595,8 @@ def rescore_results_file(path: Path) -> dict[str, Any]:
     data["summary"] = build_summary(cases, new_runs)
     data["metric_revision"] = (
         "对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀"
-        "（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名；markdown/text 代码围栏不计入新写代码行数；"
+        "（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名与普通英文词组（and/or、CLA/DCO、Join/Extend、long-lived/maintained 等）；"
+        "markdown/text 代码围栏不计入新写代码行数；"
         "`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。"
     )
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")

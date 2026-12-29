@@ -18,6 +18,7 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertEqual(repos, ["Breakthrough/PySceneDetect", "ffmpeg/ffmpeg", "mifi/lossless-cut", "WyattBlue/auto-editor"])
         self.assertEqual(ab.extract_repo_candidates("and/or, input/output, read/write, client/server"), [])
         self.assertEqual(ab.extract_repo_candidates("分支 feat/video-cut 和 fix/exif-cleaner，路径 pdf_files/output.pdf 或 CRC-16/CCITT-FALSE"), [])
+        self.assertEqual(ab.extract_repo_candidates("结论 Join/Extend，档位 long-lived/maintained"), [])
 
     def test_code_block_lines_counting(self):
         text = "说明\n```python\nimport os\n\n# comment\nx = 1\n```\n再来一个\n```bash\necho hi\n```\n"
