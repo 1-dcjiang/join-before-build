@@ -1,6 +1,6 @@
 ---
 name: reuse-before-build
-version: 1.3.6
+version: 1.3.7
 license: MIT
 description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、向上游提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open an upstream PR”.
 ---
@@ -39,6 +39,10 @@ Change: <what I will do in that repo / what I will call from it>
 Risk: <what breaks if it is wrong>
 ```
 
+Default to **Quick lane** for any single script, CLI utility or batch file task (PDF merge/split, EXIF stripping, JSON diff, table formatting, CSV import, dedup, subtitle shift, rename, cron helper, simple benchmark script) unless the user explicitly asks for a long-lived library, plugin, service or upstream contribution.
+
+In `Reused:`, write `<repo> (<license>, <stars>)` only when that exact metadata came from search/tool output in this conversation; if search has not been run or no search tool is available, write `Reused: unverified (no search run)` instead and put the 3 search strings in `Change:` (keep `Reused:` / `Change:` / `Risk:` on three lines, no extra headings).
+
 If nothing matched, say so in one line and name the searches you ran, so the user can see the negative result instead of trusting it.
 
 - **Exemptions:** fixing bugs, refactoring, adding functions/tests, or opening PRs inside the user's own existing codebase does NOT trigger external-repo discovery.
@@ -52,6 +56,10 @@ Follow [references/discovery-playbook.md](references/discovery-playbook.md). Thr
 - **Round 3, people**: search the candidates' issues/discussions for the same request; check Stack Overflow, Hacker News, Reddit, V2EX, Zhihu for threads pointing at a repo.
 
 Produce a shortlist of 3–6 real repos, each with: full name, stars, last commit, license, what it lacks. When fewer than 3 real candidates exist (or without network/repo access), list the exact search queries run and the 0–2 real candidates found (or a search checklist when offline), and proceed only after user confirmation — **never invent repos to pad to 3**.
+
+**Grounding rule (strict):**
+- Report an `owner/repo` slug, GitHub link, star count, commit date or license **only** if it appeared in search command/tool output in this conversation or in a repo page/metadata you actually opened in this conversation.
+- If no search tool exists in this chat, or you have not run search yet, you are **offline for candidate facts**: never write a repo slug from memory, never guess stars/dates/licenses, and never claim an unnamed repo is "actively maintained" or "MIT licensed". Output status `Unverified` with 3–5 exact search queries (GitHub qualifiers + package registry) and the command to run them (e.g. `gh search repos "<keywords>" --limit 5`).
 
 With an authenticated `gh` CLI, get the shortlist table first:
 
@@ -94,22 +102,30 @@ If rejected or ignored for long, downgrade to Extend/Fork per the verdict table.
 
 ## Step 4 — Deliver
 
-Every **full-lane** reply must contain all four parts (the quick lane uses the three-line form above):
+Every **full-lane** reply must contain all four parts (the quick lane uses the three-line form above). Follow these output rules strictly:
+
+- Write each of the four `##` parts **exactly once** as normal reply Markdown — never inside a code fence, never repeated under another heading. After `## Alternatives and risks` (and Step 5 only if it applies), **stop immediately**.
+- When offline / no search was run (Step 1 grounding rule), `What I found` has one row: `| unverified (no search run) | — | unverified | — |`; `Why this one` gives the 3–5 exact search queries/commands and `Unverified` status — no guessed candidates, no fake license or star numbers. Then give either a short conditional plan (`What I will add`: what you will check/contribute once a candidate is verified, or Build scope if private/custom) and 2 short bullets of risks. Keep the whole four-part reply within ~200 words (excluding any requested code).
+- For verified candidates only: list at most 3 rows in the table; keep bullets to 2–3 lines each; never emit empty headers or an unfilled template.
+
+Template shape (never paste this fence or repeat the headings in your reply):
 
 ```markdown
 ## What I found
 | Repo | Stars / last commit | License | Gap vs. the request |
+| <owner/repo from search, or unverified (no search run)> | ... | ... | ... |
 ## Why this one
+<fit + non-reusability reason, or Unverified + 3–5 exact search queries>
 ## What I will add (issue / PR plan)
-- Target files, change scope, test approach, expected diff size
-- Modifiability grade (green / yellow / red) with the evidence; the branch you will push; if calling upstream: seam tier, adapter file, contract-test command
+<concrete next action; branch/seam/adapter details only for verified Join/Extend>
 ## Alternatives and risks
-- Fallback if rejected; license and trademark boundaries; maintainer-activity risk
+- <fallback / license boundary>
+- <maintenance or fit risk>
 ```
 
 ## Step 5 — Record
 
-Full lane only. After the work is finished, append a stack and licence ledger to the final reply, after the four-part Step 4 deliverable. Step 4 stays unchanged; this step records what the result now depends on and what obligations travel with it.
+Full lane only, and **only after** code or a concrete contribution artefact has actually been produced in this session — skip this ledger on an initial proposal or search-only reply. After the work is finished, append a stack and licence ledger to the final reply, after the four-part Step 4 deliverable. Step 4 stays unchanged; this step records what the result now depends on and what obligations travel with it.
 
 | Component | Version | Licence (SPDX) | How used | Obligations | Source |
 |---|---|---|---|---|---|
