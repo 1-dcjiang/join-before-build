@@ -552,7 +552,7 @@ def check_skill(
                 )
 
     # Check secrets, risky shell commands, and prompt-injection patterns across shipped skill files
-    # (skip symlinks, test suites, and build/cache dirs which legitimately hold synthetic test fixtures).
+    # (skip symlinks, test suites, and build/cache dirs; packager also excludes tests/ so unscanned tests never ship).
     walked_files = iter_skill_files(root)
     scan_files = [skill_md]
     for sub in walked_files:

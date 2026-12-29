@@ -418,7 +418,9 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
 
         contrib, err3 = fetch_repository("acme/bare", fetcher=contributing_fetcher)
         self.assertIsNone(err3)
-        self.assertTrue(contrib["prs_welcome"])
+        self.assertFalse(contrib["prs_welcome"])
+        self.assertTrue(contrib["has_contributing"])
+        self.assertEqual(score_candidate(contrib, need="demo")["scores"]["contribution"], 1)
 
     def test_recheck_unavailable_and_archived_change(self):
         now = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)

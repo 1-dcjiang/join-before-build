@@ -549,7 +549,7 @@
 
     var extraReadme = "";
     if (archetype === "raycast-extension") {
-      extraReadme = "\n## 图标文件要求 (icon)\n- `package.json` 已声明 `icon: \"command-icon.png\"`、`platforms` 与 `categories`。\n- 本脚手架不包含二进制图片；请在运行 `npm run dev` / `ray develop` 或打包发布前，将一张有效的 512×512 PNG 图标保存为扩展根目录下的 `command-icon.png`，否则 Raycast 会报缺图标警告或校验失败。\n";
+      extraReadme = "\n## 图标文件要求 (icon)\n- `package.json` 已声明 `icon: \"command-icon.png\"`（Raycast 会从扩展的 `assets/` 目录解析该图标文件）、`platforms` 与 `categories`。\n- 本脚手架不包含二进制图片；请在运行 `npm run dev` / `ray develop` 或打包发布前，将一张有效的 512×512 PNG 图标保存为 `assets/command-icon.png`（位于 `assets/` 目录内，不要放在扩展根目录），否则 Raycast 会报缺图标警告或商店校验失败。\n";
     } else if (archetype === "claude-desktop-mcpb") {
       extraReadme = "\n## .mcpb 打包说明（避免双层嵌套）\n- `.mcpb` 是 ZIP 格式的 MCP Bundle，要求 `manifest.json` 与 `server.py` 直接位于压缩包根目录（不能多套一层 `<slug>/` 文件夹）。\n- 使用本工作台「下载」按钮导出的 `<slug>.mcpb` 已按根目录平铺结构生成，可直接在 Claude Desktop 中安装。\n- 若你手动解压修改后想重新打包，请在包含 `manifest.json` 的目录中运行官方打包命令：`npx @anthropic-ai/mcpb pack . <slug>.mcpb`（或 `mcpb pack .`），不要压缩外层 `<slug>/` 文件夹。\n";
     } else if (archetype === "mcp-plugin") {

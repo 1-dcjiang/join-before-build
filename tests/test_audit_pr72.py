@@ -110,7 +110,8 @@ process.stdout.write(JSON.stringify({{
         self.assertEqual(res["rayPkg"]["icon"], "command-icon.png")
         self.assertEqual(res["rayPkg"]["platforms"], ["macOS", "Windows"])
         self.assertEqual(res["rayPkg"]["categories"], ["Productivity"])
-        self.assertIn("command-icon.png", res["rayReadme"])
+        self.assertIn("assets/command-icon.png", res["rayReadme"])
+        self.assertNotIn("扩展根目录下的 `command-icon.png`", res["rayReadme"])
         self.assertIn("512", res["rayReadme"])
 
         self.assertIn("manifest.json", res["mcpbZipKeys"])
@@ -366,17 +367,30 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         self.assertNotIn("在隔离环境下执行完整流水线", js)
 
         pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-        self.assertIn("evidence-handoff.md", pages)
-        # Verify staging outcome portably (avoids Windows System32 WSL bash.exe shim)
-        self.assertIn('rm -f _site/web/evidence-handoff.md', pages)
+        # Deployment must wait for CI success on main (workflow_run), not raw push.
+        self.assertIn("workflow_run:", pages)
+        self.assertIn('workflows: ["ci"]', pages)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", pages)
+        self.assertNotIn("  push:\n    branches: [main]", pages)
+
+        # Extract actual `rm -f` exclusions from pages.yml staging script and apply THOSE rules
+        # to a freshly staged _site tree (no hardcoded unlink in the test).
+        rm_targets = re.findall(r"^\s*rm\s+-f\s+([^\s;#]+)\s*$", pages, flags=re.M)
+        self.assertIn("_site/web/evidence-handoff.md", rm_targets)
         with tempfile.TemporaryDirectory(prefix="rbb_pages_stage_") as tmp:
             t = Path(tmp)
-            stage_web = t / "_site" / "web"
-            shutil.copytree(WEB, stage_web)
-            assert "rm -f _site/web/evidence-handoff.md" in pages
-            (stage_web / "evidence-handoff.md").unlink(missing_ok=True)
-            self.assertTrue((stage_web / "workshop.html").is_file())
-            self.assertFalse((stage_web / "evidence-handoff.md").exists())
+            (t / "_site").mkdir()
+            shutil.copy(ROOT / "index.html", t / "_site" / "index.html")
+            shutil.copytree(WEB, t / "_site" / "web")
+            self.assertTrue((t / "_site" / "web" / "evidence-handoff.md").is_file())
+            for rel_target in rm_targets:
+                target = (t / rel_target).resolve()
+                self.assertTrue(target.is_relative_to(t.resolve()))
+                target.unlink(missing_ok=True)
+            self.assertTrue((t / "_site" / "web" / "workshop.html").is_file())
+            self.assertTrue((t / "_site" / "index.html").is_file())
+            for rel_target in rm_targets:
+                self.assertFalse((t / rel_target).exists())
 
 
 class TestHostPageDelegationPR72(unittest.TestCase):

@@ -251,10 +251,17 @@ def _resolve_import_from(
     return ".".join(anchor_parts)
 
 
-def _iter_source_files(root: Path, *, max_files: int | None = None) -> list[Path]:
+def _iter_source_files(
+    root: Path,
+    *,
+    max_files: int | None = None,
+    stats: dict[str, Any] | None = None,
+) -> list[Path]:
     resolved_root = root.resolve()
     limit = MAX_SCAN_FILES if max_files is None else max_files
     files: list[Path] = []
+    if stats is not None:
+        stats["truncated"] = False
     for dirpath, dirnames, filenames in os.walk(
         resolved_root,
         topdown=True,
@@ -269,6 +276,8 @@ def _iter_source_files(root: Path, *, max_files: int | None = None) -> list[Path
         )
         for fname in sorted(filenames):
             if len(files) >= limit:
+                if stats is not None:
+                    stats["truncated"] = True
                 files.sort()
                 return files
             path = cur / fname
@@ -413,9 +422,20 @@ def audit_local_repo(
         msg = f"Repository directory not found: {repo_path}"
         raise ValueError(msg)
 
-    source_files = _iter_source_files(root)
+    iter_stats: dict[str, Any] = {}
+    source_files = _iter_source_files(root, stats=iter_stats)
     signals: list[dict[str, Any]] = []
     red_flags: list[dict[str, str]] = []
+    if iter_stats.get("truncated"):
+        signals.append(
+            {
+                "check": "scan_file_limit_exceeded",
+                "severity": "yellow",
+                "file": ".",
+                "line": 1,
+                "detail": f"Source file scan capped at MAX_SCAN_FILES ({MAX_SCAN_FILES}); uninspected files prevent a green gate.",
+            }
+        )
 
     py_modules: dict[str, Path] = {}
     import_graph: dict[str, set[str]] = {}
@@ -431,8 +451,32 @@ def audit_local_repo(
 
     for path in source_files:
         rel = path.relative_to(root).as_posix()
+        try:
+            oversized = path.stat().st_size > MAX_FILE_BYTES
+        except OSError:
+            oversized = False
+        if oversized:
+            signals.append(
+                {
+                    "check": "file_size_limit_exceeded",
+                    "severity": "yellow",
+                    "file": rel,
+                    "line": 1,
+                    "detail": f"File exceeds MAX_FILE_BYTES ({MAX_FILE_BYTES}); only partial or uninspected content prevents a green gate.",
+                }
+            )
+            continue
         text = _read_text_file(path, root)
         if text is None:
+            signals.append(
+                {
+                    "check": "unreadable_source_file",
+                    "severity": "yellow",
+                    "file": rel,
+                    "line": 1,
+                    "detail": "Source file could not be read safely; uninspected file prevents a green gate.",
+                }
+            )
             continue
         lines = text.splitlines()
         total_lines += len(lines)
@@ -478,7 +522,16 @@ def audit_local_repo(
 
             try:
                 tree = ast.parse(text, filename=rel)
-            except (SyntaxError, ValueError, RecursionError):
+            except (SyntaxError, ValueError, RecursionError) as exc:
+                signals.append(
+                    {
+                        "check": "python_syntax_error",
+                        "severity": "yellow",
+                        "file": rel,
+                        "line": int(getattr(exc, "lineno", 1) or 1),
+                        "detail": f"Python file failed to parse ({type(exc).__name__}); AST checks skipped and gate cannot be green.",
+                    }
+                )
                 continue
 
             for node in ast.walk(tree):

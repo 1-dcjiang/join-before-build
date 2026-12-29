@@ -209,6 +209,8 @@ def search_repositories(
                 "default_branch": raw.get("default_branch") or "main",
             }
         )
+    if data.get("incomplete_results") is True:
+        return items, "incomplete_results"
     if cache is not None:
         cache.set("gh_search", cache_key, items)
     return items, None
@@ -280,12 +282,14 @@ def fetch_repository(
 
     issues_data, issues_err = fetcher(f"{API_BASE}/repos/{cleaned}/issues?state=open&per_page=30")
     issue_welcome: bool | str = "unavailable" if issues_err else _has_welcome_open_issue(issues_data)
-    if has_contributing is True or issue_welcome is True:
+    # Only an open issue carrying a PR-welcome label confirms PRs are welcomed;
+    # CONTRIBUTING.md presence is surfaced separately via has_contributing.
+    if issue_welcome is True:
         prs_welcome: bool | str = True
-    elif has_contributing == "unavailable" or issue_welcome == "unavailable":
-        prs_welcome = "unavailable"
-    else:
+    elif issue_welcome is False:
         prs_welcome = False
+    else:
+        prs_welcome = "unavailable"
 
     raw_lic = meta.get("license")
     lic = raw_lic if isinstance(raw_lic, dict) else {}

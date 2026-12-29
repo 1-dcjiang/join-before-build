@@ -318,7 +318,7 @@ class EvidenceService:
         search_complete: bool | None = None,
         search_failed: bool = False,
         warnings: list[str] | None = None,
-        has_ecosystem_hits: bool = False,
+        has_ecosystem_hits: bool | None = None,
     ) -> dict[str, Any]:
         if not isinstance(candidates, list) or not all(isinstance(c, dict) for c in candidates):
             msg = "`candidates` must be a list of objects"
@@ -363,7 +363,7 @@ class EvidenceService:
             if not repo:
                 continue
             try:
-                meta, err = self._gh_repo(repo, cache=self.cache)
+                meta, err = self._gh_repo(repo, cache=None)
             except ValueError:
                 continue
             if err:
@@ -734,7 +734,7 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         path = unquote(raw_url_path)
         if not self._check_origin(path):
             return
-        if not self._check_auth():
+        if path.startswith("/api/") and not self._check_auth():
             return
         if self._parse_content_length() is None:
             return
@@ -828,7 +828,7 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     search_complete=_parse_optional_bool(body, "search_complete"),
                     search_failed=_parse_bool(body, "search_failed", default=False),
                     warnings=_parse_optional_str_list(body, "warnings"),
-                    has_ecosystem_hits=_parse_bool(body, "has_ecosystem_hits", default=False),
+                    has_ecosystem_hits=_parse_optional_bool(body, "has_ecosystem_hits"),
                 )
             elif path == "/api/verify":
                 out = svc.verify(str(body.get("slug") or ""), str(body.get("text") or ""))
