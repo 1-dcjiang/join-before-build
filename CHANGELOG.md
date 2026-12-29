@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.5 — 2026-12-29
+
+收口 v1.3.4 复审报告（A3569）全部严重 / 中 / 轻项与测试补强（PR #74–#76）：
+
+- **工作区与项目库数据防丢（PR #74）**：修复「本地极速生成」点击事件对象误当 `skipConfirm` 导致不弹确认；为工作区引入 `sourceKind` 与 `nameDirty`，加载示例或已存项目后仅改目标/名称下载不再被空骨架替换、`SKILL.md` 手写 `name:` 不被无条件覆盖；中文/非 ASCII 名称 slug 加短哈希避免重名；草稿记录并恢复 `dirty`/`projectId`/来源；项目库导入超 30 上限或满库新增前弹淘汰确认并展示淘汰/改名数；保存有差异原项目先确认覆盖或另存；删文件、AI 生成/修复覆盖脏工作区、同名辅助文件覆盖均加确认；从 AI 按钮打开配置抽屉强制重读持久化表单。
+- **安装命令、测试连接与 CSP（PR #75）**：安装 zip 统一引用默认 `Downloads` 目录且文案只要求 `<repo>` 类在仓库根目录执行，消除目录矛盾；Windows `skill_dir` 复制改 `-Confirm` 询问替代 `-Force` 静默覆盖；官方 OpenAI 使用 `max_completion_tokens`、测试连接上限提至 1024（超时 30s）、Anthropic 默认 `max_tokens` 提至 16000；OpenRouter 模型更正为官方 slug `anthropic/claude-sonnet-5.6`；5 个静态页 CSP `connect-src` 增加 `http:` 支持局域网自定义网关；首页 `skill_dir` 下载 zip 内嵌 7 个 `references/*.md` 文件。
+- **判定、产物契约与后端卫生（PR #76）**：`rbb_candidates`/`discover` 返回 `has_ecosystem_hits`，`rbb_verdict`/`/api/verdict` 省略该参数时从候选自动推导且 `search_complete` 未显式为 `True` 时对 Build fail-closed；Dify 检索节点补 `retrieval_mode: "single"`、Raycast 图标说明更正为 `assets/` 目录、Python Agent 回填 `reasoning_content`；本地审计对文件数截断/超大文件/读取失败/语法错误给出 yellow 信号不再静默 `green`；打包器与检查器统一跳过 `tests/`；GitHub `incomplete_results` 不写完整缓存并计失败轮次、仅 CONTRIBUTING 不再等同 `prs_welcome`、复核绕过缓存、设 token 后静态页可访问而 API 仍鉴权；聊天保护尾段补快速档触发与升级条件；Pages 改为 CI 成功后才部署；修复三处空测试断言。
+
+- 全仓同步至 `1.3.5` 并刷新证据快照，离线测试总数为 **269 项**。
+
 ## 1.3.4 — 2026-12-29
 
 深度审核问题清单 #1–#15 全部收口（PR #70–#72），并刷新证据快照发布 `v1.3.4`：
