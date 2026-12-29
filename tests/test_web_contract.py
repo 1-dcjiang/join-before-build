@@ -66,6 +66,11 @@ WORKSHOP_REQUIRED_IDS = {
     "ws-autofix",
     "ws-download-zip",
     "ws-ui-iframe",
+    "ws-reuse-check",
+    "ws-reuse-panel",
+    "ws-import-btn",
+    "ws-import-input",
+    "ws-showcase",
 }
 EXTERNAL_REF_RE = re.compile(r"""(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
 
@@ -211,6 +216,114 @@ class TestWebContract(unittest.TestCase):
             self.assertEqual(sorted(zf.namelist()), ["demo/SKILL.md", "demo/说明.txt"])
             self.assertEqual(zf.read("demo/SKILL.md").decode("utf-8"), "# demo\n")
             self.assertEqual(zf.read("demo/说明.txt").decode("utf-8"), "中文UTF-8内容🚀")
+
+    def test_studio_core_zip_unpacker_security_and_deflate(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        text = core_path.read_text(encoding="utf-8")
+        self.assertIn("readStoredZipBytes", text)
+        self.assertIn("readZipBytes", text)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        stored_buf = io.BytesIO()
+        with zipfile.ZipFile(stored_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("demo/SKILL.md", "---\nname: demo\ndescription: ok\n---\n# demo\n")
+            zf.writestr("demo/说明.txt", "中文UTF-8内容🚀")
+            zf.writestr("../../evil.txt", "pwned")
+            zf.writestr("/abs/evil.txt", "pwned")
+            zf.writestr("demo/.env", "SECRET=12345")
+            zf.writestr("demo/token.json", '{"token":"secret"}')
+            zf.writestr("demo/bin.dat", b"abc\x00def")
+
+        deflated_buf = io.BytesIO()
+        with zipfile.ZipFile(deflated_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("my-skill/SKILL.md", "---\nname: deflated-skill\ndescription: deflate ok\n---\n# body\n")
+            zf.writestr("my-skill/references/指南.md", "压缩包测试内容 " * 40)
+
+        many_buf = io.BytesIO()
+        with zipfile.ZipFile(many_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            for idx in range(5):
+                zf.writestr(f"pkg/f{idx}.txt", f"file {idx}\n")
+
+        big_buf = io.BytesIO()
+        with zipfile.ZipFile(big_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("pkg/big.txt", "A" * 4096)
+
+        payload = {
+            "stored": list(stored_buf.getvalue()),
+            "deflated": list(deflated_buf.getvalue()),
+            "many": list(many_buf.getvalue()),
+            "big": list(big_buf.getvalue()),
+        }
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const payload = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+            "const ctx = { TextEncoder, TextDecoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "if (typeof DecompressionStream !== 'undefined') ctx.DecompressionStream = DecompressionStream;\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "(async () => {\n"
+            "  const storedRes = C.readStoredZipBytes(new Uint8Array(payload.stored));\n"
+            "  const deflatedRes = await C.readZipBytes(new Uint8Array(payload.deflated));\n"
+            "  const manyRes = await C.readZipBytes(new Uint8Array(payload.many), { maxFiles: 3 });\n"
+            "  const bigRes = await C.readZipBytes(new Uint8Array(payload.big), { maxTotalBytes: 1024 });\n"
+            "  const truncatedRes = C.readStoredZipBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]));\n"
+            "  process.stdout.write(JSON.stringify({\n"
+            "    hasDecompressionStream: typeof DecompressionStream !== 'undefined',\n"
+            "    storedRes,\n"
+            "    deflatedRes,\n"
+            "    manyRes,\n"
+            "    bigRes,\n"
+            "    truncatedWarnings: truncatedRes.warnings\n"
+            "  }));\n"
+            "})().catch(err => { console.error(err); process.exit(1); });\n"
+        )
+        proc = subprocess.run(
+            [node, "-e", script],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        res = json.loads(proc.stdout)
+
+        self.assertEqual(
+            res["storedRes"]["files"],
+            {
+                "SKILL.md": "---\nname: demo\ndescription: ok\n---\n# demo\n",
+                "说明.txt": "中文UTF-8内容🚀",
+            },
+        )
+        skipped_paths = [s["path"] for s in res["storedRes"]["skipped"]]
+        self.assertIn("../../evil.txt", skipped_paths)
+        self.assertIn("/abs/evil.txt", skipped_paths)
+        self.assertIn("demo/.env", skipped_paths)
+        self.assertIn("demo/token.json", skipped_paths)
+        self.assertIn("demo/bin.dat", skipped_paths)
+
+        self.assertTrue(res["hasDecompressionStream"], "Node DecompressionStream('deflate-raw') required")
+        self.assertEqual(
+            res["deflatedRes"]["files"],
+            {
+                "SKILL.md": "---\nname: deflated-skill\ndescription: deflate ok\n---\n# body\n",
+                "references/指南.md": "压缩包测试内容 " * 40,
+            },
+        )
+        self.assertEqual(res["deflatedRes"]["warnings"], [])
+
+        self.assertEqual(len(res["manyRes"]["files"]), 3)
+        self.assertTrue(any("maxFiles=3" in w for w in res["manyRes"]["warnings"]))
+
+        self.assertEqual(res["bigRes"]["files"], {})
+        self.assertTrue(any("maxTotalBytes=1024" in w for w in res["bigRes"]["warnings"]))
+
+        self.assertTrue(len(res["truncatedWarnings"]) >= 1)
 
     def test_skill_workbench_js_runtime_contracts(self):
         core_path = WEB_DIR / "assets" / "studio-core.js"
