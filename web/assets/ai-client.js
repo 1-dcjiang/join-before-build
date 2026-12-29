@@ -685,7 +685,7 @@
       return common.concat([
         "",
         "Workbench: AI Agent & Automation Workflow (" + arch + ").",
-        "- Emit valid, directly importable workflow files for `" + arch + "` (`workflow.yml` + `prompt.md` for `dify-dsl`; `workflow.json` with `active: false` for `n8n-workflow`; `bot-config.json` + `system-prompt.md` + `workflow-spec.md` for `coze-bot`; `.github/workflows/ai-assistant.yml` + `scripts/run_task.py` for `github-action-ai`; `agent.py` + `tools.py` + `tests/test_agent.py` for `python-agent`), plus `README.md`.",
+        "- Emit valid, directly importable workflow files for `" + arch + "` (`workflow.yml` + `prompt.md` for `dify-dsl`; `workflow.json` with `active: false` for `n8n-workflow`; `bot-config.json` (structured reference config for manual Coze Studio entry, NOT a one-click official import file) + `system-prompt.md` + `workflow-spec.md` for `coze-bot`; `.github/workflows/ai-assistant.yml` + `scripts/run_task.py` for `github-action-ai`; `agent.py` + `tools.py` + `tests/test_agent.py` for `python-agent`), plus `README.md`.",
         "- Never hardcode API keys or secrets: use empty `environment_variables: []` placeholders, `${{ secrets.LLM_API_KEY }}`, or `os.environ` lookups.",
         "- For `github-action-ai`, declare least-privilege `permissions:`, bind `${{ github.event.* }}` via `env:` instead of interpolating inside `run:`, and never pipe `curl`/`wget` into `sh`.",
         "- For `python-agent`, use pure Python stdlib (`urllib.request`) with an explicit tool allowlist and zero `eval`/`exec`/`shell=True`."

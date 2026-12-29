@@ -379,8 +379,11 @@
     } else if (archetype === "mcp-plugin") {
       var toolName = slug.replace(/-/g, "_") + "_run";
       files["server.py"] = buildStdioMcpServerPy(slug, toolName, goal);
-      var mcpCfg = { mcpServers: {} };
-      mcpCfg.mcpServers[slug] = { command: "python", args: ["server.py"], env: {} };
+      var mcpCfg = {
+        _comment: "占位说明：请将 mcpServers." + slug + ".args[0] 中的 /path/to/<slug>/server.py 替换为本机 server.py 的绝对路径后，再将 mcpServers 对象合并进客户端 MCP 配置。",
+        mcpServers: {}
+      };
+      mcpCfg.mcpServers[slug] = { command: "python", args: ["/path/to/<slug>/server.py"], env: {} };
       files["mcp.config.json"] = JSON.stringify(mcpCfg, null, 2) + "\n";
     } else if (archetype === "vscode-extension") {
       files["package.json"] = JSON.stringify({
@@ -448,6 +451,9 @@
         description: goal,
         author: "rbb-studio",
         license: license,
+        icon: "command-icon.png",
+        platforms: ["macOS", "Windows"],
+        categories: ["Productivity"],
         scripts: {
           dev: "ray develop",
           build: "ray build -e dist",
@@ -527,7 +533,7 @@
     } else {
       files["openapi.json"] = JSON.stringify({
         openapi: "3.0.3", info: { title: title, version: "0.1.0", description: goal },
-        servers: [{ url: "https://api.example.com/v1" }],
+        servers: [{ url: "https://api.example.com/v1", description: "占位域名（示例地址，非真实服务）：部署或导入前请替换为你的真实后端 API 根地址" }],
         paths: {
           "/run": {
             post: {
@@ -538,10 +544,20 @@
           }
         }
       }, null, 2) + "\n";
-      files["tool-guide.md"] = "# " + title + " (Dify / Coze Tool Guide)\n\n1. 复制 `openapi.json` 内容。\n2. 在 Dify「自定义工具」或 Coze「新建插件」导入 Schema。\n3. 调用 `/run` 端点测试。\n";
+      files["tool-guide.md"] = "# " + title + " (Dify / Coze Tool Guide)\n\n1. **替换占位域名**：`openapi.json` 中 `servers[0].url` 的 `https://api.example.com/v1` 为占位域名（非真实接口），请先改为你的真实后端服务根地址。\n2. 复制修改后的 `openapi.json` 内容。\n3. 在 Dify「自定义工具」或 Coze「新建插件」导入 Schema。\n4. 在后端服务运行且网络可达后调用 `/run` 端点测试。\n";
     }
 
-    files["README.md"] = "# " + title + "\n\n> Ecosystem: `" + archetype + "` · License: `" + license + "`\n\n" + goal + "\n\n## Install\n- Target: `" + resolved.targetPath + "`\n- Hint: " + resolved.installHint + "\n";
+    var extraReadme = "";
+    if (archetype === "raycast-extension") {
+      extraReadme = "\n## 图标文件要求 (icon)\n- `package.json` 已声明 `icon: \"command-icon.png\"`、`platforms` 与 `categories`。\n- 本脚手架不包含二进制图片；请在运行 `npm run dev` / `ray develop` 或打包发布前，将一张有效的 512×512 PNG 图标保存为扩展根目录下的 `command-icon.png`，否则 Raycast 会报缺图标警告或校验失败。\n";
+    } else if (archetype === "claude-desktop-mcpb") {
+      extraReadme = "\n## .mcpb 打包说明（避免双层嵌套）\n- `.mcpb` 是 ZIP 格式的 MCP Bundle，要求 `manifest.json` 与 `server.py` 直接位于压缩包根目录（不能多套一层 `<slug>/` 文件夹）。\n- 使用本工作台「下载」按钮导出的 `<slug>.mcpb` 已按根目录平铺结构生成，可直接在 Claude Desktop 中安装。\n- 若你手动解压修改后想重新打包，请在包含 `manifest.json` 的目录中运行官方打包命令：`npx @anthropic-ai/mcpb pack . <slug>.mcpb`（或 `mcpb pack .`），不要压缩外层 `<slug>/` 文件夹。\n";
+    } else if (archetype === "mcp-plugin") {
+      extraReadme = "\n## 配置路径占位提醒\n- `mcp.config.json` 中 `args[0]` 的 `/path/to/<slug>/server.py` 是显式占位路径，`_comment` 字段也说明了这一点；合并到客户端配置前请务必替换为本机 `server.py` 的绝对路径（否则客户端会报找不到文件）。\n";
+    } else if (archetype === "dify-coze-tool") {
+      extraReadme = "\n## 占位服务地址提醒\n- `openapi.json` 的 `servers[0].url` 为 `https://api.example.com/v1`（**示例占位域名**，不会返回真实结果），导入平台前请先替换为你的真实 API 服务地址。\n";
+    }
+    files["README.md"] = "# " + title + "\n\n> Ecosystem: `" + archetype + "` · License: `" + license + "`\n\n" + goal + "\n\n## Install\n- Target: `" + resolved.targetPath + "`\n- Hint: " + resolved.installHint + "\n" + extraReadme;
     return { slug: slug, archetype: archetype, targetPath: resolved.targetPath, installHint: resolved.installHint, files: files };
   }
 
@@ -889,9 +905,12 @@
   function buildZipFiles(slug, filesInput) {
     var s = slugify(slug || "my-plugin");
     var files = normalizeFiles(filesInput);
+    var arch = detectArchetype(files);
     var out = {};
     Object.keys(files).forEach(function (rel) {
-      var zipPath = sanitizeRelPath(s + "/" + rel);
+      // .mcpb bundles require manifest.json at archive root (no extra <slug>/ nesting).
+      var targetRel = arch === "claude-desktop-mcpb" ? rel : (s + "/" + rel);
+      var zipPath = sanitizeRelPath(targetRel);
       if (!zipPath) return;
       out[zipPath] = files[rel];
     });

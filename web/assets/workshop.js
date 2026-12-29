@@ -115,6 +115,7 @@
     workflow: createInitialState("workflow")
   };
   var currentProjectId = "";
+  var drawerReturnFocusEl = null;
 
   function getEngine(wbId) {
     if (wbId === "ui") return UIWB;
@@ -134,6 +135,7 @@
       archetype: arch,
       filesArchetype: arch,
       dirty: false,
+      metaDirty: false,
       name: meta.defaultName,
       license: "MIT",
       goal: meta.defaultGoal,
@@ -512,6 +514,7 @@
     st.archetype = preset.archetype;
     st.filesArchetype = preset.archetype;
     st.dirty = false;
+    st.metaDirty = false;
     st.name = preset.name;
     st.license = preset.license || "MIT";
     st.goal = preset.goal;
@@ -580,10 +583,10 @@
       var active = rel === st.activeFile;
       var activeCls = active ? " active" : "";
       var canDel = keys.length > 1;
-      return '<button type="button" class="file-tab' + activeCls + '" data-file="' + esc(rel) + '" role="tab" aria-selected="' + (active ? "true" : "false") + '">' +
-        '<span>' + esc(rel) + '</span>' +
-        (canDel ? '<span class="file-del" data-del-file="' + esc(rel) + '" title="移除文件">×</span>' : '') +
-      '</button>';
+      return '<div class="file-tab' + activeCls + '" role="presentation">' +
+        '<button type="button" class="file-tab-btn' + activeCls + '" data-file="' + esc(rel) + '" role="tab" aria-selected="' + (active ? "true" : "false") + '">' + esc(rel) + '</button>' +
+        (canDel ? '<button type="button" class="file-del" data-del-file="' + esc(rel) + '" title="移除文件" aria-label="移除文件 ' + esc(rel) + '">×</button>' : '') +
+      '</div>';
     }).join("");
     el("ws-editor").value = st.files[st.activeFile] || "";
   }
@@ -631,10 +634,10 @@
         } else if (used > h.limit) {
           status = "warn";
         }
-        return '<div class="radar-cell" data-pick-host="' + esc(h.slug) + '">' +
-          '<div class="r-head"><span>' + esc(h.label) + '</span><span class="radar-dot ' + status + '"></span></div>' +
-          '<div class="r-sub">' + esc(used) + ' / ' + esc(h.limit) + '</div>' +
-        '</div>';
+        return '<button type="button" class="radar-cell" data-pick-host="' + esc(h.slug) + '" aria-label="切换编译目标 ' + esc(h.label) + '">' +
+          '<span class="r-head"><span>' + esc(h.label) + '</span><span class="radar-dot ' + status + '" aria-hidden="true"></span></span>' +
+          '<span class="r-sub">' + esc(used) + ' / ' + esc(h.limit) + '</span>' +
+        '</button>';
       }).join("");
     } else if (activeWb === "ui") {
       var hasCdn = UIWB ? !UIWB.lint(st.files, { strict: false }).issues.some(function (i) { return i.code === "EXTERNAL_CDN_ASSET"; }) : true;
@@ -694,10 +697,10 @@
       var content = files[rel] || "";
       var bytes = Core ? Core.utf8Bytes(content).length : content.length;
       var sha = Core ? Core.sha256Hex(content).slice(0, 10) : "";
-      return '<div class="plugin-file-row" data-jump-file="' + esc(rel) + '">' +
+      return '<button type="button" class="plugin-file-row" data-jump-file="' + esc(rel) + '" aria-label="查看文件 ' + esc(rel) + '">' +
         '<span class="pf-name">' + esc(rel) + '</span>' +
         '<span class="pf-meta">' + esc(bytes) + ' bytes' + (sha ? (' · sha256:' + esc(sha)) : '') + '</span>' +
-      '</div>';
+      '</button>';
     }).join("");
   }
 
@@ -986,9 +989,9 @@
     return runSandboxForWb(activeWb, strict);
   }
 
-  function runLocalGenerate() {
+  function runLocalGenerate(skipConfirm) {
     var st = wbState[activeWb];
-    if (!confirmIfDirty(st, "本地极速生成将按当前元信息重建并替换工作区文件")) return;
+    if (!skipConfirm && !confirmIfDirty(st, "本地极速生成将按当前元信息重建并替换工作区文件")) return;
     bumpWorkspaceEpoch();
     syncActiveEditorToState();
     st = wbState[activeWb];
@@ -1004,6 +1007,7 @@
     st.files = sc.files || {};
     st.filesArchetype = st.archetype;
     st.dirty = false;
+    st.metaDirty = false;
     st.lastCheck = null;
     st.lastSandbox = null;
     lintReqSeq += 1;
@@ -1057,9 +1061,25 @@
     });
   }
 
+  function drawerFocusable() {
+    var drawer = el("ws-config-drawer");
+    if (!drawer || typeof drawer.querySelectorAll !== "function") return [];
+    var list = drawer.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]");
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].hidden) out.push(list[i]);
+    }
+    return out;
+  }
+
   function openConfigDrawer(tabId, notice) {
+    var drawer = el("ws-config-drawer");
+    var wasHidden = drawer && drawer.hidden;
+    if (wasHidden && typeof document !== "undefined") {
+      drawerReturnFocusEl = document.activeElement || null;
+    }
     el("ws-drawer-backdrop").hidden = false;
-    el("ws-config-drawer").hidden = false;
+    if (drawer) drawer.hidden = false;
     if (el("ws-config-btn")) el("ws-config-btn").setAttribute("aria-expanded", "true");
     activateDrawerTab(tabId || "byok");
     if (notice) {
@@ -1067,12 +1087,24 @@
       stEl.textContent = notice;
       stEl.className = "cfg-status err";
     }
+    if (wasHidden) {
+      var focusables = drawerFocusable();
+      var target = focusables.length ? focusables[0] : el("cfg-base-url");
+      if (target && typeof target.focus === "function") target.focus();
+    }
   }
 
   function closeConfigDrawer() {
+    var drawer = el("ws-config-drawer");
+    var wasOpen = Boolean(drawer && !drawer.hidden);
     el("ws-drawer-backdrop").hidden = true;
-    el("ws-config-drawer").hidden = true;
+    if (drawer) drawer.hidden = true;
     if (el("ws-config-btn")) el("ws-config-btn").setAttribute("aria-expanded", "false");
+    if (wasOpen) {
+      var ret = (drawerReturnFocusEl && typeof drawerReturnFocusEl.focus === "function") ? drawerReturnFocusEl : el("ws-config-btn");
+      drawerReturnFocusEl = null;
+      if (ret && typeof ret.focus === "function") ret.focus();
+    }
   }
 
   function activateDrawerTab(tabId) {
@@ -1989,10 +2021,62 @@
     });
   }
 
+  function syncSkillFrontmatterName(text, slug) {
+    var raw = String(text || "");
+    var m = /^(\uFEFF?---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/.exec(raw);
+    if (!m) return raw;
+    var body = m[2];
+    if (/^name\s*:\s*.*$/m.test(body)) {
+      body = body.replace(/^name\s*:\s*.*$/m, "name: " + slug);
+    } else {
+      body = "name: " + slug + "\n" + body;
+    }
+    return m[1] + body + m[3] + raw.slice(m[0].length);
+  }
+
+  function syncMetaBeforeExport(st, meta) {
+    var note = "";
+    var slug = slugify(st.name, meta.defaultName);
+    var eng = getEngine(activeWb);
+    if (st.metaDirty && !st.dirty && eng && typeof eng.scaffold === "function") {
+      var sc = eng.scaffold({
+        name: st.name || meta.defaultName,
+        goal: st.goal || meta.defaultGoal,
+        archetype: st.archetype,
+        license: st.license || "MIT"
+      });
+      st.files = sc.files || st.files;
+      st.filesArchetype = st.archetype;
+      st.targetPath = sc.targetPath || "";
+      st.installHint = sc.installHint || "";
+      if (!Object.prototype.hasOwnProperty.call(st.files, st.activeFile)) {
+        st.activeFile = Object.prototype.hasOwnProperty.call(st.files, meta.defaultFile) ? meta.defaultFile : (Object.keys(st.files)[0] || meta.defaultFile);
+      }
+      st.dirty = false;
+      note = "名称/目标在生成后有调整，下载前已自动按最新元信息刷新骨架";
+    } else if (st.metaDirty) {
+      note = "已同步 SKILL.md 的 name 字段与压缩包前缀；因文件有手动编辑，未自动重生成内容";
+    }
+    st.metaDirty = false;
+    if (st.files && st.files["SKILL.md"] != null) {
+      st.files["SKILL.md"] = syncSkillFrontmatterName(st.files["SKILL.md"], slug);
+      if (st.activeFile === "SKILL.md" && el("ws-editor")) {
+        el("ws-editor").value = st.files["SKILL.md"];
+      }
+    }
+    if (note) {
+      renderFileTabs();
+      updateMetersAndLiveViews();
+      if (activeWb === "ui") refreshUiPreview();
+    }
+    return note;
+  }
+
   function downloadCurrentZip() {
     if (!Core) return;
     syncActiveEditorToState();
     var st = wbState[activeWb];
+    var metaNote = syncMetaBeforeExport(st, WORKBENCH_META[activeWb]);
     var slug = slugify(st.name, WORKBENCH_META[activeWb].defaultName);
     var zipMap = {};
     if (activeWb === "ui" && UIWB && typeof UIWB.buildZipFiles === "function") {
@@ -2018,8 +2102,11 @@
       return;
     }
     var blob = Core.createZipBlob(zipMap);
-    Core.downloadBlob(slug + "-" + activeWb + ".zip", blob);
-    setStatus("已打包下载 " + slug + "-" + activeWb + ".zip（共 " + fileCount + " 个文件）。", "ok");
+    var downloadName = (activeWb === "plugin" && st.archetype === "claude-desktop-mcpb")
+      ? (slug + ".mcpb")
+      : (slug + "-" + activeWb + ".zip");
+    Core.downloadBlob(downloadName, blob);
+    setStatus("已打包下载 " + downloadName + "（共 " + fileCount + " 个文件）。" + (metaNote ? (" " + metaNote + "。") : ""), "ok");
   }
 
   /* ── Delegated Click Handlers ── */
@@ -2055,18 +2142,16 @@
       syncActiveEditorToState();
       var tid = tplBtn.getAttribute("data-tpl");
       var curSt = wbState[activeWb];
+      if (curSt.archetype === tid && !curSt.dirty) return;
+      if (curSt.dirty && !confirmIfDirty(curSt, "切换模板将按新模板重新生成并替换当前修改过的文件")) {
+        renderArchetypes();
+        el("ws-template").value = curSt.archetype;
+        return;
+      }
       curSt.archetype = tid;
       el("ws-template").value = tid;
-      document.querySelectorAll(".tpl-card").forEach(function (c) {
-        var on = c === tplBtn;
-        c.classList.toggle("active", on);
-        c.setAttribute("aria-pressed", on ? "true" : "false");
-      });
-      if ((activeWb === "plugin" || activeWb === "workflow") && !curSt.dirty) {
-        runLocalGenerate();
-      } else {
-        updateMetersAndLiveViews();
-      }
+      runLocalGenerate(true);
+      renderArchetypes();
       return;
     }
 
@@ -2087,7 +2172,7 @@
       return;
     }
 
-    var fileTab = e.target.closest ? e.target.closest(".file-tab") : null;
+    var fileTab = e.target.closest ? e.target.closest(".file-tab-btn") : null;
     if (fileTab) {
       syncActiveEditorToState();
       var tabFile = fileTab.getAttribute("data-file");
@@ -2196,16 +2281,19 @@
   /* ── Direct Element Bindings ── */
   el("ws-name").addEventListener("input", function () {
     wbState[activeWb].name = el("ws-name").value;
+    wbState[activeWb].metaDirty = true;
     el("ws-slug-preview").textContent = "slug: " + slugify(el("ws-name").value, WORKBENCH_META[activeWb].defaultName);
     if (activeWb === "plugin") renderPluginOverview();
   });
 
   el("ws-license").addEventListener("input", function () {
     wbState[activeWb].license = el("ws-license").value;
+    wbState[activeWb].metaDirty = true;
   });
 
   el("ws-goal").addEventListener("input", function () {
     wbState[activeWb].goal = el("ws-goal").value;
+    wbState[activeWb].metaDirty = true;
   });
 
   el("ws-editor").addEventListener("input", updateMetersAndLiveViews);
@@ -2347,6 +2435,7 @@
     if (!Core) return;
     syncActiveEditorToState();
     var st = wbState.skill;
+    syncMetaBeforeExport(st, WORKBENCH_META.skill);
     var hostSlug = el("ws-target-host").value || "deepseek-harness";
     var hostObj = findHost(hostSlug) || { slug: hostSlug, name: hostSlug, variant: "skill_dir", target: hostSlug };
     var compiled = SkillWB.compileForHost(st.files["SKILL.md"] || "", hostObj, st.files);
@@ -2477,6 +2566,7 @@
     if (validArch) st.archetype = proj.archetype;
     st.filesArchetype = st.archetype;
     st.dirty = false;
+    st.metaDirty = false;
     st.name = proj.name || WORKBENCH_META[targetWb].defaultName;
     st.license = proj.license || "MIT";
     st.goal = proj.goal || "";
@@ -2585,7 +2675,32 @@
   el("ws-config-close").addEventListener("click", closeConfigDrawer);
   el("ws-drawer-backdrop").addEventListener("click", closeConfigDrawer);
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closeConfigDrawer();
+    var drawer = el("ws-config-drawer");
+    var isOpen = Boolean(drawer && !drawer.hidden);
+    if (e.key === "Escape") {
+      if (isOpen) {
+        if (e.preventDefault) e.preventDefault();
+        closeConfigDrawer();
+      }
+      return;
+    }
+    if (e.key === "Tab" && isOpen) {
+      var focusables = drawerFocusable();
+      if (!focusables.length) return;
+      var first = focusables[0], last = focusables[focusables.length - 1];
+      var active = document.activeElement;
+      var inside = typeof drawer.contains === "function" ? drawer.contains(active) : Boolean(active);
+      if (!inside) {
+        if (e.preventDefault) e.preventDefault();
+        if (first && typeof first.focus === "function") first.focus();
+      } else if (e.shiftKey && active === first) {
+        if (e.preventDefault) e.preventDefault();
+        if (last && typeof last.focus === "function") last.focus();
+      } else if (!e.shiftKey && active === last) {
+        if (e.preventDefault) e.preventDefault();
+        if (first && typeof first.focus === "function") first.focus();
+      }
+    }
   });
 
   el("cfg-save").addEventListener("click", function () {
@@ -2639,7 +2754,7 @@
   defaultCheckHtml = (el("ws-check-output") && el("ws-check-output").innerHTML) ||
     '<p class="empty" style="padding:12px 0;margin:0">点击左侧「校验」运行当前工作台的结构化质量与安全门禁。</p>';
   defaultSandboxHtml = (el("ws-sandbox-output") && el("ws-sandbox-output").innerHTML) ||
-    '<p class="empty" style="padding:12px 0;margin:0">点击左侧「沙箱试运行」在隔离环境下执行完整流水线核验。</p>';
+    '<p class="empty" style="padding:12px 0;margin:0">点击左侧「沙箱试运行」进行静态检查与离线模拟演练（不执行外部代码）。</p>';
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("beforeunload", function () {
       if (draftSaveTimer) {

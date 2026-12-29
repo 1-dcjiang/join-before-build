@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **深度审核修复批次 3（PR #72 · #6/#7/#11/#13/#14）**：
+  - 产物导入/运行契约对齐：n8n OpenAI 节点改用 `modelId`（resource locator）与 `messages.values` 合法参数结构；Dify LLM 节点补齐 `model.mode: "chat"` 与 `context`，内置知识库检索示例补 `dataset_ids: []` 并在 README 明确提示需手动绑定知识库；Coze `bot-config.json` 与页面提示诚实标注为「结构化参考配置（需在 Coze Studio 手动对照填写）」；Raycast `package.json` 补齐 `icon`/`platforms`/`categories` 并说明 512×512 图标要求；MCP `mcp.config.json` 使用显式 `/path/to/<slug>/server.py` 占位路径与 `_comment` 注释；OpenAPI 标注占位域名；`.mcpb` 包消除 `<slug>/` 双层目录嵌套（下载即为根目录平铺的 `.mcpb`）并补充 `mcpb pack` 说明；Python Agent `agent.py` 实现真实的 `tool_calls` 解析、工具执行与结果回填循环并新增离线单测；`single-file-app` 微应用实现真实 `localStorage` 持久化与实时搜索过滤。
+  - 模板与导出同步：4 个工作台在干净态点击模板卡片均自动刷新骨架（脏态弹确认）；追踪 `metaDirty`，下载前若元信息已改则自动刷新干净骨架或保留手改内容并同步 `SKILL.md` frontmatter `name:` 与压缩包前缀。
+  - 可访问性与入口：文件删除 ×、文件标签、宿主雷达格与文件树行改为语义化 `<button type="button">`（消除按钮嵌套）；配置抽屉支持打开聚焦首控件、`Tab`/`Shift+Tab` 焦点循环、`Escape` 关闭并归还焦点给触发按钮；浅色主题 `--amber: #b45309`、`--emerald: #047857` 满足 WCAG AA 4.5:1；小白版恢复「先查开源复用」按钮并取消移动端「产物对比 / 证据台」导航隐藏。
+  - 文案与发布卫生：「沙箱试运行」说明改为「静态检查与离线模拟演练（不执行外部代码）」；GitHub Pages staging 显式排除内部草稿 `web/evidence-handoff.md`。
+
 - **深度审核修复批次 2（PR #71 · #4/#5/#8/#9/#12）**：
   - 模型预设与 temperature：DeepSeek / OpenAI / Anthropic / Gemini / OpenRouter 预设与工作流骨架默认模型同步更新为 2026-12 核实型号（`deepseek-flash`、`gpt-5.4-mini`、`claude-sonnet-5-6`、`gemini-3.8-flash` 等）；`buildRequest` 与生成/修复/测试连接默认省略 `temperature`，仅在调用方或配置显式传入时携带，避免 Claude 5.x HTTP 400。Ollama 说明补充 `OLLAMA_ORIGINS=https://1-dcjiang.github.io`。
   - 安装命令：改为基于本页下载的 `<slug>-rbb-pack.zip` 解压落位（POSIX `unzip` + `cp -i`，PowerShell `Expand-Archive`），替换 `<repo>` 字面占位符并处理 `~` / `%USERPROFILE%` 展开；`AGENTS.md`/`CLAUDE.md` 等共享规则改用防覆盖追加（`>>` / `Add-Content`）并附覆写风险提示；宿主选型页顶部新增 GitHub 仓库与 Latest Releases 直达链接。
