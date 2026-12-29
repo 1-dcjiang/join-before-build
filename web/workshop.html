@@ -62,6 +62,10 @@
         </div>
         <input id="ws-template" type="hidden" value="workflow-skill">
         <div id="ws-archetypes" class="tpl-grid"></div>
+        <div class="showcase-row">
+          <span class="showcase-label">一键示例</span>
+          <div id="ws-showcase" class="showcase-pills"></div>
+        </div>
       </div>
 
       <div class="pane-section">
@@ -78,10 +82,12 @@
             <input id="ws-goal" class="studio-input" type="text" placeholder="一句话描述目标、核心功能与触发条件…" style="flex:1">
           </div>
           <div class="field-row gen-row">
+            <button id="ws-reuse-check" class="btn-ghost" type="button">先查开源复用</button>
             <button id="ws-generate" class="btn-secondary" type="button">本地极速生成</button>
             <button id="ws-ai-generate" class="btn-primary" type="button">AI 一句话生成</button>
           </div>
         </div>
+        <div id="ws-reuse-panel" class="reuse-panel" hidden></div>
       </div>
 
       <div class="pane-section">
@@ -94,6 +100,8 @@
 
         <div class="file-bar">
           <div id="ws-file-tabs" class="file-tabs" role="tablist" aria-label="项目文件"></div>
+          <button id="ws-import-btn" class="file-add-btn" type="button" title="导入本地文件或 .zip 压缩包">导入文件 / .zip</button>
+          <input id="ws-import-input" type="file" hidden multiple accept=".zip,.md,.html,.htm,.css,.js,.json,.py,.txt,.mdc,.yaml,.yml">
           <button id="ws-add-file" class="file-add-btn" type="button" title="新建项目文件">+ 新建文件</button>
         </div>
 
@@ -275,6 +283,7 @@
 <script src="assets/wb-ui.js"></script>
 <script src="assets/wb-plugin.js"></script>
 <script src="assets/ai-client.js"></script>
+<script src="assets/browser-research.js"></script>
 <script src="assets/workshop.js"></script>
 </body>
 </html>

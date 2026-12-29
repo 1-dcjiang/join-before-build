@@ -243,6 +243,434 @@
     return new Blob([createZipBytes(fileMap)], { type: "application/zip" });
   }
 
+  /* ── Pure-JS ZIP Unpacker (Store method 0 + async Deflate method 8) ── */
+  function utf8Decode(bytes) {
+    var arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+    if (typeof TextDecoder !== "undefined") {
+      return new TextDecoder("utf-8", { fatal: false }).decode(arr);
+    }
+    var out = "";
+    var i = 0;
+    while (i < arr.length) {
+      var b0 = arr[i++];
+      if (b0 < 0x80) {
+        out += String.fromCharCode(b0);
+      } else if ((b0 & 0xe0) === 0xc0 && i < arr.length) {
+        var b1 = arr[i++];
+        out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+      } else if ((b0 & 0xf0) === 0xe0 && i + 1 < arr.length) {
+        var c1 = arr[i++];
+        var c2 = arr[i++];
+        out += String.fromCharCode(((b0 & 0x0f) << 12) | ((c1 & 0x3f) << 6) | (c2 & 0x3f));
+      } else if ((b0 & 0xf8) === 0xf0 && i + 2 < arr.length) {
+        var d1 = arr[i++];
+        var d2 = arr[i++];
+        var d3 = arr[i++];
+        var cp = ((b0 & 0x07) << 18) | ((d1 & 0x3f) << 12) | ((d2 & 0x3f) << 6) | (d3 & 0x3f);
+        cp -= 0x10000;
+        out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+      } else {
+        out += "\ufffd";
+      }
+    }
+    return out;
+  }
+
+  function toUint8Array(input) {
+    if (input instanceof Uint8Array) return input;
+    if (input instanceof ArrayBuffer) return new Uint8Array(input);
+    if (ArrayBuffer.isView && ArrayBuffer.isView(input)) {
+      return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    }
+    return new Uint8Array(input || 0);
+  }
+
+  function isSensitiveZipPath(cleanPath) {
+    var segs = String(cleanPath || "").split("/");
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i].toLowerCase();
+      if (seg === ".git" || seg === ".ssh") return true;
+    }
+    var base = segs[segs.length - 1].toLowerCase();
+    if (!base) return false;
+    if (base === ".env" || base.indexOf(".env.") === 0) return true;
+    if (/\.(?:pem|key)$/.test(base)) return true;
+    if (
+      base === "token.json" ||
+      base === ".mcp.json" ||
+      base === "settings.local.json" ||
+      base === ".npmrc" ||
+      base === ".pypirc" ||
+      base === ".netrc"
+    ) {
+      return true;
+    }
+    if (/^service-account.*\.json$/.test(base)) return true;
+    return false;
+  }
+
+  function hasNulByte(bytes) {
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] === 0) return true;
+    }
+    return false;
+  }
+
+  function stripSingleCommonRoot(filesMap) {
+    var keys = Object.keys(filesMap);
+    if (!keys.length) return filesMap;
+    var firstSlash = keys[0].indexOf("/");
+    if (firstSlash <= 0) return filesMap;
+    var prefix = keys[0].slice(0, firstSlash + 1);
+    for (var i = 1; i < keys.length; i++) {
+      if (keys[i].indexOf(prefix) !== 0) return filesMap;
+    }
+    var stripped = {};
+    for (var j = 0; j < keys.length; j++) {
+      var rel = keys[j].slice(prefix.length);
+      if (rel) stripped[rel] = filesMap[keys[j]];
+    }
+    return stripped;
+  }
+
+  function classifyZipEntryPath(rawName) {
+    var raw = String(rawName == null ? "" : rawName);
+    if (!raw) return { skipPath: "", skipReason: "empty filename" };
+    if (raw.indexOf("\0") !== -1) {
+      return { skipPath: raw.replace(/\0/g, "\\0"), skipReason: "unsafe path (NUL byte)" };
+    }
+    if (/(?:^|[\/\\])\.\.?(?:[\/\\]|$)/.test(raw)) {
+      return { skipPath: raw, skipReason: "unsafe path traversal" };
+    }
+    if (/^[\/\\]/.test(raw)) {
+      return { skipPath: raw, skipReason: "unsafe absolute path (leading slash)" };
+    }
+    if (/^[A-Za-z]:/.test(raw)) {
+      return { skipPath: raw, skipReason: "unsafe drive prefix" };
+    }
+    if (/[\/\\]$/.test(raw)) {
+      return { isDir: true };
+    }
+    var cleanPath = sanitizeZipPath(raw);
+    if (!cleanPath) {
+      return { skipPath: raw, skipReason: "unsafe path" };
+    }
+    if (isSensitiveZipPath(cleanPath)) {
+      return { skipPath: cleanPath, skipReason: "sensitive file" };
+    }
+    return { cleanPath: cleanPath };
+  }
+
+  function parseZipEntries(bytes, warnings) {
+    if (bytes.length < 22) {
+      warnings.push("ZIP archive is truncated or empty");
+      return null;
+    }
+    var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var minPos = Math.max(0, bytes.length - 22 - 65535);
+    var eocdPos = -1;
+    var fallbackPos = -1;
+    for (var pos = bytes.length - 22; pos >= minPos; pos--) {
+      if (view.getUint32(pos, true) === 0x06054b50) {
+        var commentLen = view.getUint16(pos + 20, true);
+        if (pos + 22 + commentLen === bytes.length) {
+          eocdPos = pos;
+          break;
+        }
+        if (fallbackPos === -1 && pos + 22 + commentLen <= bytes.length) {
+          fallbackPos = pos;
+        }
+      }
+    }
+    if (eocdPos === -1) eocdPos = fallbackPos;
+    if (eocdPos === -1) {
+      warnings.push("Invalid ZIP: End-of-Central-Directory (EOCD) not found");
+      return null;
+    }
+
+    var diskNum = view.getUint16(eocdPos + 4, true);
+    var cdDisk = view.getUint16(eocdPos + 6, true);
+    var cdEntriesDisk = view.getUint16(eocdPos + 8, true);
+    var cdEntries = view.getUint16(eocdPos + 10, true);
+    var cdSize = view.getUint32(eocdPos + 12, true);
+    var cdOffset = view.getUint32(eocdPos + 16, true);
+
+    if (cdEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+      warnings.push("ZIP64 archives are not supported");
+      return null;
+    }
+    if (diskNum !== 0 || cdDisk !== 0 || cdEntries !== cdEntriesDisk) {
+      warnings.push("Multi-disk ZIP archives are not supported");
+      return null;
+    }
+    var cdEnd = cdOffset + cdSize;
+    if (cdOffset < 0 || cdSize < 0 || cdEnd > eocdPos || cdEnd > bytes.length) {
+      warnings.push("Malformed ZIP: Central Directory bounds out of range");
+      return null;
+    }
+
+    var entries = [];
+    var cur = cdOffset;
+    for (var i = 0; i < cdEntries; i++) {
+      if (cur + 46 > cdEnd) {
+        warnings.push("Malformed ZIP: truncated Central Directory entry");
+        break;
+      }
+      if (view.getUint32(cur, true) !== 0x02014b50) {
+        warnings.push("Malformed ZIP: invalid Central Directory signature");
+        break;
+      }
+      var gpFlag = view.getUint16(cur + 8, true);
+      var method = view.getUint16(cur + 10, true);
+      var crc = view.getUint32(cur + 16, true);
+      var compSize = view.getUint32(cur + 20, true);
+      var uncompSize = view.getUint32(cur + 24, true);
+      var nameLen = view.getUint16(cur + 28, true);
+      var extraLen = view.getUint16(cur + 30, true);
+      var commentLen = view.getUint16(cur + 32, true);
+      var lfhOffset = view.getUint32(cur + 42, true);
+
+      var next = cur + 46 + nameLen + extraLen + commentLen;
+      if (next > cdEnd) {
+        warnings.push("Malformed ZIP: Central Directory entry extends past directory end");
+        break;
+      }
+      var rawName = utf8Decode(bytes.subarray(cur + 46, cur + 46 + nameLen));
+      entries.push({
+        rawName: rawName,
+        gpFlag: gpFlag,
+        method: method,
+        crc: crc,
+        compSize: compSize,
+        uncompSize: uncompSize,
+        lfhOffset: lfhOffset
+      });
+      cur = next;
+    }
+
+    return { view: view, entries: entries };
+  }
+
+  function sliceLocalEntryData(bytes, view, entry) {
+    var off = entry.lfhOffset;
+    if (off < 0 || off + 30 > bytes.length) return null;
+    if (view.getUint32(off, true) !== 0x04034b50) return null;
+    var nameLen = view.getUint16(off + 26, true);
+    var extraLen = view.getUint16(off + 28, true);
+    var dataStart = off + 30 + nameLen + extraLen;
+    var dataEnd = dataStart + entry.compSize;
+    if (dataStart < 0 || dataEnd < dataStart || dataEnd > bytes.length) return null;
+    return bytes.subarray(dataStart, dataEnd);
+  }
+
+  function normalizeUnpackOpts(opts) {
+    var o = opts || {};
+    return {
+      maxFiles: (typeof o.maxFiles === "number" && o.maxFiles > 0) ? Math.floor(o.maxFiles) : 80,
+      maxTotalBytes: (typeof o.maxTotalBytes === "number" && o.maxTotalBytes > 0) ? Math.floor(o.maxTotalBytes) : (4 * 1024 * 1024),
+      stripCommonRoot: o.stripCommonRoot !== false
+    };
+  }
+
+  function readStoredZipBytes(uint8Array, opts) {
+    var o = normalizeUnpackOpts(opts);
+    var bytes = toUint8Array(uint8Array);
+    var files = {};
+    var skipped = [];
+    var warnings = [];
+
+    var parsed = parseZipEntries(bytes, warnings);
+    if (!parsed) return { files: files, skipped: skipped, warnings: warnings };
+
+    var entries = parsed.entries;
+    var view = parsed.view;
+    var processedCount = 0;
+    var totalBytes = 0;
+
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      var cls = classifyZipEntryPath(entry.rawName);
+      if (cls.isDir) continue;
+      if (cls.skipReason) {
+        skipped.push({ path: cls.skipPath, reason: cls.skipReason });
+        continue;
+      }
+      if ((entry.gpFlag & 1) !== 0) {
+        skipped.push({ path: cls.cleanPath, reason: "encrypted entry not supported" });
+        continue;
+      }
+      if (entry.method !== 0) {
+        skipped.push({ path: cls.cleanPath, reason: "unsupported compression method " + entry.method + " (use readZipBytes)" });
+        continue;
+      }
+      if (processedCount >= o.maxFiles) {
+        warnings.push("ZIP file count limit exceeded (maxFiles=" + o.maxFiles + ")");
+        break;
+      }
+      if (entry.uncompSize > o.maxTotalBytes || totalBytes + entry.uncompSize > o.maxTotalBytes) {
+        warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
+        break;
+      }
+
+      var dataSlice = sliceLocalEntryData(bytes, view, entry);
+      if (!dataSlice || dataSlice.length !== entry.uncompSize) {
+        warnings.push("Malformed or truncated local entry for " + cls.cleanPath);
+        break;
+      }
+
+      processedCount += 1;
+      totalBytes += dataSlice.length;
+      if (crc32(dataSlice) !== (entry.crc >>> 0)) {
+        skipped.push({ path: cls.cleanPath, reason: "CRC-32 mismatch" });
+        continue;
+      }
+      if (hasNulByte(dataSlice)) {
+        skipped.push({ path: cls.cleanPath, reason: "binary file (contains NUL byte)" });
+        continue;
+      }
+      files[cls.cleanPath] = utf8Decode(dataSlice);
+    }
+
+    if (o.stripCommonRoot) {
+      files = stripSingleCommonRoot(files);
+    }
+    return { files: files, skipped: skipped, warnings: warnings };
+  }
+
+  async function inflateDeflateRaw(compressedBytes, maxRemainingBytes) {
+    if (typeof DecompressionStream === "undefined") {
+      var noStreamErr = new Error("DecompressionStream('deflate-raw') is not available");
+      noStreamErr.code = "NO_DECOMPRESSION_STREAM";
+      throw noStreamErr;
+    }
+    var ds = new DecompressionStream("deflate-raw");
+    var writer = ds.writable.getWriter();
+    var writePromise = writer.write(compressedBytes).then(function () {
+      return writer.close();
+    });
+    var reader = ds.readable.getReader();
+    var chunks = [];
+    var total = 0;
+    try {
+      while (true) {
+        var step = await reader.read();
+        if (step.done) break;
+        var chunk = step.value;
+        total += chunk.length;
+        if (total > maxRemainingBytes) {
+          try { await reader.cancel(); } catch (_e) { /* noop */ }
+          try { await writer.abort(); } catch (_e2) { /* noop */ }
+          var bombErr = new Error("ZIP total uncompressed size limit exceeded");
+          bombErr.code = "ZIP_BOMB_SIZE";
+          throw bombErr;
+        }
+        chunks.push(chunk);
+      }
+      await writePromise;
+    } catch (err) {
+      try { await writePromise; } catch (_e3) { /* noop */ }
+      throw err;
+    }
+    var out = new Uint8Array(total);
+    var pos = 0;
+    for (var i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], pos);
+      pos += chunks[i].length;
+    }
+    return out;
+  }
+
+  async function readZipBytes(uint8Array, opts) {
+    var o = normalizeUnpackOpts(opts);
+    var bytes = toUint8Array(uint8Array);
+    var files = {};
+    var skipped = [];
+    var warnings = [];
+
+    var parsed = parseZipEntries(bytes, warnings);
+    if (!parsed) return { files: files, skipped: skipped, warnings: warnings };
+
+    var entries = parsed.entries;
+    var view = parsed.view;
+    var processedCount = 0;
+    var totalBytes = 0;
+
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      var cls = classifyZipEntryPath(entry.rawName);
+      if (cls.isDir) continue;
+      if (cls.skipReason) {
+        skipped.push({ path: cls.skipPath, reason: cls.skipReason });
+        continue;
+      }
+      if ((entry.gpFlag & 1) !== 0) {
+        skipped.push({ path: cls.cleanPath, reason: "encrypted entry not supported" });
+        continue;
+      }
+      if (entry.method !== 0 && entry.method !== 8) {
+        skipped.push({ path: cls.cleanPath, reason: "unsupported compression method " + entry.method });
+        continue;
+      }
+      if (processedCount >= o.maxFiles) {
+        warnings.push("ZIP file count limit exceeded (maxFiles=" + o.maxFiles + ")");
+        break;
+      }
+      if (entry.uncompSize > o.maxTotalBytes || totalBytes + entry.uncompSize > o.maxTotalBytes) {
+        warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
+        break;
+      }
+
+      var dataSlice = sliceLocalEntryData(bytes, view, entry);
+      if (!dataSlice) {
+        warnings.push("Malformed or truncated local entry for " + cls.cleanPath);
+        break;
+      }
+
+      var rawBytes;
+      if (entry.method === 0) {
+        if (dataSlice.length !== entry.uncompSize) {
+          warnings.push("Malformed or truncated local entry for " + cls.cleanPath);
+          break;
+        }
+        rawBytes = dataSlice;
+      } else {
+        try {
+          rawBytes = await inflateDeflateRaw(dataSlice, o.maxTotalBytes - totalBytes);
+        } catch (err) {
+          if (err && err.code === "ZIP_BOMB_SIZE") {
+            warnings.push("ZIP total uncompressed size limit exceeded (maxTotalBytes=" + o.maxTotalBytes + ")");
+            break;
+          }
+          if (err && err.code === "NO_DECOMPRESSION_STREAM") {
+            warnings.push("Deflate decompression unavailable in this browser/runtime");
+            skipped.push({ path: cls.cleanPath, reason: "deflate-raw unsupported in runtime" });
+            continue;
+          }
+          warnings.push("Failed to decompress " + cls.cleanPath + ": " + (err && err.message ? err.message : String(err)));
+          skipped.push({ path: cls.cleanPath, reason: "decompression failed" });
+          continue;
+        }
+      }
+
+      processedCount += 1;
+      totalBytes += rawBytes.length;
+      if (crc32(rawBytes) !== (entry.crc >>> 0)) {
+        skipped.push({ path: cls.cleanPath, reason: "CRC-32 mismatch" });
+        continue;
+      }
+      if (hasNulByte(rawBytes)) {
+        skipped.push({ path: cls.cleanPath, reason: "binary file (contains NUL byte)" });
+        continue;
+      }
+      files[cls.cleanPath] = utf8Decode(rawBytes);
+    }
+
+    if (o.stripCommonRoot) {
+      files = stripSingleCommonRoot(files);
+    }
+    return { files: files, skipped: skipped, warnings: warnings };
+  }
+
   function downloadBlob(filename, blob) {
     var a = document.createElement("a");
     var url = URL.createObjectURL(blob);
@@ -557,6 +985,8 @@
     sanitizeZipPath: sanitizeZipPath,
     createZipBytes: createZipBytes,
     createZipBlob: createZipBlob,
+    readStoredZipBytes: readStoredZipBytes,
+    readZipBytes: readZipBytes,
     downloadBlob: downloadBlob,
     downloadText: downloadText,
     slugify: slugify,
