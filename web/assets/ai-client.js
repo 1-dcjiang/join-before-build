@@ -38,7 +38,7 @@
       id: "openrouter",
       protocol: "openai",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "anthropic/claude-sonnet-5-6",
+      model: "anthropic/claude-sonnet-5.6",
       requiresKey: true
     },
     gemini: {
@@ -214,7 +214,11 @@
       };
       if (explicitTemp !== undefined) openaiBody.temperature = explicitTemp;
       if (explicitMaxTokens !== undefined) {
-        openaiBody.max_tokens = explicitMaxTokens;
+        if (rc.provider === "openai" || /(^|\.)openai\.com$/i.test(u.hostname)) {
+          openaiBody.max_completion_tokens = explicitMaxTokens;
+        } else {
+          openaiBody.max_tokens = explicitMaxTokens;
+        }
       }
       return {
         url: openaiUrl,
@@ -250,7 +254,7 @@
       }
       var anthropicBody = {
         model: model,
-        max_tokens: explicitMaxTokens !== undefined ? explicitMaxTokens : 4096,
+        max_tokens: explicitMaxTokens !== undefined ? explicitMaxTokens : 16000,
         messages: convo
       };
       if (explicitTemp !== undefined) anthropicBody.temperature = explicitTemp;
@@ -885,8 +889,8 @@
         {
           fetchImpl: o.fetchImpl,
           signal: o.signal,
-          maxTokens: 32,
-          timeoutMs: (o.timeoutMs !== undefined && o.timeoutMs !== null && o.timeoutMs !== "") ? o.timeoutMs : 20000
+          maxTokens: (o.maxTokens !== undefined && o.maxTokens !== null) ? o.maxTokens : 1024,
+          timeoutMs: (o.timeoutMs !== undefined && o.timeoutMs !== null && o.timeoutMs !== "") ? o.timeoutMs : 30000
         }
       );
       var preview = String(res.text || "").trim().slice(0, 120);

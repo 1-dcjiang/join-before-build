@@ -164,8 +164,8 @@
     var winTarget = rawWinTarget.replace(/<repo>/gi, ".");
     var isClassCD = h.class === "C" || h.class === "D";
     var isSharedRule = h.variant === "agents_md" || h.variant === "claude_md";
-    var zipPosix = shQuote(zipName);
-    var zipWin = psQuote(zipName);
+    var zipPosix = '"$HOME/Downloads/"' + shQuote(zipName);
+    var zipWin = "(Join-Path $HOME " + psQuote("Downloads/" + zipName) + ")";
     var dlPosix = shQuote(dlName);
     var dlWin = psQuote(dlName);
     var cmdPosix = "";
@@ -176,29 +176,29 @@
       cmdPosix = "unzip -p " + zipPosix + " " + dlPosix;
       cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
         " -DestinationPath $tmp -Force; Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $tmp " + dlWin + ")";
-      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "，在下载目录运行命令即可把提示词打印到终端（需系统自带 unzip / Expand-Archive），再手动粘贴到对应平台设置页。";
+      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "（默认保存到 Downloads，命令已引用该默认下载目录），然后在任意终端目录运行命令即可把提示词打印到终端（需系统自带 unzip / Expand-Archive），再手动粘贴到对应平台设置页。若浏览器下载目录不是默认位置，请把命令中的 zip 路径改为实际路径。";
     } else if (h.variant === "skill_dir") {
       var pTarget = shQuote(posixTarget);
       var wTarget = psQuote(winTarget);
       cmdPosix = "tmpdir=$(mktemp -d) && unzip -q " + zipPosix + " -d \"$tmpdir\" && mkdir -p " + pTarget +
         " && cp -i -r \"$tmpdir\"/. " + pTarget + "/ && rm -rf \"$tmpdir\"";
       cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
-        " -DestinationPath $tmp -Force; New-Item -ItemType Directory -Force -Path " + wTarget + " | Out-Null; Copy-Item -Recurse -Force (Join-Path $tmp '*') " + wTarget;
-      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "，再在「下载」目录执行命令：自动解压并复制到技能目录（cp -i 遇到同名文件会先询问，不静默覆盖）。注意本页单宿主 zip 仅含编译产物预览与 INSTALL.txt，完整 references/ 请见 GitHub Release 的 dist 全量包。";
+        " -DestinationPath $tmp -Force; New-Item -ItemType Directory -Force -Path " + wTarget + " | Out-Null; Copy-Item -Recurse -Confirm -Path (Join-Path $tmp '*') -Destination " + wTarget;
+      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "（默认保存到 Downloads，命令已引用该默认路径）。zip 已包含编译产物与 references/ 参考文件，执行命令会自动解压并复制到技能目录：macOS/Linux 用 cp -i、Windows PowerShell 用 -Confirm，遇到同名文件均先询问，不静默覆盖。";
     } else if (isSharedRule) {
       var psDirTarget = psQuote(winTarget);
       cmdPosix = "mkdir -p \"$(dirname " + shQuote(posixTarget) + ")\" && unzip -p " + zipPosix + " " + dlPosix + " >> " + shQuote(posixTarget);
       cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
         " -DestinationPath $tmp -Force; $dest = " + psDirTarget + "; $parent = Split-Path -Parent $dest; if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }; Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $tmp " + dlWin + ") | Add-Content -LiteralPath $dest -Encoding UTF8";
-      installHint = "防覆盖追加模式（>> / Add-Content）：先下载本页 .zip 安装包（" + zipName + "），在下载目录执行命令，规则会追加到目标文件末尾而不会静默覆盖已有内容（切勿把 >> 改成覆盖式 > 或在复制时加 -Force 强覆写）。重复执行会重复追加；如需替换请先手动备份。如需完全替换请先备份原文件。";
+      installHint = "防覆盖追加模式（>> / Add-Content）：先下载本页 .zip 安装包（" + zipName + "）到默认下载目录（命令已引用 Downloads 下的该 zip），执行命令会把规则追加到目标文件末尾而不会静默覆盖已有内容（切勿把 >> 改成覆盖式 > 或强覆写）。重复执行会重复追加；如需替换请先手动备份原文件。";
     } else {
       cmdPosix = "tmpdir=$(mktemp -d) && unzip -q " + zipPosix + " -d \"$tmpdir\" && mkdir -p \"$(dirname " + shQuote(posixTarget) + ")\" && cp -i \"$tmpdir/" + dlName + "\" " + shQuote(posixTarget) + " && rm -rf \"$tmpdir\"";
       cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
         " -DestinationPath $tmp -Force; $dest = " + psQuote(winTarget) + "; $parent = Split-Path -Parent $dest; if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }; Copy-Item -LiteralPath (Join-Path $tmp " + dlWin + ") -Destination $dest -Force";
-      installHint = "先点击「下载 .zip 安装包」得到 " + zipName + "，在下载目录执行命令解压落位：macOS/Linux 用 cp -i 覆盖前询问；Windows PowerShell 会覆写这一个规则文件（不影响其他文件，如需保留旧版本请先备份），请勿对 AGENTS.md / CLAUDE.md 手动强覆写。";
+      installHint = "先点击「下载 .zip 安装包」得到 " + zipName + "（默认保存到 Downloads，命令已引用默认路径）后执行命令解压落位：macOS/Linux 用 cp -i 覆盖前询问；Windows PowerShell 会覆写这一个规则文件（不影响其他文件，如需保留旧版本请先备份）。";
     }
     if (hasRepoPlaceholder && !isClassCD) {
-      installHint = "目标路径里的 <repo> 已在命令中替换为当前目录（.），请先 cd 到你的项目仓库根目录再执行！ " + installHint;
+      installHint = "目标路径已在命令中使用当前目录（.），请先在终端 cd 到你的项目仓库根目录再执行（不要在 Downloads 目录执行命令，以免规则写进 Downloads）；zip 安装包本身从默认下载目录读取。 " + installHint;
     }
 
     var staleBadge = isStaleDate(h.verified_at)
@@ -482,22 +482,27 @@
       "Verified At: " + (h.verified_at || "—"),
       "Source Docs: " + (h.source_url || "—")
     ];
+    var files = {};
+    files[dlName] = content;
     if (h.variant === "skill_dir") {
-      installLines.push(
-        "",
-        "WARNING (skill_dir offline preview ZIP):",
-        "---------------------------------------",
-        "This offline single-host ZIP includes ONLY the compiled " + dlName + " preview + INSTALL.txt.",
-        "It does NOT bundle the `references/` or `scripts/` directories.",
-        "For the complete `references/` directory, download the official GitHub Release `reuse-before-build-dist-v*.zip`",
-        "or run `python -m compiler.compile --host " + h.slug + "` from the repository."
-      );
+      var refKeys = (typeof SKILL_REFERENCES !== "undefined" && SKILL_REFERENCES) ? Object.keys(SKILL_REFERENCES).sort() : [];
+      if (refKeys.length) {
+        refKeys.forEach(function (relPath) { files[relPath] = SKILL_REFERENCES[relPath]; });
+        installLines.push(
+          "",
+          "Included references/ (" + refKeys.length + " files):",
+          "  " + refKeys.join("\n  "),
+          "The compiled rule file and its references/ files are all bundled in this offline ZIP."
+        );
+      } else {
+        installLines.push(
+          "",
+          "NOTE: references/ data not loaded; download GitHub Release `reuse-before-build-dist-v*.zip` for full references/."
+        );
+      }
     }
     installLines.push("");
     var installTxt = installLines.join("\n");
-
-    var files = {};
-    files[dlName] = content;
     files["INSTALL.txt"] = installTxt;
 
     var blob = RBBStudioCore.createZipBlob(files);
