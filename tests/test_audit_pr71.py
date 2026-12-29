@@ -199,6 +199,7 @@ process.stdout.write(JSON.stringify(out));
                     "-ExecutionPolicy", "Bypass", "-Command", cmds["win"],
                 ],
                 cwd=str(t),
+                env={k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'},
                 capture_output=True,
                 text=True,
                 timeout=30,
