@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 INVARIANTS_BEGIN = "RBB:INVARIANTS:BEGIN"
 INVARIANTS_END = "RBB:INVARIANTS:END"
+SKILL_USER_SCRIPTS = ("repo_scan.py", "verify_localized.py", "prompt_digest.py")
+_BLOCK_SCALAR_RE = re.compile(r"^([>|])(?:[0-9]*[+-]?|[+-]?[0-9]*)(?:\s+#.*)?$")
 
 
 @dataclass(frozen=True)
@@ -52,22 +54,111 @@ def block_hash(inner: str) -> str:
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
+def verify_invariants_intact(text: str, expected_digest: str) -> None:
+    inner = extract_invariants_inner(text)
+    actual_digest = f"sha256:{block_hash(inner)}"
+    if actual_digest != expected_digest:
+        msg = f"invariants digest mismatch: got {actual_digest}, expected {expected_digest}"
+        raise ValueError(msg)
+
+
+def _unquote_yaml_scalar(value: str) -> str:
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, str):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+        return value[1:-1]
+    if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return value
+
+
+def _parse_block_scalar(lines: list[str], start: int, style: str) -> tuple[str, int]:
+    raw_block: list[str] = []
+    idx = start
+    while idx < len(lines):
+        ln = lines[idx]
+        if not ln.strip():
+            raw_block.append("")
+            idx += 1
+        elif ln.startswith((" ", "\t")):
+            raw_block.append(ln)
+            idx += 1
+        else:
+            break
+
+    while raw_block and not raw_block[-1].strip():
+        raw_block.pop()
+
+    non_empty = [ln for ln in raw_block if ln.strip()]
+    if not non_empty:
+        return "", idx
+
+    min_indent = min(len(ln) - len(ln.lstrip(" \t")) for ln in non_empty)
+    stripped = [ln[min_indent:] if ln.strip() else "" for ln in raw_block]
+
+    if style == "|":
+        return "\n".join(stripped), idx
+
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for ln in stripped:
+        if not ln.strip():
+            if current:
+                paragraphs.append(" ".join(current))
+                current = []
+        else:
+            current.append(ln.strip())
+    if current:
+        paragraphs.append(" ".join(current))
+    return "\n".join(paragraphs), idx
+
+
 def parse_frontmatter(text: str) -> dict[str, str] | None:
-    lines = normalize_lf(text).splitlines()
+    lines = normalize_lf(text.lstrip("\ufeff")).splitlines()
     if not lines or lines[0].strip() != "---":
         return None
-    for idx in range(1, len(lines)):
-        if lines[idx].strip() == "---":
-            data: dict[str, str] = {}
-            for line in lines[1:idx]:
-                if ":" in line and not line.startswith((" ", "\t")):
-                    key, val = line.split(":", 1)
-                    v = val.strip()
-                    if len(v) >= 2 and ((v[0] == '"' and v[-1] == '"') or (v[0] == "'" and v[-1] == "'")):
-                        v = v[1:-1]
-                    data[key.strip()] = v
-            return data
-    return None
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end_idx is None:
+        return None
+
+    fm_lines = lines[1:end_idx]
+    data: dict[str, str] = {}
+    idx = 0
+    while idx < len(fm_lines):
+        line = fm_lines[idx]
+        if not line.strip() or line.lstrip().startswith("#"):
+            idx += 1
+            continue
+        if ":" in line and not line.startswith((" ", "\t")):
+            key, val = line.split(":", 1)
+            key = key.strip()
+            v = val.strip()
+            block_match = _BLOCK_SCALAR_RE.match(v)
+            if block_match:
+                parsed, idx = _parse_block_scalar(fm_lines, idx + 1, block_match.group(1))
+                data[key] = parsed
+                continue
+            if not v.startswith(('"', "'", "[", "{")):
+                cont: list[str] = []
+                j = idx + 1
+                while j < len(fm_lines) and (
+                    not fm_lines[j].strip() or fm_lines[j].startswith((" ", "\t"))
+                ):
+                    if fm_lines[j].strip():
+                        cont.append(fm_lines[j].strip())
+                    j += 1
+                if cont:
+                    parts = [v, *cont] if v else cont
+                    data[key] = " ".join(parts)
+                    idx = j
+                    continue
+            data[key] = _unquote_yaml_scalar(v)
+        idx += 1
+    return data
 
 
 def extract_invariants_inner(text: str) -> str:
@@ -144,7 +235,9 @@ def load_canonical(root: Path | None = None) -> CanonicalSources:
         p.name: normalize_lf(p.read_text(encoding="utf-8"))
         for p in ref_files
     }
-    script_files = sorted((base / "scripts").glob("*.py"))
+    script_files = [
+        p for p in sorted((base / "scripts").glob("*.py")) if p.name in SKILL_USER_SCRIPTS
+    ]
     scripts = {
         p.name: normalize_lf(p.read_text(encoding="utf-8"))
         for p in script_files
@@ -156,6 +249,7 @@ def load_canonical(root: Path | None = None) -> CanonicalSources:
         digests_path,
         registry_path,
         *ref_files,
+        *script_files,
     ]
     canonical_digest = _compute_canonical_digest(base, digest_inputs)
 

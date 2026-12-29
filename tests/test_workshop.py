@@ -355,6 +355,173 @@ class TestUniversalSkillWorkshop(unittest.TestCase):
         self.assertFalse(root_chat["budget"]["ok"])
         self.assertTrue(root_chat["guardrail_overflow"])
 
+    def test_checker_links_bom_empty_license_js_secret_and_dist_nested(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ws_chk_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        outer = tmp / "README.md"
+        outer.write_text("# Outer Readme\n", encoding="utf-8")
+
+        sdir = tmp / "repo" / "nested" / "my-skill"
+        sdir.mkdir(parents=True)
+        (sdir / "dist").mkdir()
+        (sdir / "dist" / "SKILL.md").write_text("---\nname: dist-copy\ndescription: x\n---\n", encoding="utf-8")
+        (sdir / "helper.js").write_text(
+            'const cfg = {"api_key": "super_secret_key_value_123"};\n',
+            encoding="utf-8",
+        )
+        (sdir / "SKILL.md").write_bytes(
+            (
+                "\ufeff---\n"
+                "name: my-skill\n"
+                "license:   \n"
+                "description: Valid description\n"
+                "---\n\n"
+                "- [Missing Anchor](references/missing.md#sec)\n"
+                "- [Escape](../../README.md)\n"
+                "- [UNC](//attacker/share/f)\n"
+            ).encode("utf-8")
+        )
+
+        rep = check_skill(sdir, strict=False)
+        self.assertFalse(rep["ok"])
+        codes = [i["code"] for i in rep["issues"]]
+        self.assertNotIn("MISSING_FRONTMATTER", codes)
+        self.assertNotIn("NESTED_SKILL_MD", codes)
+        self.assertIn("MISSING_LICENSE_FIELD", codes)
+        self.assertIn("HARDCODED_SECRET", codes)
+        broken_msgs = [i["message"] for i in rep["issues"] if i["code"] == "BROKEN_RELATIVE_LINK"]
+        self.assertEqual(len(broken_msgs), 3, broken_msgs)
+        self.assertTrue(any("references/missing.md#sec" in m for m in broken_msgs))
+        self.assertTrue(any("../../README.md" in m for m in broken_msgs))
+        self.assertTrue(any("//attacker/share/f" in m for m in broken_msgs))
+
+        # auto_fix_skill strips UTF-8 BOM and reports it
+        actions = auto_fix_skill(sdir)
+        self.assertIn("removed UTF-8 BOM", actions)
+        fixed_bytes = (sdir / "SKILL.md").read_bytes()
+        self.assertFalse(fixed_bytes.startswith(b"\xef\xbb\xbf"))
+
+    def test_checker_rejects_unsafe_targets_and_symlinks(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ws_path_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        note = tmp / "notes.md"
+        note.write_text("# Not a skill\n", encoding="utf-8")
+        for bad in (
+            r"\\attacker\share\skill",
+            "//attacker/share/skill",
+            "C:relative/path",
+            "bad\x00path",
+            str(note),
+        ):
+            with self.assertRaises(ValueError, msg=f"Expected ValueError for {bad!r}"):
+                check_skill(bad)
+            with self.assertRaises(ValueError, msg=f"Expected ValueError in auto_fix for {bad!r}"):
+                auto_fix_skill(bad)
+
+        outside = tmp / "outside.md"
+        outside.write_text("original\n", encoding="utf-8")
+        sdir = tmp / "sym-skill"
+        sdir.mkdir()
+        try:
+            os.symlink(outside, sdir / "SKILL.md")
+        except OSError:
+            pass
+        else:
+            with self.assertRaises(ValueError):
+                auto_fix_skill(sdir)
+            self.assertEqual(outside.read_text(encoding="utf-8"), "original\n")
+
+    def test_sandbox_tool_skill_passes_safety_and_step6_verifies_sha256(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ws_sbx_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        skill_dir, _ = scaffold_skill(
+            name="Fresh Tool",
+            goal="Inspect local workspace cleanly",
+            out_dir=tmp / "skills",
+            template_id="tool-skill",
+        )
+        sbx = run_sandbox(skill_dir, strict=True)
+        self.assertTrue(sbx["ok"], sbx)
+        step4 = next(s for s in sbx["steps"] if s["id"] == "safety_scan")
+        self.assertEqual(step4["status"], "pass")
+        self.assertFalse(sbx["needs_confirmation"])
+
+        # Step 6 detects SHA-256 mismatch when compiled artifact bytes are tampered
+        from unittest.mock import patch
+
+        real_compiled = compile_generic_skill(skill_dir, hosts=["chatgpt"])
+        tampered = {
+            "manifest": real_compiled["manifest"],
+            "files": {**real_compiled["files"], "chatgpt/chat_prompt.md": b"tampered"},
+        }
+        with patch("workshop.sandbox.compile_generic_skill", return_value=tampered):
+            tampered_sbx = run_sandbox(skill_dir, hosts=["chatgpt"])
+        step6 = next(s for s in tampered_sbx["steps"] if s["id"] == "artifact_verify")
+        self.assertEqual(step6["status"], "fail")
+        self.assertIn("sha256 mismatch", step6["detail"])
+
+    def test_cli_check_fix_json_and_pack_strict_json(self):
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ws_cli_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        sdir = tmp / "bom-skill"
+        sdir.mkdir()
+        inv = "<!-- RBB:INVARIANTS:BEGIN -->\n" + "\n".join(
+            f"{n}. Mandatory rule {n}: " + ("guardrail " * 12) for n in range(1, 16)
+        ) + "\n<!-- RBB:INVARIANTS:END -->"
+        (sdir / "SKILL.md").write_bytes(
+            (
+                "\ufeff---\n"
+                "name: bom-skill\n"
+                "license: MIT\n"
+                "description: Clean description\n"
+                "---\n\n"
+                f"{inv}\n"
+            ).encode("utf-8")
+        )
+
+        chk_proc = subprocess.run(
+            [sys.executable, "-m", "workshop.cli", "check", str(sdir), "--fix", "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(chk_proc.returncode, 0, chk_proc.stdout + chk_proc.stderr)
+        chk_json = json.loads(chk_proc.stdout)
+        self.assertIn("removed UTF-8 BOM", chk_json["auto_fix_actions"])
+
+        pack_proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "workshop.cli",
+                "pack",
+                str(sdir),
+                "--out-dir",
+                str(tmp / "out"),
+                "--hosts",
+                "chatgpt",
+                "--strict",
+                "--json",
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(pack_proc.returncode, 1, pack_proc.stdout + pack_proc.stderr)
+        pack_json = json.loads(pack_proc.stdout)
+        self.assertFalse(pack_json["ok"])
+        self.assertEqual(pack_json["budget_failures"][0]["host"], "chatgpt")
+
 
 if __name__ == "__main__":
     unittest.main()

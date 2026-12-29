@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -8,9 +10,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from compiler.budgets import BudgetOverflowError
 from compiler.canonical import (
+    SKILL_USER_SCRIPTS,
     block_hash,
     extract_invariants_inner,
     load_canonical,
@@ -24,6 +28,8 @@ from compiler.compile import (
     verify_disk_matches,
     write_output,
 )
+from compiler.manifest import DEFAULT_TIMESTAMP, deterministic_timestamp
+from compiler.renderers import agents_md, cursor_mdc, skill_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_SCHEMA_PATH = ROOT / "contracts" / "manifest.schema.json"
@@ -312,6 +318,223 @@ class TestCompileInvariants(unittest.TestCase):
                 for verdict in ("Join", "Extend", "Fork", "Build"):
                     self.assertIn(verdict, text)
                 self.assertIn("不可复用原因 / Not reusable because:", text)
+
+    def test_agents_md_rejects_traversal_and_sanitizes_descriptive_labels(self):
+        for bad_target in (
+            "../../outside.md",
+            "sub/../../outside.md",
+            "/etc/passwd",
+            "C:\\evil.md",
+            "dir\\evil.md",
+            "C:evil.md",
+            "foo\0bar.md",
+        ):
+            with self.subTest(bad_target=bad_target):
+                with self.assertRaises(ValueError):
+                    agents_md._target_relpath(bad_target)
+
+        self.assertEqual(
+            agents_md._target_relpath("Agent / Workflow → System Prompt"),
+            "AGENTS.md",
+        )
+        self.assertEqual(agents_md._target_relpath("*.md"), "AGENTS.md")
+        self.assertEqual(
+            agents_md._target_relpath(".github/copilot-instructions.md"),
+            ".github/copilot-instructions.md",
+        )
+
+    def test_cursor_mdc_validation_quoting_and_target(self):
+        self.assertFalse(
+            cursor_mdc.validate_mdc_frontmatter(
+                "---\ndescription: valid desc\nglobs: [\"**/*\"]\nalwaysApply: banana\n---\n"
+            )
+        )
+        self.assertFalse(
+            cursor_mdc.validate_mdc_frontmatter(
+                "---\ndescription: valid desc\nglobs:\nalwaysApply: true\n---\n"
+            )
+        )
+        self.assertTrue(
+            cursor_mdc.validate_mdc_frontmatter(
+                "---\ndescription: valid desc\nglobs: [\"**/*\"]\nalwaysApply: false\n---\n"
+            )
+        )
+
+        tricky_desc = 'Check: #1 "rule" first\nsecond line'
+        tricky_sources = replace(self.sources, description=tricky_desc)
+        custom_host = {
+            "slug": "cursor-custom",
+            "name": "Cursor Custom",
+            "class": "B",
+            "target": ".cursor/rules/custom.mdc",
+            "variant": "cursor_mdc",
+            "lang": "en",
+            "budget": {"unit": "chars", "field": "description", "limit": 500},
+            "verified_at": "2026-12-25",
+            "source_url": "https://cursor.com",
+            "doc_anchor": "b-类规则文件对照",
+        }
+        rendered = cursor_mdc.render(custom_host, tricky_sources)
+        self.assertTrue(rendered.frontmatter_valid)
+        self.assertEqual(rendered.primary_relpath, ".cursor/rules/custom.mdc")
+        fm = parse_frontmatter(rendered.sections[0].content)
+        self.assertIsNotNone(fm)
+        assert fm is not None
+        self.assertEqual(fm["description"], 'Check: #1 "rule" first second line')
+
+        wildcard_host = {**custom_host, "target": "*.mdc"}
+        self.assertEqual(
+            cursor_mdc.render(wildcard_host, self.sources).primary_relpath,
+            ".cursor/rules/reuse-before-build.mdc",
+        )
+        with self.assertRaises(ValueError):
+            cursor_mdc.render({**custom_host, "target": "../../evil.mdc"}, self.sources)
+
+    def test_description_budget_overflow_degrades_cleanly_without_crashing(self):
+        for variant, target in (
+            ("cursor_mdc", ".cursor/rules/reuse-before-build.mdc"),
+            ("skill_dir", ".claude/skills/reuse-before-build/"),
+        ):
+            host = {
+                "slug": f"tiny-{variant}",
+                "name": f"Tiny {variant}",
+                "class": "B" if variant == "cursor_mdc" else "A",
+                "target": target,
+                "variant": variant,
+                "lang": "en",
+                "budget": {"unit": "chars", "field": "description", "limit": 50},
+                "verified_at": "2026-12-25",
+                "source_url": "https://example.com",
+                "doc_anchor": "b-类规则文件对照",
+            }
+            with self.subTest(variant=variant):
+                compiled = compile_host(host, self.sources)
+                self.assertTrue(compiled.degraded)
+                self.assertIsNotNone(compiled.error)
+                self.assertEqual(compiled.entry["effective_class"], "C")
+                self.assertEqual(compiled.entry["variant"], "chat_prompt")
+                self.assertEqual(compiled.entry["budget"]["field"], "custom_instructions")
+                self.assertGreater(compiled.entry["budget"]["used"], 50)
+
+    def test_invalid_frontmatter_records_failure(self):
+        bad_sources = replace(self.sources, description="")
+        cursor_host = next(
+            h for h in self.sources.registry["hosts"] if h["variant"] == "cursor_mdc"
+        )
+        res = compile_all(ROOT, hosts_override=[cursor_host])
+        self.assertEqual(res.failures, [])
+
+        compiled = compile_host(cursor_host, bad_sources)
+        self.assertFalse(compiled.entry["frontmatter_valid"])
+        self.assertIsNotNone(compiled.error)
+
+    def test_chat_prompt_companion_files_never_exceed_host_budget(self):
+        chatgpt_entry = next(
+            e for e in self.result.manifest["entries"] if e["slug"] == "chatgpt"
+        )
+        self.assertEqual(len(chatgpt_entry["files"]), 1)
+        for file_rec in chatgpt_entry["files"]:
+            rel = file_rec["path"].removeprefix("dist/")
+            text = self.result.files[rel].decode("utf-8")
+            self.assertLessEqual(len(text), 1500, f"{file_rec['path']} exceeded 1500 chars")
+
+        claude_ai_entry = next(
+            e for e in self.result.manifest["entries"] if e["slug"] == "claude-ai"
+        )
+        self.assertEqual(len(claude_ai_entry["files"]), 2)
+        for file_rec in claude_ai_entry["files"]:
+            rel = file_rec["path"].removeprefix("dist/")
+            text = self.result.files[rel].decode("utf-8")
+            self.assertLessEqual(len(text), 4000, f"{file_rec['path']} exceeded 4000 chars")
+
+    def test_manifest_deterministic_timestamp_handles_invalid_and_nested_dirs(self):
+        nested = Path(tempfile.mkdtemp(prefix="rbb_nogit_"))
+        self.addCleanup(shutil.rmtree, nested, True)
+
+        for bad_epoch in ("²", "999999999999999999999", "-5"):
+            with self.subTest(bad_epoch=bad_epoch):
+                with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": bad_epoch}):
+                    self.assertEqual(deterministic_timestamp(nested), DEFAULT_TIMESTAMP)
+
+        with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "1735084800"}):
+            self.assertEqual(deterministic_timestamp(nested), "2024-12-25T00:00:00Z")
+
+        # Subdirectory inside ROOT without its own .git must not climb into ROOT/.git.
+        subdir = ROOT / "compiler"
+        with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": ""}):
+            self.assertEqual(deterministic_timestamp(subdir), DEFAULT_TIMESTAMP)
+
+    def test_skill_dir_bundles_only_standalone_user_scripts(self):
+        claude_host = next(
+            h for h in self.sources.registry["hosts"] if h["variant"] == "skill_dir"
+        )
+        rendered = skill_dir.render(claude_host, self.sources)
+        bundled_scripts = sorted(
+            k.removeprefix("skill/scripts/")
+            for k in rendered.extra_files
+            if k.startswith("skill/scripts/")
+        )
+        self.assertEqual(bundled_scripts, sorted(SKILL_USER_SCRIPTS))
+        for excluded in (
+            "build_evidence.py",
+            "export_web_hosts.py",
+            "full_verify.py",
+            "make_release_bundle.py",
+        ):
+            self.assertNotIn(f"skill/scripts/{excluded}", rendered.extra_files)
+
+    def test_parse_frontmatter_bom_and_multiline_block_scalars(self):
+        folded = (
+            "\ufeff---\n"
+            "name: test-skill\n"
+            "description: >\n"
+            "  First line of description\n"
+            "  second line of description\n"
+            "---\n"
+            "body\n"
+        )
+        fm_folded = parse_frontmatter(folded)
+        self.assertIsNotNone(fm_folded)
+        assert fm_folded is not None
+        self.assertEqual(
+            fm_folded["description"],
+            "First line of description second line of description",
+        )
+
+        literal = (
+            "\ufeff---\n"
+            "name: test-skill\n"
+            "description: |\n"
+            "  Line one\n"
+            "  Line two\n"
+            "---\n"
+        )
+        fm_literal = parse_frontmatter(literal)
+        self.assertIsNotNone(fm_literal)
+        assert fm_literal is not None
+        self.assertEqual(fm_literal["description"], "Line one\nLine two")
+
+    def test_canonical_digest_tracks_shipped_scripts(self):
+        tmp_repo = Path(tempfile.mkdtemp(prefix="rbb_canon_"))
+        self.addCleanup(shutil.rmtree, tmp_repo, True)
+        for fname in (
+            "SKILL.md",
+            "localization.contract.json",
+            "prompt-digests.json",
+            "hosts.registry.json",
+        ):
+            shutil.copy2(ROOT / fname, tmp_repo / fname)
+        shutil.copytree(ROOT / "references", tmp_repo / "references")
+        shutil.copytree(ROOT / "scripts", tmp_repo / "scripts")
+
+        before = load_canonical(tmp_repo).canonical_digest
+        target_script = tmp_repo / "scripts" / "repo_scan.py"
+        target_script.write_text(
+            target_script.read_text(encoding="utf-8") + "\n# digest probe\n",
+            encoding="utf-8",
+        )
+        after = load_canonical(tmp_repo).canonical_digest
+        self.assertNotEqual(before, after)
 
 
 if __name__ == "__main__":

@@ -18,18 +18,23 @@ from typing import Any
 
 from compiler.canonical import parse_frontmatter
 from server.audit import scan_untrusted_red_flags
+from workshop.packager import ALLOWED_TEXT_EXTENSIONS
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#\s]+)\)")
+MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+DRIVE_REL_RE = re.compile(r"^[A-Za-z]:(?![\\/])")
+DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 SECRET_LEAK_RE = re.compile(
-    r"(?i)(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
-    r"sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|"
-    r"(?:api[_-]?key|secret|token|password)\s*[:=]\s*['\"][A-Za-z0-9._-]{12,}['\"])"
+    r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|"
+    r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"(?i:(?:api[_-]?key|secret|token|password)['\"]?\s*[:=]\s*['\"][A-Za-z0-9._-]{12,}['\"]))"
 )
 RISKY_SHELL_RE = re.compile(
     r"(?i)(\brm\s+-rf\s+/|\bcurl\b[^|\n]*\|\s*(?:ba)?sh|\bwget\b[^|\n]*\|\s*(?:ba)?sh|"
-    r"\bInvoke-Expression\b|\biex\s*\()"
+    r"\bInvoke-Expression\b|\biex\s*\(|\|\s*iex\b|\bshell\s*=\s*True\b|\bos\.system\s*\()"
 )
+SKIP_DIRS = frozenset({".git", "__pycache__", "dist", "tests", "node_modules", ".venv"})
 
 
 @dataclass(frozen=True)
@@ -45,13 +50,68 @@ class SkillIssue:
     auto_fixable: bool = False
 
 
+def _validate_target_path_str(raw: str) -> None:
+    if "\x00" in raw:
+        msg = "Target path contains NUL byte"
+        raise ValueError(msg)
+    if raw.startswith(("\\\\", "//", "\\/", "/\\")):
+        msg = f"Refusing UNC or network-share target path: {raw!r}"
+        raise ValueError(msg)
+    if DRIVE_REL_RE.match(raw):
+        msg = f"Refusing drive-relative target path: {raw!r}"
+        raise ValueError(msg)
+
+
 def _resolve_skill_entry(target: Path) -> tuple[Path, Path]:
-    """Return `(skill_root, skill_md_path)`."""
+    """Return `(skill_root, skill_md_path)` after validating against unsafe path forms and symlinks."""
+    _validate_target_path_str(str(target))
+    if target.is_symlink():
+        msg = f"Refusing symlink target: {target}"
+        raise ValueError(msg)
+    if target.is_file() and target.name != "SKILL.md":
+        msg = f"File target must be named SKILL.md, got: {target.name!r}"
+        raise ValueError(msg)
+
     resolved = target.resolve()
     if resolved.is_file():
+        if resolved.name != "SKILL.md":
+            msg = f"File target must be named SKILL.md, got: {resolved.name!r}"
+            raise ValueError(msg)
         return resolved.parent, resolved
+
+    raw_skill_md = target / "SKILL.md"
+    if raw_skill_md.is_symlink():
+        msg = f"Refusing symlinked SKILL.md: {raw_skill_md}"
+        raise ValueError(msg)
     skill_md = resolved / "SKILL.md"
+    if skill_md.is_symlink():
+        msg = f"Refusing symlinked SKILL.md: {skill_md}"
+        raise ValueError(msg)
     return resolved, skill_md
+
+
+def iter_skill_files(root: Path, *, skip_dirs: frozenset[str] = SKIP_DIRS) -> list[Path]:
+    """Walk `root` without following symlinks and skipping `skip_dirs`."""
+    if not root.is_dir():
+        return []
+    collected: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        cur = Path(dirpath)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in skip_dirs and not (cur / d).is_symlink()
+        )
+        for fname in sorted(filenames):
+            fpath = cur / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                if not fpath.resolve().is_relative_to(root):
+                    continue
+            except OSError:
+                continue
+            collected.append(fpath)
+    return collected
 
 
 def _redact_path(path_text: str) -> str:
@@ -62,20 +122,31 @@ def _redact_path(path_text: str) -> str:
 
 
 def auto_fix_skill(target: str | Path) -> list[str]:
-    """Apply safe deterministic hygiene fixes (CRLF->LF, trailing whitespace, missing trailing newline)."""
+    """Apply safe deterministic hygiene fixes (UTF-8 BOM, CRLF->LF, trailing whitespace, trailing newline)."""
     _, skill_md = _resolve_skill_entry(Path(target))
+    if skill_md.is_symlink():
+        msg = f"Refusing symlinked SKILL.md: {skill_md}"
+        raise ValueError(msg)
+    if skill_md.name != "SKILL.md":
+        msg = f"Refusing non-SKILL.md target: {skill_md.name!r}"
+        raise ValueError(msg)
     if not skill_md.is_file():
         return []
     raw = skill_md.read_bytes()
     text = raw.decode("utf-8", errors="replace")
+    has_bom = text.startswith("\ufeff")
+    if has_bom:
+        text = text.lstrip("\ufeff")
     fixed_lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     fixed = "\n".join(fixed_lines).rstrip("\n") + "\n"
     actions: list[str] = []
+    if has_bom:
+        actions.append("removed UTF-8 BOM")
     if b"\r\n" in raw:
         actions.append("normalized CRLF to LF")
     if fixed.encode("utf-8") != raw:
         skill_md.write_text(fixed, encoding="utf-8", newline="\n")
-        if "normalized CRLF to LF" not in actions:
+        if not actions:
             actions.append("trimmed trailing whitespace and ensured final newline")
     return actions
 
@@ -121,7 +192,7 @@ def check_skill(
             )
         )
 
-    text = raw_bytes.decode("utf-8", errors="replace")
+    text = raw_bytes.decode("utf-8", errors="replace").lstrip("\ufeff")
     lines = text.splitlines()
     fm = parse_frontmatter(text)
 
@@ -208,7 +279,7 @@ def check_skill(
                 )
             )
 
-        if "license" not in fm:
+        if not str(fm.get("license") or "").strip():
             issues.append(
                 SkillIssue(
                     code="MISSING_LICENSE_FIELD",
@@ -234,8 +305,43 @@ def check_skill(
             href = match.group(1).strip()
             if href.startswith(("http://", "https://", "mailto:", "#")):
                 continue
-            ref_path = (skill_md.parent / href).resolve()
-            if not ref_path.exists():
+            file_part = href.split("#", 1)[0].strip()
+            if not file_part:
+                continue
+            if (
+                "\x00" in file_part
+                or file_part.startswith(("/", "\\", "//", "\\\\", "\\/", "/\\"))
+                or DRIVE_PREFIX_RE.match(file_part)
+                or Path(file_part).is_absolute()
+            ):
+                issues.append(
+                    SkillIssue(
+                        code="BROKEN_RELATIVE_LINK",
+                        severity="error",
+                        host_scope="A:skill_dir",
+                        file=skill_md.name,
+                        line=idx,
+                        message=f"Unsafe or non-relative link (must stay inside skill directory): {href}",
+                        fix_hint=f"Replace `{href}` with a relative path inside the skill directory.",
+                        owner="author",
+                    )
+                )
+                continue
+            ref_path = (skill_md.parent / file_part).resolve()
+            if not ref_path.is_relative_to(root):
+                issues.append(
+                    SkillIssue(
+                        code="BROKEN_RELATIVE_LINK",
+                        severity="error",
+                        host_scope="A:skill_dir",
+                        file=skill_md.name,
+                        line=idx,
+                        message=f"Relative link escapes skill root: {href}",
+                        fix_hint=f"Keep `{href}` inside the skill directory.",
+                        owner="author",
+                    )
+                )
+            elif not ref_path.exists():
                 issues.append(
                     SkillIssue(
                         code="BROKEN_RELATIVE_LINK",
@@ -244,23 +350,20 @@ def check_skill(
                         file=skill_md.name,
                         line=idx,
                         message=f"Broken relative link: {href}",
-                        fix_hint=f"Create `{href}` or fix the markdown link path.",
+                        fix_hint=f"Create `{file_part}` or fix the markdown link path.",
                         owner="author",
                     )
                 )
 
     # Check secrets, risky shell commands, and prompt-injection patterns across shipped skill files
-    # (skip test suites and build/cache dirs which legitimately hold synthetic test fixtures).
-    skip_dirs = {".git", "__pycache__", "dist", "tests", "node_modules", ".venv"}
+    # (skip symlinks, test suites, and build/cache dirs which legitimately hold synthetic test fixtures).
+    walked_files = iter_skill_files(root)
     scan_files = [skill_md]
-    if root.is_dir():
-        for sub in sorted(root.rglob("*")):
-            if not sub.is_file() or sub == skill_md:
-                continue
-            if any(part in skip_dirs for part in sub.relative_to(root).parts):
-                continue
-            if sub.suffix.lower() in {".md", ".py", ".sh", ".ps1", ".json"}:
-                scan_files.append(sub)
+    for sub in walked_files:
+        if sub.resolve() == skill_md.resolve():
+            continue
+        if sub.suffix.lower() in ALLOWED_TEXT_EXTENSIONS:
+            scan_files.append(sub)
 
     for path in scan_files:
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
@@ -307,12 +410,12 @@ def check_skill(
                     )
                 )
 
-    # Check DSH single-level nested SKILL.md trap
+    # Check DSH single-level nested SKILL.md trap (skipping symlinks & SKIP_DIRS)
     if root.is_dir():
         nested_skills = [
             p.relative_to(root).as_posix()
-            for p in root.rglob("SKILL.md")
-            if p.resolve() != skill_md.resolve()
+            for p in walked_files
+            if p.name == "SKILL.md" and p.resolve() != skill_md.resolve()
         ]
         if nested_skills:
             issues.append(
