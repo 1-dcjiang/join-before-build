@@ -2,6 +2,7 @@
  * Exports window.RBBAiClient:
  *   - buildRequest(cfg, messages, opts): pure multi-protocol request builder (openai / anthropic / gemini)
  *   - extractResponseText(protocol, json): pure assistant text extractor across all 3 protocols
+ *   - extractFinishInfo(protocol, json): pure finish_reason / stop_reason / finishReason & truncation detector
  *   - parseMultiFileResponse(rawText, fallbackFile): ===FILE: path=== parser with fence unwrapping & traversal guard
  *   - buildSystemPrompt(workbenchId, archetypeId): concise multi-file system prompt builder (skill / ui / plugin / workflow)
  *   - callChat(cfg, messages, opts): async fetch transport with sanitized error diagnostics & CORS hints
@@ -385,6 +386,37 @@
     }
 
     return "";
+  }
+
+  function extractFinishInfo(protocol, json) {
+    if (!json || typeof json !== "object") {
+      return { finishReason: "", truncated: false };
+    }
+    var proto = String(protocol || "openai").trim().toLowerCase();
+    var reason = "";
+    var truncated = false;
+
+    if (proto === "openai") {
+      var choices = Array.isArray(json.choices) ? json.choices : [];
+      reason = (choices.length > 0 && choices[0] && choices[0].finish_reason) ? String(choices[0].finish_reason) : "";
+      truncated = reason === "length" || reason === "max_tokens";
+    } else if (proto === "anthropic") {
+      reason = json.stop_reason ? String(json.stop_reason) : "";
+      truncated = reason === "max_tokens";
+    } else if (proto === "gemini") {
+      var candidates = Array.isArray(json.candidates) ? json.candidates : [];
+      reason = (candidates.length > 0 && candidates[0] && candidates[0].finishReason) ? String(candidates[0].finishReason) : "";
+      truncated = reason === "MAX_TOKENS";
+    }
+
+    return {
+      finishReason: String(reason || ""),
+      truncated: Boolean(truncated)
+    };
+  }
+
+  function formatTruncationWarning(finishReason) {
+    return "模型输出达到最大长度上限被截断（" + (finishReason || "max_tokens") + "），请检查文件末尾是否完整。";
   }
 
   /* ── 3. Multi-file ===FILE: path=== parser with fence unwrap & traversal guard ── */
@@ -830,11 +862,14 @@
       throw blockErr;
     }
 
+    var fin = extractFinishInfo(rc.protocol, data);
     return {
       text: text,
       protocol: rc.protocol,
       model: rc.model,
       status: resp.status || 200,
+      finishReason: fin.finishReason,
+      truncated: fin.truncated,
       raw: data
     };
   }
@@ -985,6 +1020,9 @@
         defaultFallbackFile(workbenchId, archetypeId),
         { workbenchId: workbenchId, archetypeId: archetypeId }
       );
+      var repairFinishReason = res.finishReason || "";
+      var repairTruncated = Boolean(res.truncated);
+      var repairTruncWarn = repairTruncated ? formatTruncationWarning(repairFinishReason) : "";
       var parsedKeys = Object.keys(parsed);
       var hasNonEmpty = parsedKeys.some(function (k) { return String(parsed[k] || "").trim().length > 0; });
       if (parsedKeys.length === 0 || !hasNonEmpty) {
@@ -992,6 +1030,9 @@
           ok: false,
           files: baseFiles,
           raw: res.text,
+          finishReason: repairFinishReason,
+          truncated: repairTruncated,
+          truncationWarning: repairTruncWarn,
           error: "模型未返回有效文件内容（可能为空响应或拒答），已保留当前工作区文件。",
           corsHint: ""
         };
@@ -1004,13 +1045,19 @@
       return {
         ok: true,
         files: merged,
-        raw: res.text
+        raw: res.text,
+        finishReason: repairFinishReason,
+        truncated: repairTruncated,
+        truncationWarning: repairTruncWarn
       };
     } catch (err) {
       return {
         ok: false,
         files: baseFiles,
         raw: "",
+        finishReason: "",
+        truncated: false,
+        truncationWarning: "",
         error: redactSecret(err && err.message ? err.message : String(err || "Repair failed"), rc.apiKey),
         corsHint: (err && err.corsHint) ? err.corsHint : ""
       };
@@ -1038,6 +1085,8 @@
     userLines.push("", "Emit the complete artifact using `===FILE: relative/path===` markers.");
 
     var rawText = "";
+    var wasTruncated = false;
+    var lastFinishReason = "";
     try {
       var res = await callChat(
         cfg,
@@ -1054,6 +1103,8 @@
         }
       );
       rawText = res.text;
+      wasTruncated = Boolean(res.truncated);
+      lastFinishReason = res.finishReason || "";
     } catch (err) {
       return {
         ok: false,
@@ -1061,6 +1112,9 @@
         report: null,
         repaired: false,
         raw: "",
+        truncated: false,
+        finishReason: "",
+        truncationWarning: "",
         error: redactSecret(err && err.message ? err.message : String(err || "Generation failed"), rc.apiKey),
         corsHint: (err && err.corsHint) ? err.corsHint : ""
       };
@@ -1080,6 +1134,9 @@
         report: null,
         repaired: false,
         raw: rawText,
+        truncated: wasTruncated,
+        finishReason: lastFinishReason,
+        truncationWarning: wasTruncated ? formatTruncationWarning(lastFinishReason) : "",
         error: "模型未返回有效文件内容（可能为空响应或拒答），已保留当前工作区文件。",
         corsHint: ""
       };
@@ -1102,6 +1159,12 @@
           maxTokens: p.maxTokens,
           timeoutMs: p.timeoutMs
         });
+        if (repairRes.truncated) {
+          wasTruncated = true;
+          lastFinishReason = repairRes.finishReason || lastFinishReason;
+        } else if (!wasTruncated && repairRes.finishReason) {
+          lastFinishReason = repairRes.finishReason;
+        }
         if (repairRes.ok && Object.keys(repairRes.files).length > 0) {
           files = repairRes.files;
           repaired = true;
@@ -1114,6 +1177,9 @@
             report: report,
             repaired: false,
             raw: finalRaw,
+            truncated: wasTruncated,
+            finishReason: lastFinishReason,
+            truncationWarning: wasTruncated ? formatTruncationWarning(lastFinishReason) : "",
             error: repairRes.error,
             corsHint: repairRes.corsHint || ""
           };
@@ -1126,7 +1192,10 @@
       files: files,
       report: report,
       repaired: repaired,
-      raw: finalRaw
+      raw: finalRaw,
+      truncated: wasTruncated,
+      finishReason: lastFinishReason,
+      truncationWarning: wasTruncated ? formatTruncationWarning(lastFinishReason) : ""
     };
   }
 
@@ -1134,6 +1203,7 @@
     CORS_HINT: CORS_HINT,
     buildRequest: buildRequest,
     extractResponseText: extractResponseText,
+    extractFinishInfo: extractFinishInfo,
     parseMultiFileResponse: parseMultiFileResponse,
     buildSystemPrompt: buildSystemPrompt,
     callChat: callChat,

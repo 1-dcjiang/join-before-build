@@ -56,6 +56,7 @@ TOOLS: list[dict[str, Any]] = [
                 "search_complete": {"type": "boolean"},
                 "search_failed": {"type": "boolean", "default": False},
                 "warnings": {"type": "array", "items": {"type": "string"}},
+                "has_ecosystem_hits": {"type": "boolean", "default": False},
             },
         },
     },
@@ -267,6 +268,7 @@ class RbbMcpServer:
                 search_complete=search_complete,
                 search_failed=search_failed,
                 warnings=warnings,
+                has_ecosystem_hits=bool(arguments.get("has_ecosystem_hits", False)),
             )
 
         if name == "rbb_pack":

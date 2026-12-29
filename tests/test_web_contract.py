@@ -935,6 +935,7 @@ class TestWebContract(unittest.TestCase):
         plug_path = WEB_DIR / "assets" / "wb-plugin.js"
         ev_ui_path = WEB_DIR / "assets" / "evidence-ui.js"
         ws_path = WEB_DIR / "assets" / "workshop.js"
+        showcases_path = WEB_DIR / "assets" / "workshop-showcases.js"
 
         node = shutil.which("node")
         if not node:
@@ -1059,6 +1060,7 @@ class TestWebContract(unittest.TestCase):
             f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(skill_path))}, 'utf8'), wsCtx);\n"
             f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ui_path))}, 'utf8'), wsCtx);\n"
             f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), wsCtx);\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(showcases_path))}, 'utf8'), wsCtx);\n"
             f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(ws_path))}, 'utf8'), wsCtx);\n"
             "  await new Promise(r => setTimeout(r, 20));\n"
             "  dom2.getEl('ws-target-host').value = 'chatgpt';\n"
@@ -1380,6 +1382,7 @@ class TestWebContract(unittest.TestCase):
         plug_path = WEB_DIR / "assets" / "wb-plugin.js"
         wf_path = WEB_DIR / "assets" / "wb-workflow.js"
         ws_path = WEB_DIR / "assets" / "workshop.js"
+        showcases_path = WEB_DIR / "assets" / "workshop-showcases.js"
 
         node = shutil.which("node")
         if not node:
@@ -1428,6 +1431,7 @@ class TestWebContract(unittest.TestCase):
             f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ui_path))}, 'utf8'), ctx);\n"
             f"vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), ctx);\n"
             f"vm.runInNewContext(fs.readFileSync({json.dumps(str(wf_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(showcases_path))}, 'utf8'), ctx);\n"
             f"vm.runInNewContext(fs.readFileSync({json.dumps(str(ws_path))}, 'utf8'), ctx);\n"
             "const clickDoc = (selMatch, val) => {\n"
             "  const target = { closest: (sel) => sel === selMatch ? { getAttribute: () => val } : null };\n"

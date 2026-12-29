@@ -318,6 +318,7 @@ class EvidenceService:
         search_complete: bool | None = None,
         search_failed: bool = False,
         warnings: list[str] | None = None,
+        has_ecosystem_hits: bool = False,
     ) -> dict[str, Any]:
         if not isinstance(candidates, list) or not all(isinstance(c, dict) for c in candidates):
             msg = "`candidates` must be a list of objects"
@@ -329,6 +330,7 @@ class EvidenceService:
             search_complete=search_complete,
             search_failed=search_failed,
             warnings=warnings,
+            has_ecosystem_hits=has_ecosystem_hits,
         )
         return {
             "verdict": record["verdict"],
@@ -826,6 +828,7 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     search_complete=_parse_optional_bool(body, "search_complete"),
                     search_failed=_parse_bool(body, "search_failed", default=False),
                     warnings=_parse_optional_str_list(body, "warnings"),
+                    has_ecosystem_hits=_parse_bool(body, "has_ecosystem_hits", default=False),
                 )
             elif path == "/api/verify":
                 out = svc.verify(str(body.get("slug") or ""), str(body.get("text") or ""))

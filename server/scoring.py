@@ -51,6 +51,7 @@ FIT_STOPWORDS = frozenset(
     }
 )
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CJK_CHAR_RE = _CJK_RE
 
 
 def _is_int(val: Any) -> bool:
@@ -426,12 +427,43 @@ def decide_verdict(
     search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
+    has_ecosystem_hits: bool = False,
 ) -> dict[str, Any]:
     """Apply SKILL.md verdict table strictly: Join (green only) → Extend → Fork → Build / Unverified."""
     has_failure_warnings = _warnings_indicate_failure(warnings)
     has_failure = bool(search_failed or has_failure_warnings)
+    need_str = need.strip() if isinstance(need, str) else ""
+    _is_cjk_need = bool(_CJK_CHAR_RE.search(need_str))
+    _is_long_sentence = len(need_str.split()) > 6
+    _has_ecosystem = bool(has_ecosystem_hits)
+    _needs_manual_verification = _has_ecosystem or _is_cjk_need or _is_long_sentence
+
+    unverified_causes: list[str] = []
+    if _has_ecosystem:
+        unverified_causes.append("Round 2 生态包库（npm/PyPI/crates.io）已有命中结果")
+    if _is_cjk_need:
+        unverified_causes.append("中文需求在英文仓库检索中可能漏检")
+    if _is_long_sentence:
+        unverified_causes.append("需求为超过 6 个词的长句描述，直接检索易出现召回偏差")
+    cause_summary = "；".join(unverified_causes)
+
     if not candidates:
         if search_complete is True and not has_failure:
+            if _needs_manual_verification:
+                return {
+                    "verdict": "Unverified",
+                    "reason": (
+                        f"GitHub 候选为空，但存在未覆盖信号（{cause_summary}），"
+                        "不能直接判 Build；请改用 2–4 个精炼英文关键词重试并按人工检索清单核查。"
+                    ),
+                    "next_action": {
+                        "kind": "manual_checklist",
+                        "text": (
+                            f"Use 2-4 concise English keywords and run the manual 3-round search checklist "
+                            f"for '{need_str or '<need>'}' before scaffolding."
+                        ),
+                    },
+                }
             return {
                 "verdict": "Build",
                 "reason": "不可复用原因 / Not reusable because: no matching public repository verified.",
@@ -486,6 +518,22 @@ def decide_verdict(
                     "text": f"Verify license / complete search checklist for '{need or '<need>'}' before Build.",
                 },
             }
+        if _needs_manual_verification:
+            return {
+                "verdict": "Unverified",
+                "reason": (
+                    f"当前候选 {repo} 许可不可复用（license={best.get('license')}, gate={gate}），"
+                    f"但存在未覆盖信号（{cause_summary}），不能直接判 Build；"
+                    "请改用 2–4 个精炼英文关键词重试并按人工检索清单核查更多宽松许可项目。"
+                ),
+                "next_action": {
+                    "kind": "manual_checklist",
+                    "text": (
+                        f"Use 2-4 concise English keywords and run the manual 3-round search checklist "
+                        f"for '{need_str or '<need>'}' to check permissive-licensed alternatives before Build."
+                    ),
+                },
+            }
         return {
             "verdict": "Build",
             "reason": (
@@ -529,6 +577,22 @@ def decide_verdict(
                 "next_action": {
                     "kind": "manual_checklist",
                     "text": f"Manually inspect {repo} against '{need or '<need>'}' before deciding Build vs Reuse.",
+                },
+            }
+        if _needs_manual_verification:
+            return {
+                "verdict": "Unverified",
+                "reason": (
+                    f"当前候选 {repo} 需求匹配度不足（fit={fit_score}），"
+                    f"但存在未覆盖信号（{cause_summary}），不能直接判 Build；"
+                    "请改用 2–4 个精炼英文关键词重试并按人工检索清单核查。"
+                ),
+                "next_action": {
+                    "kind": "manual_checklist",
+                    "text": (
+                        f"Use 2-4 concise English keywords and run the manual 3-round search checklist "
+                        f"for '{need_str or '<need>'}' before deciding Build."
+                    ),
                 },
             }
         return {
@@ -625,6 +689,7 @@ def build_verdict_record(
     search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
+    has_ecosystem_hits: bool = False,
 ) -> dict[str, Any]:
     need_str = need.strip() if isinstance(need, str) else ""
     safe_queries = (
@@ -638,6 +703,7 @@ def build_verdict_record(
         search_complete=search_complete,
         search_failed=search_failed,
         warnings=warnings,
+        has_ecosystem_hits=has_ecosystem_hits,
     )
     return {
         "version": 1,

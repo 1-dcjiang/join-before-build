@@ -905,11 +905,14 @@
 
   /* ── Local Multi-Project Library Store ── */
   var PROJECTS_STORAGE_KEY = "rbb_studio_projects_v1";
+  var DRAFTS_STORAGE_KEY = "rbb_studio_drafts_v1";
   var MAX_PROJECTS = 30;
   var MAX_STORE_CHARS = 1500000;
   var MAX_PROJECT_BYTES = 500 * 1024;
   var memoryProjectsJson = "";
   var projectsStorageFailed = false;
+  var projectIdSeq = 0;
+  var lastProjectsMeta = { persisted: true, evicted: 0, storageFull: false, reason: "" };
 
   function isPlainObject(v) {
     return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -930,21 +933,6 @@
       } catch (e) { /* fallback to in-memory */ }
     }
     return memoryProjectsJson;
-  }
-
-  function writeProjectsRaw(jsonStr) {
-    memoryProjectsJson = jsonStr;
-    var storage = safeStorage("local");
-    if (storage) {
-      try {
-        storage.setItem(PROJECTS_STORAGE_KEY, jsonStr);
-        projectsStorageFailed = false;
-        return true;
-      } catch (e) {
-        return false;
-      }
-    }
-    return true;
   }
 
   function sanitizeProjectFiles(rawFiles) {
@@ -975,14 +963,36 @@
     return new Date().toISOString();
   }
 
+  function generateUniqueProjectId(workbench, slug) {
+    projectIdSeq += 1;
+    var wb = String(workbench || "skill").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "") || "skill";
+    var s = slugify(slug || "project", "project").slice(0, 48);
+    var uniquePart = "";
+    if (root && root.crypto && typeof root.crypto.getRandomValues === "function") {
+      try {
+        var bytes = new Uint8Array(6);
+        root.crypto.getRandomValues(bytes);
+        var hex = "";
+        for (var i = 0; i < bytes.length; i++) {
+          hex += ("0" + bytes[i].toString(16)).slice(-2);
+        }
+        uniquePart = hex;
+      } catch (e) {
+        uniquePart = "";
+      }
+    }
+    if (!uniquePart) {
+      uniquePart = Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + projectIdSeq.toString(36);
+    }
+    return (wb + "-" + s + "-" + uniquePart).slice(0, 96);
+  }
+
   function sanitizeProjectId(rawId, workbench, slug) {
     if (typeof rawId === "string" && rawId.trim()) {
       var cleaned = rawId.trim().replace(/[^a-zA-Z0-9._:-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 96);
       if (cleaned) return cleaned;
     }
-    var wb = String(workbench || "skill").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "") || "skill";
-    var s = slugify(slug || "project", "project").slice(0, 48);
-    return wb + "-" + s + "-" + sha256Hex(wb + ":" + s).slice(0, 8);
+    return generateUniqueProjectId(workbench, slug);
   }
 
   function normalizeProjectRecord(project, fileRes) {
@@ -1066,6 +1076,7 @@
   }
 
   function enforceBudgetAndPersist(projects) {
+    var initialCount = projects.length;
     var sorted = sortNewestFirst(projects);
     if (sorted.length > MAX_PROJECTS) {
       sorted = sorted.slice(0, MAX_PROJECTS);
@@ -1076,19 +1087,52 @@
       serialized = JSON.stringify(sorted);
     }
     if (serialized.length > MAX_STORE_CHARS) {
-      return false;
+      lastProjectsMeta = {
+        persisted: false,
+        evicted: 0,
+        storageFull: true,
+        reason: "project store exceeds max size limit"
+      };
+      return { ok: false, retained: [] };
     }
-    while (!writeProjectsRaw(serialized)) {
-      if (sorted.length > 1) {
-        sorted.pop();
-        serialized = JSON.stringify(sorted);
-      } else {
-        projectsStorageFailed = true;
-        memoryProjectsJson = serialized;
-        return true;
+    var storage = safeStorage("local");
+    if (storage) {
+      while (true) {
+        try {
+          storage.setItem(PROJECTS_STORAGE_KEY, serialized);
+          memoryProjectsJson = serialized;
+          projectsStorageFailed = false;
+          lastProjectsMeta = {
+            persisted: true,
+            evicted: Math.max(0, initialCount - sorted.length),
+            storageFull: false,
+            reason: ""
+          };
+          return { ok: true, retained: sorted };
+        } catch (e) {
+          if (sorted.length > 1) {
+            sorted.pop();
+            serialized = JSON.stringify(sorted);
+          } else {
+            lastProjectsMeta = {
+              persisted: false,
+              evicted: 0,
+              storageFull: true,
+              reason: "localStorage quota exceeded"
+            };
+            return { ok: false, retained: [] };
+          }
+        }
       }
     }
-    return true;
+    memoryProjectsJson = serialized;
+    lastProjectsMeta = {
+      persisted: false,
+      evicted: Math.max(0, initialCount - sorted.length),
+      storageFull: false,
+      reason: "localStorage unavailable (in-memory only)"
+    };
+    return { ok: true, retained: sorted };
   }
 
   var ProjectStore = {
@@ -1096,6 +1140,14 @@
     MAX_PROJECTS: MAX_PROJECTS,
     MAX_STORE_CHARS: MAX_STORE_CHARS,
     MAX_PROJECT_BYTES: MAX_PROJECT_BYTES,
+    getLastMeta: function () {
+      return {
+        persisted: lastProjectsMeta.persisted,
+        evicted: lastProjectsMeta.evicted,
+        storageFull: lastProjectsMeta.storageFull,
+        reason: lastProjectsMeta.reason
+      };
+    },
     list: function () {
       var sorted = sortNewestFirst(loadAllProjectsRaw());
       return sorted.map(function (p) {
@@ -1119,27 +1171,66 @@
       return null;
     },
     save: function (project) {
-      if (!isPlainObject(project)) return null;
+      if (!isPlainObject(project)) {
+        lastProjectsMeta = { persisted: false, evicted: 0, storageFull: false, reason: "invalid project" };
+        return null;
+      }
       var fileRes = sanitizeProjectFiles(project.files);
       var record = normalizeProjectRecord(project, fileRes);
       if (utf8Bytes(JSON.stringify(record)).length > MAX_PROJECT_BYTES) {
+        lastProjectsMeta = {
+          persisted: false,
+          evicted: 0,
+          storageFull: true,
+          reason: "project exceeds 500KB limit"
+        };
         return null;
       }
       var all = loadAllProjectsRaw().filter(function (p) { return p.id !== record.id; });
       all.unshift(record);
-      if (!enforceBudgetAndPersist(all)) {
+      var res = enforceBudgetAndPersist(all);
+      if (!res || !res.ok) {
         return null;
       }
-      return cloneProject(record);
+      var retainedRecord = null;
+      for (var i = 0; i < res.retained.length; i++) {
+        if (res.retained[i].id === record.id) {
+          retainedRecord = res.retained[i];
+          break;
+        }
+      }
+      if (!retainedRecord) {
+        lastProjectsMeta = {
+          persisted: false,
+          evicted: lastProjectsMeta.evicted,
+          storageFull: lastProjectsMeta.storageFull,
+          reason: lastProjectsMeta.reason || "project evicted by retention limit"
+        };
+        return null;
+      }
+      return cloneProject(retainedRecord);
     },
     remove: function (id) {
       if (typeof id !== "string" || !id) return false;
       var all = loadAllProjectsRaw();
       var next = all.filter(function (p) { return p.id !== id; });
       if (next.length === all.length) return false;
-      if (!writeProjectsRaw(JSON.stringify(sortNewestFirst(next)))) {
-        projectsStorageFailed = true;
+      var serialized = JSON.stringify(sortNewestFirst(next));
+      var storage = safeStorage("local");
+      if (storage) {
+        try {
+          storage.setItem(PROJECTS_STORAGE_KEY, serialized);
+          memoryProjectsJson = serialized;
+          projectsStorageFailed = false;
+          lastProjectsMeta = { persisted: true, evicted: 0, storageFull: false, reason: "" };
+          return true;
+        } catch (e) {
+          lastProjectsMeta = { persisted: false, evicted: 0, storageFull: true, reason: "localStorage quota exceeded" };
+          return false;
+        }
       }
+      memoryProjectsJson = serialized;
+      lastProjectsMeta = { persisted: false, evicted: 0, storageFull: false, reason: "localStorage unavailable (in-memory only)" };
       return true;
     },
     exportAllJson: function () {
@@ -1152,22 +1243,30 @@
     },
     importAllJson: function (jsonText) {
       if (typeof jsonText !== "string" || !jsonText.trim()) {
-        return { ok: false, imported: 0, skipped: 0, error: "Empty JSON input" };
+        return { ok: false, imported: 0, skipped: 0, evicted: 0, renamed: 0, error: "Empty JSON input" };
       }
       var parsed;
       try {
         parsed = JSON.parse(stripBom(jsonText));
       } catch (e) {
-        return { ok: false, imported: 0, skipped: 0, error: "Invalid JSON: " + e.message };
+        return { ok: false, imported: 0, skipped: 0, evicted: 0, renamed: 0, error: "Invalid JSON: " + e.message };
       }
       if (!isPlainObject(parsed) || !Array.isArray(parsed.projects)) {
-        return { ok: false, imported: 0, skipped: 0, error: "Invalid project bundle: expected object with projects array" };
+        return { ok: false, imported: 0, skipped: 0, evicted: 0, renamed: 0, error: "Invalid project bundle: expected object with projects array" };
       }
       if (parsed.version !== undefined && parsed.version !== 1) {
-        return { ok: false, imported: 0, skipped: 0, error: "Unsupported export version: " + parsed.version };
+        return { ok: false, imported: 0, skipped: 0, evicted: 0, renamed: 0, error: "Unsupported export version: " + parsed.version };
       }
-      var imported = 0;
+      var existing = loadAllProjectsRaw();
+      var usedIds = Object.create(null);
+      for (var eIdx = 0; eIdx < existing.length; eIdx++) {
+        usedIds[existing[eIdx].id] = 1;
+      }
+      var importedIds = Object.create(null);
+      var toAdd = [];
       var skipped = 0;
+      var renamed = 0;
+      var renameCounter = 0;
       for (var i = 0; i < parsed.projects.length; i++) {
         var rawProj = parsed.projects[i];
         if (!isPlainObject(rawProj)) {
@@ -1184,14 +1283,169 @@
           skipped += 1;
           continue;
         }
-        var saved = ProjectStore.save(rec);
-        if (saved) {
-          imported += 1;
-        } else {
-          skipped += 1;
+        if (usedIds[rec.id]) {
+          var baseId = rec.id.slice(0, 80);
+          var candidateId = "";
+          do {
+            renameCounter += 1;
+            projectIdSeq += 1;
+            var randSuffix = Math.random().toString(36).slice(2, 6);
+            candidateId = (baseId + "-imp-" + renameCounter.toString(36) + randSuffix).slice(0, 96);
+          } while (usedIds[candidateId]);
+          rec.id = candidateId;
+          if (utf8Bytes(JSON.stringify(rec)).length > MAX_PROJECT_BYTES) {
+            skipped += 1;
+            continue;
+          }
+          renamed += 1;
+        }
+        usedIds[rec.id] = 1;
+        importedIds[rec.id] = 1;
+        toAdd.push(rec);
+      }
+      if (toAdd.length === 0) {
+        return { ok: true, imported: 0, skipped: skipped, evicted: 0, renamed: 0, error: "" };
+      }
+      var combined = existing.concat(toAdd);
+      var res = enforceBudgetAndPersist(combined);
+      if (!res || !res.ok) {
+        return {
+          ok: false,
+          imported: 0,
+          skipped: skipped + toAdd.length,
+          evicted: 0,
+          renamed: renamed,
+          error: "存储空间不足，无法写入导入的项目"
+        };
+      }
+      var actuallyImported = 0;
+      for (var rIdx = 0; rIdx < res.retained.length; rIdx++) {
+        if (importedIds[res.retained[rIdx].id]) {
+          actuallyImported += 1;
         }
       }
-      return { ok: true, imported: imported, skipped: skipped, error: "" };
+      var droppedNew = toAdd.length - actuallyImported;
+      return {
+        ok: true,
+        imported: actuallyImported,
+        skipped: skipped + droppedNew,
+        evicted: lastProjectsMeta.evicted,
+        renamed: renamed,
+        error: ""
+      };
+    }
+  };
+
+  /* ── Workbench Draft Auto-Save Store ── */
+  function sanitizeDraftWbId(wbId) {
+    if (typeof wbId !== "string") return "";
+    var clean = wbId.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "");
+    if (!clean || clean === "__proto__" || clean === "constructor" || clean === "prototype") return "";
+    return clean.slice(0, 64);
+  }
+
+  function sanitizeDraftRecord(rawDraft) {
+    if (!isPlainObject(rawDraft)) return null;
+    var fileRes = sanitizeProjectFiles(rawDraft.files);
+    var files = fileRes.files;
+    var fileKeys = Object.keys(files).sort();
+    var out = {};
+    Object.keys(rawDraft).forEach(function (k) {
+      if (k === "files" || k === "activeFile" || k === "updatedAt" || k === "__proto__" || k === "constructor" || k === "prototype") {
+        return;
+      }
+      var v = rawDraft[k];
+      if (typeof v === "string") {
+        setOwn(out, k, stripBom(v));
+      } else if (typeof v === "boolean" || v === null) {
+        setOwn(out, k, v);
+      } else if (typeof v === "number" && isFinite(v)) {
+        setOwn(out, k, v);
+      }
+    });
+    var activeFile = "";
+    if (typeof rawDraft.activeFile === "string" && rawDraft.activeFile.trim()) {
+      var activeCls = classifyZipEntryPath(rawDraft.activeFile);
+      if (activeCls.cleanPath && Object.prototype.hasOwnProperty.call(files, activeCls.cleanPath)) {
+        activeFile = activeCls.cleanPath;
+      }
+    }
+    if (!activeFile && fileKeys.length) activeFile = fileKeys[0];
+    setOwn(out, "activeFile", activeFile);
+    setOwn(out, "files", files);
+    setOwn(out, "updatedAt", normalizeTimestamp(rawDraft.updatedAt));
+    return out;
+  }
+
+  var DraftStore = {
+    STORAGE_KEY: DRAFTS_STORAGE_KEY,
+    load: function () {
+      var storage = safeStorage("local");
+      if (!storage) return {};
+      try {
+        var raw = storage.getItem(DRAFTS_STORAGE_KEY);
+        if (!raw) return {};
+        var parsed = JSON.parse(stripBom(raw));
+        if (!isPlainObject(parsed)) return {};
+        var out = {};
+        Object.keys(parsed).forEach(function (rawWb) {
+          var wb = sanitizeDraftWbId(rawWb);
+          if (!wb) return;
+          var rec = sanitizeDraftRecord(parsed[rawWb]);
+          if (rec) setOwn(out, wb, rec);
+        });
+        return out;
+      } catch (e) {
+        return {};
+      }
+    },
+    save: function (wbId, draft) {
+      var wb = sanitizeDraftWbId(wbId);
+      if (!wb || !isPlainObject(draft)) return false;
+      var storage = safeStorage("local");
+      if (!storage) return false;
+      var clean = sanitizeDraftRecord(draft);
+      if (!clean) return false;
+      if (utf8Bytes(JSON.stringify(clean)).length > MAX_PROJECT_BYTES) {
+        return false;
+      }
+      var all = DraftStore.load();
+      setOwn(all, wb, clean);
+      try {
+        storage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(all));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+    clear: function (wbId) {
+      var storage = safeStorage("local");
+      if (!storage) return false;
+      if (!wbId) {
+        try {
+          storage.removeItem(DRAFTS_STORAGE_KEY);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+      var wb = sanitizeDraftWbId(wbId);
+      if (!wb) return false;
+      var all = DraftStore.load();
+      if (!Object.prototype.hasOwnProperty.call(all, wb)) {
+        return true;
+      }
+      delete all[wb];
+      try {
+        if (Object.keys(all).length === 0) {
+          storage.removeItem(DRAFTS_STORAGE_KEY);
+        } else {
+          storage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(all));
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
   };
 
@@ -1317,6 +1571,7 @@
     defaultConfig: defaultConfig,
     ConfigStore: ConfigStore,
     ProjectStore: ProjectStore,
+    DraftStore: DraftStore,
     buildAiIntegrationSnippets: buildAiIntegrationSnippets
   };
 })(typeof window !== "undefined" ? window : globalThis);
