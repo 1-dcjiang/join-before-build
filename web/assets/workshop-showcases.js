@@ -396,7 +396,7 @@
             "        data:",
             "          type: llm",
             "          title: 客服回复生成",
-            "          model: { provider: openai, name: gpt-4o-mini }",
+            "          model: { provider: openai, name: gpt-5.4-mini }",
             "          prompt_template:",
             "            - { role: system, text: \"Follow prompt.md and cite retrieved docs only.\" }",
             "            - { role: user, text: \"{{#start.query#}}\\n{{#retrieval.result#}}\" }",
@@ -447,7 +447,7 @@
                 type: "@n8n/n8n-nodes-langchain.openAi",
                 typeVersion: 1,
                 position: [480, 280],
-                parameters: { model: "gpt-4o-mini", prompt: "={{ $json.body.title + '\\n' + $json.body.body }}" }
+                parameters: { model: "gpt-5.4-mini", prompt: "={{ $json.body.title + '\\n' + $json.body.body }}" }
               },
               {
                 id: "route-3",
@@ -520,7 +520,7 @@
             "",
             "def build_payload(pr_number: str, pr_title: str) -> dict:",
             "    return {",
-            '        "model": os.environ.get("LLM_MODEL", "gpt-4o-mini"),',
+            '        "model": os.environ.get("LLM_MODEL", "gpt-5.4-mini"),',
             '        "messages": [',
             '            {"role": "system", "content": "Summarize pull request intent concisely in bullet points."},',
             '            {"role": "user", "content": f"PR #{pr_number}: {pr_title}"},',

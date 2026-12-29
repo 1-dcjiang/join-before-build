@@ -155,19 +155,51 @@
              '</div>';
     }).join("");
 
-    var artifactPath = h.path || ("dist/" + h.slug + "/");
-    var posixTarget = (h.paths && (h.paths.mac || h.paths.linux)) || h.target;
-    var winTarget = (h.paths && h.paths.win) || h.target;
-    var cmdPosix = h.variant === "skill_dir"
-      ? "cp -r " + shQuote("dist/" + h.slug + "/skill") + " " + shQuote(posixTarget)
-      : (h.class === "C" || h.class === "D"
-        ? "cat " + shQuote(artifactPath)
-        : "cp " + shQuote(artifactPath) + " " + shQuote(posixTarget));
-    var cmdWin = h.variant === "skill_dir"
-      ? "Copy-Item -Recurse -Force " + psQuote("dist\\" + h.slug + "\\skill") + " " + psQuote(winTarget)
-      : (h.class === "C" || h.class === "D"
-        ? "Get-Content -Raw " + psQuote(artifactPath.replace(/\//g, "\\"))
-        : "Copy-Item -Force " + psQuote(artifactPath.replace(/\//g, "\\")) + " " + psQuote(winTarget));
+    var zipName = h.slug + "-rbb-pack.zip";
+    var dlName = String(h.path || "").split("/").pop() || (h.slug + ".md");
+    var rawPosixTarget = (h.paths && (h.paths.mac || h.paths.linux)) || h.target;
+    var rawWinTarget = (h.paths && h.paths.win) || h.target;
+    var hasRepoPlaceholder = /<repo>/i.test(rawPosixTarget) || /<repo>/i.test(rawWinTarget);
+    var posixTarget = rawPosixTarget.replace(/<repo>/gi, ".");
+    var winTarget = rawWinTarget.replace(/<repo>/gi, ".");
+    var isClassCD = h.class === "C" || h.class === "D";
+    var isSharedRule = h.variant === "agents_md" || h.variant === "claude_md";
+    var zipPosix = shQuote(zipName);
+    var zipWin = psQuote(zipName);
+    var dlPosix = shQuote(dlName);
+    var dlWin = psQuote(dlName);
+    var cmdPosix = "";
+    var cmdWin = "";
+    var installHint = "";
+
+    if (isClassCD) {
+      cmdPosix = "unzip -p " + zipPosix + " " + dlPosix;
+      cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
+        " -DestinationPath $tmp -Force; Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $tmp " + dlWin + ")";
+      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "，在下载目录运行命令即可把提示词打印到终端（需系统自带 unzip / Expand-Archive），再手动粘贴到对应平台设置页。";
+    } else if (h.variant === "skill_dir") {
+      var pTarget = shQuote(posixTarget);
+      var wTarget = psQuote(winTarget);
+      cmdPosix = "tmpdir=$(mktemp -d) && unzip -q " + zipPosix + " -d \"$tmpdir\" && mkdir -p " + pTarget +
+        " && cp -i -r \"$tmpdir\"/. " + pTarget + "/ && rm -rf \"$tmpdir\"";
+      cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
+        " -DestinationPath $tmp -Force; New-Item -ItemType Directory -Force -Path " + wTarget + " | Out-Null; Copy-Item -Recurse -Force (Join-Path $tmp '*') " + wTarget;
+      installHint = "先点击右侧「下载 .zip 安装包」得到 " + zipName + "，再在「下载」目录执行命令：自动解压并复制到技能目录（cp -i 遇到同名文件会先询问，不静默覆盖）。注意本页单宿主 zip 仅含编译产物预览与 INSTALL.txt，完整 references/ 请见 GitHub Release 的 dist 全量包。";
+    } else if (isSharedRule) {
+      var psDirTarget = psQuote(winTarget);
+      cmdPosix = "mkdir -p \"$(dirname " + shQuote(posixTarget) + ")\" && unzip -p " + zipPosix + " " + dlPosix + " >> " + shQuote(posixTarget);
+      cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
+        " -DestinationPath $tmp -Force; $dest = " + psDirTarget + "; $parent = Split-Path -Parent $dest; if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }; Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $tmp " + dlWin + ") | Add-Content -LiteralPath $dest -Encoding UTF8";
+      installHint = "防覆盖追加模式（>> / Add-Content）：先下载本页 .zip 安装包（" + zipName + "），在下载目录执行命令，规则会追加到目标文件末尾而不会静默覆盖已有内容（切勿把 >> 改成覆盖式 > 或在复制时加 -Force 强覆写）。重复执行会重复追加；如需替换请先手动备份。如需完全替换请先备份原文件。";
+    } else {
+      cmdPosix = "tmpdir=$(mktemp -d) && unzip -q " + zipPosix + " -d \"$tmpdir\" && mkdir -p \"$(dirname " + shQuote(posixTarget) + ")\" && cp -i \"$tmpdir/" + dlName + "\" " + shQuote(posixTarget) + " && rm -rf \"$tmpdir\"";
+      cmdWin = "$tmp = Join-Path $env:TEMP ('rbb-' + [guid]::NewGuid().ToString('N')); Expand-Archive -LiteralPath " + zipWin +
+        " -DestinationPath $tmp -Force; $dest = " + psQuote(winTarget) + "; $parent = Split-Path -Parent $dest; if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }; Copy-Item -LiteralPath (Join-Path $tmp " + dlWin + ") -Destination $dest -Force";
+      installHint = "先点击「下载 .zip 安装包」得到 " + zipName + "，在下载目录执行命令解压落位：macOS/Linux 用 cp -i 覆盖前询问；Windows PowerShell 会覆写这一个规则文件（不影响其他文件，如需保留旧版本请先备份），请勿对 AGENTS.md / CLAUDE.md 手动强覆写。";
+    }
+    if (hasRepoPlaceholder && !isClassCD) {
+      installHint = "目标路径里的 <repo> 已在命令中替换为当前目录（.），请先 cd 到你的项目仓库根目录再执行！ " + installHint;
+    }
 
     var staleBadge = isStaleDate(h.verified_at)
       ? ' · <span class="tag warn">超过 180 天待复核</span>'
@@ -192,8 +224,9 @@
         '<button class="btn" type="button" data-copy="' + esc(cmdWin) + '">复制</button>' +
         '<button id="download-host-zip" class="btn btn-accent" type="button" data-action="download-zip">下载 .zip 安装包</button>' +
       '</div>' +
+      '<p class="install-meta">' + esc(installHint) + '</p>' +
       '<p class="install-meta">' +
-        '核对日期 ' + esc(h.verified_at || "—") + staleBadge + ' · ' + docsHtml +
+        '核对日期 ' + esc(h.verified_at || "—") + staleBadge + ' · ' + docsHtml + ' · GitHub Releases 可下载全量 dist 压缩包' +
       '</p>';
   }
 
