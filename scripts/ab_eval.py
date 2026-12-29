@@ -55,6 +55,12 @@ _EXCLUDED_OWNER = frozenset({
     "usr", "etc", "home", "tmp", "var", "bin", "sbin", "opt", "root", "path", "path/to", "to", "out",
     "build", "public", "static", "assets", "owner", "repo", "user", "username", "your-org", "your-repo",
     "application", "text", "image", "audio", "video", "multipart", "http", "https", "com", "org", "net",
+    "and", "or", "in", "on", "at", "by", "for", "with", "from", "as", "is", "if", "true", "false",
+})
+_EXCLUDED_PAIRS = frozenset({
+    ("input", "output"), ("output", "input"), ("client", "server"), ("server", "client"),
+    ("read", "write"), ("write", "read"), ("day", "night"), ("yes", "no"), ("left", "right"),
+    ("host", "port"), ("key", "value"), ("name", "value"), ("type", "id"),
 })
 _EXCLUDED_EXT = (".py", ".md", ".js", ".ts", ".json", ".yml", ".yaml", ".txt", ".csv", ".html", ".css", ".sh", ".png", ".jpg", ".zip")
 
@@ -75,6 +81,8 @@ def extract_repo_candidates(text: str) -> list[str]:
         name = raw.strip().rstrip(".,;:!?)\"'`").removesuffix(".git")
         parts = name.split("/")
         if len(parts) != 2 or parts[0].lower() in _EXCLUDED_OWNER:
+            return
+        if (parts[0].lower(), parts[1].lower()) in _EXCLUDED_PAIRS:
             return
         if parts[1].lower() in _EXCLUDED_OWNER or parts[1].endswith(_EXCLUDED_EXT):
             return
@@ -176,6 +184,7 @@ def call_ollama(
     temperature: float,
     num_predict: int,
     seed: int,
+    num_ctx: int = 12288,
     timeout_s: int = 600,
 ) -> dict[str, Any]:
     payload = {
@@ -188,7 +197,7 @@ def call_ollama(
         "options": {
             "temperature": temperature,
             "num_predict": num_predict,
-            "num_ctx": 8192,
+            "num_ctx": num_ctx,
             "seed": seed,
         },
     }
@@ -495,6 +504,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--temperature", type=float, default=0.4)
     parser.add_argument("--num-predict", type=int, default=768)
+    parser.add_argument("--num-ctx", type=int, default=12288)
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--seed-base", type=int, default=20261229)
     parser.add_argument("--out", default=str(DEFAULT_RESULTS_PATH))
@@ -537,12 +547,16 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_lookup: dict[str, dict[str, Any]] = {}
     runs: list[dict[str, Any]] = []
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = out_path.with_name(out_path.stem + ".partial.json")
     total_calls = len(cases) * 2 * max(1, args.repeats)
     done_calls = 0
+    # Group by arm within each repeat so identical system prompt prefixes stay in Ollama's
+    # KV cache; pairing is preserved via identical seed per (repeat, case).
     for rep in range(1, max(1, args.repeats) + 1):
-        for idx, case in enumerate(cases):
-            seed = args.seed_base + rep * 1000 + idx
-            for arm in ("baseline", "skill"):
+        for arm in ("baseline", "skill"):
+            for idx, case in enumerate(cases):
+                seed = args.seed_base + rep * 1000 + idx
                 if args.mock:
                     raw = {
                         "content": (
@@ -565,11 +579,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     raw = call_ollama(
                         args.ollama_url, args.model, system_prompts[arm], case["prompt"],
-                        temperature=args.temperature, num_predict=args.num_predict, seed=seed,
+                        temperature=args.temperature, num_predict=args.num_predict, seed=seed, num_ctx=args.num_ctx,
                     )
                 rec = analyze_run(case, arm, rep, seed, raw, repo_lookup)
                 runs.append(rec)
                 done_calls += 1
+                partial_path.write_text(
+                    json.dumps({"done": done_calls, "total": total_calls, "runs": runs}, ensure_ascii=False),
+                    encoding="utf-8", newline="\n",
+                )
                 print(
                     f"[{done_calls}/{total_calls}] {case['id']} {arm} rep{rep}: "
                     f"code_lines={rec['code_block_lines']} repos={rec['cited_repos']} "
@@ -588,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
             "repeats": args.repeats,
             "temperature": args.temperature,
             "num_predict": args.num_predict,
+            "num_ctx": args.num_ctx,
             "seed_base": args.seed_base,
             "oss_count": sum(1 for c in cases if c["category"] == "oss_available"),
             "custom_count": sum(1 for c in cases if c["category"] != "oss_available"),
@@ -605,6 +624,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.mock:
         report_path = out_path.with_name("ab_report.md")
         report_path.write_text(normalize_lf(render_markdown_report(results)), encoding="utf-8", newline="\n")
+    partial_path.unlink(missing_ok=True)
     print(f"OK wrote {out_path}")
     return 0
 

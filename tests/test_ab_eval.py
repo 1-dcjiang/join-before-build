@@ -16,6 +16,7 @@ class TestAbEvalMetrics(unittest.TestCase):
         )
         repos = ab.extract_repo_candidates(text)
         self.assertEqual(repos, ["Breakthrough/PySceneDetect", "ffmpeg/ffmpeg", "mifi/lossless-cut", "WyattBlue/auto-editor"])
+        self.assertEqual(ab.extract_repo_candidates("and/or, input/output, read/write, client/server"), [])
 
     def test_code_block_lines_counting(self):
         text = "说明\n```python\nimport os\n\n# comment\nx = 1\n```\n再来一个\n```bash\necho hi\n```\n"
