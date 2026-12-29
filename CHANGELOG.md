@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.3 — 2026-12-29
+
+完成「**小白版 / 详细版**」双模式 UI 减负重塑与 3 轮全栈（前端引擎、静态页、后端服务、MCP、工坊 Python、编译器、脚本与 CI）深度检修（PR #66–#68）：
+
+- **「小白版 / 详细版」双模式 UI 重构（PR #67–#68）**：
+  - 多工作台 Studio（`web/workshop.html`）与 54 宿主选型页（`web/index.html`）新增顶栏「小白版 | 详细版」分段切换开关（`localStorage["rbb_ui_mode"]` 全站持久化，支持 `?mode=simple` / `?mode=detail`），首页（`index.html`）提供双模式直达入口。
+  - **小白版**：放大字号（`14.5px` / 行高 `1.65`）与卡片留白、大白话 3 步引导卡与 4 大工作台通俗副标题、默认收起源码编辑器（可一键展开查看/微调）、项目库、SPDX、54 宿主雷达与 SHA-256 自检等进阶面板；修复移动端（`390×844`）非 sticky 顶栏、单列生态卡片与首屏留白高度。
+  - **详细版**：一键切回全功能专业工坊与完整规则自检视图；宿主选型页同步提供安全转义的 macOS/Linux POSIX 与 Windows PowerShell 双命令。
+- **前端引擎、浏览器调研与安全加固（PR #66–#67）**：
+  - `evidence-ui.js` / `browser-research.js`：修复 `push unavailabl` 截断与 npm 超长带标点 query 触发 HTTP 400、阻断复核接口 `../user` 路径遍历与 `javascript:` URL XSS、防 Markdown 注释劫持、并发 `Promise.all` + `AbortController` 超时。
+  - `studio-core.js` / `ai-client.js` / `wb-{skill,ui,plugin,workflow}.js` / `workshop.js` / `app.js`：消除 `sk-` 词中密钥正则误报、补全 Raycast `scripts.dev` 与 MCPB v0.3 校验、修复 `ProjectStore` `QuotaExceededError` 回退丢数据与 ZIP `__proto__` 拦截、修复 `ai-client.js` `/C:/...` 绕过与空 `custom` 渠道密钥误路由、修复 `wb-skill.js` 裁剪预算与 `bytes` 计数、`wb-ui.js` 预览注入零网络 CSP 与防 `</style >`/`</script >` 逃逸、切换未修改生态自动更新模板并隔离异步竞态。
+- **后端、MCP、工坊 Python、编译器、脚本与 CI 加固（PR #68）**：
+  - `server/{app,scoring,audit,research,cache}.py` 与 `providers/{github,packages,licenses}.py`：修复非 ASCII `Authorization` 触发 `hmac.compare_digest` 崩溃与端口级 Origin 校验、`license="unavailable"` 与未知闸门 fail-closed 至 `Unverified`、保留 `extension_seam` 证据、防符号链接/NTFS junction 越界与迭代重写 AST 嵌套/环检测、关闭 `HTTPError` 句柄消除 `ResourceWarning`、跨域重定向剥离 `Authorization`、拦截 `WITH Commons-Clause` / `AGPL-3.0-only+`、修复缓存命名空间穿越与 `NaN` TTL 绕过。
+  - `mcp/server.py` / `start.py` / `start.sh` / `workshop/*.py` / `compiler/*.py` / `scripts/*.py` / `.github/workflows/{pages,release}.yml`：严守 JSON-RPC 通知不回包、Windows stdio 强制 `\n`、`SIGTERM` 优雅退出、`start.sh` 校验 Python `>= 3.10`、修复 Windows Zip-Slip 与跨系统确定性 ZIP（`create_system = 3` + `TZ=UTC`）、强制按 `TRIM_PRIORITY` 裁剪、`--host` 局部编译不清空 `dist/`、CI/Pages/Release 最小权限与 `persist-credentials: false`。
+- 全仓同步至 `1.3.3`，新增 3 组端到端回归测试，离线测试增至 **235 项**。
+
 ## 1.3.2 — 2026-12-29
 
 围绕「4 大多工作台前端 Studio + 全面未审计模块安全加固 + GitHub Pages 零安装在线版」完成新一轮加固与拓展：
