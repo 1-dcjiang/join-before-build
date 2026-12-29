@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/app.css">
 <link rel="stylesheet" href="assets/workshop.css">
 </head>
-<body class="foundry">
+<body class="foundry" data-ui-mode="simple">
 <div class="wrap">
 
   <header class="foundry-bar">
@@ -16,51 +16,84 @@
       <div class="brand-text">
         <h1>Reuse-Before-Build · Multi-Workbench Studio</h1>
       </div>
-      <span id="ws-mode-pill" class="mode-pill">离线静态模式</span>
+      <span id="ws-mode-pill" class="mode-pill pro-only">离线静态模式</span>
     </div>
 
     <div id="ws-wb-switcher" class="wb-switcher" role="tablist" aria-label="工作台切换">
       <button type="button" class="wb-btn active" data-wb="skill" role="tab" aria-selected="true">
         <span class="wb-num">①</span>
-        <span class="wb-name">技能工作台</span>
-        <span class="wb-sub">Skill · 54 宿主</span>
+        <span class="wb-label-stack">
+          <span class="wb-name">技能工作台</span>
+          <span class="wb-sub pro-only">Skill · 54 宿主</span>
+          <span class="wb-sub-simple simple-only">教 AI 学会新本领</span>
+        </span>
       </button>
       <button type="button" class="wb-btn" data-wb="ui" role="tab" aria-selected="false">
         <span class="wb-num">②</span>
-        <span class="wb-name">前端 UI 工作台</span>
-        <span class="wb-sub">UI · 实时预览</span>
+        <span class="wb-label-stack">
+          <span class="wb-name">前端 UI 工作台</span>
+          <span class="wb-sub pro-only">UI · 实时预览</span>
+          <span class="wb-sub-simple simple-only">生成离线小网页</span>
+        </span>
       </button>
       <button type="button" class="wb-btn" data-wb="plugin" role="tab" aria-selected="false">
         <span class="wb-num">③</span>
-        <span class="wb-name">插件工作台</span>
-        <span class="wb-sub">Plugin · 8 大生态</span>
+        <span class="wb-label-stack">
+          <span class="wb-name">插件工作台</span>
+          <span class="wb-sub pro-only">Plugin · 8 大生态</span>
+          <span class="wb-sub-simple simple-only">给常用软件装扩展</span>
+        </span>
       </button>
       <button type="button" class="wb-btn" data-wb="workflow" role="tab" aria-selected="false">
         <span class="wb-num">④</span>
-        <span class="wb-name">工作流工作台</span>
-        <span class="wb-sub">Dify / n8n / GHA</span>
+        <span class="wb-label-stack">
+          <span class="wb-name">工作流工作台</span>
+          <span class="wb-sub pro-only">Dify / n8n / GHA</span>
+          <span class="wb-sub-simple simple-only">搭 AI 自动流程</span>
+        </span>
       </button>
     </div>
 
     <div class="header-actions">
+      <div id="ws-ui-mode-switch" class="ui-mode-switch" role="group" aria-label="界面复杂度切换">
+        <button type="button" class="ui-mode-btn active" data-ui-mode="simple" aria-pressed="true">小白版</button>
+        <button type="button" class="ui-mode-btn" data-ui-mode="detail" aria-pressed="false">详细版</button>
+      </div>
       <nav class="nav-pills" aria-label="主导航">
         <a href="index.html">宿主选型</a>
-        <a class="active" href="workshop.html">多工作台</a>
+        <a class="active" href="workshop.html" aria-current="page">多工作台</a>
         <a href="compare.html">产物对比</a>
         <a href="evidence.html">证据台</a>
       </nav>
       <button id="ws-theme-btn" class="icon-btn" type="button" title="切换深浅色主题" aria-label="切换深浅色主题">浅色</button>
-      <button id="ws-config-btn" class="btn-bridge" type="button">
-        <span id="ws-ai-dot" class="status-dot"></span>
+      <button id="ws-config-btn" class="btn-bridge" type="button" aria-haspopup="dialog" aria-controls="ws-config-drawer" aria-expanded="false">
+        <span id="ws-ai-dot" class="status-dot" aria-hidden="true"></span>
         <span>AI 与配置</span>
       </button>
     </div>
   </header>
 
+  <section id="ws-simple-guide" class="simple-guide simple-only" aria-label="新手 3 步引导">
+    <div class="simple-guide-main">
+      <div class="simple-guide-head">
+        <h2 class="simple-guide-title">3 步做出你的 AI 工具，不用懂代码也能轻松上手</h2>
+        <p id="ws-simple-wb-desc" class="simple-guide-desc">当前正在「技能工作台」：教 AI 学会一套固定本领，选好模板写清想法，一键打包就能装进常用 AI 工具里。</p>
+      </div>
+      <div class="simple-steps" aria-label="使用步骤">
+        <span class="simple-step-chip"><strong>①</strong> 选个模板</span>
+        <span class="simple-step-arrow" aria-hidden="true">→</span>
+        <span class="simple-step-chip"><strong>②</strong> 写一句想做什么</span>
+        <span class="simple-step-arrow" aria-hidden="true">→</span>
+        <span class="simple-step-chip"><strong>③</strong> 点生成并下载</span>
+      </div>
+    </div>
+    <button type="button" class="simple-switch-link" data-switch-ui-mode="detail">需要看源码、项目库、54宿主雷达？切到详细版 →</button>
+  </section>
+
   <main class="studio-grid">
     <!-- 左栏：原型选择 + 元信息 + 多文件编辑器 + 校验/修复/导出 -->
     <section class="studio-pane left">
-      <div id="ws-project-bar" class="project-bar" aria-label="本机项目库">
+      <div id="ws-project-bar" class="project-bar pro-only" role="region" aria-label="本机项目库">
         <span class="project-bar-label">项目库</span>
         <select id="ws-project-select" class="studio-input" aria-label="选择已保存项目">
           <option value="">未保存草稿</option>
@@ -74,32 +107,36 @@
 
       <div class="pane-section">
         <div class="section-label">
-          <span>1 · 产物原型</span>
-          <span id="ws-archetype-hint">面向 DSH / Claude / Codex / Cursor / Dify 等 54 宿主</span>
+          <span class="pro-only">1 · 产物原型</span>
+          <span class="simple-only simple-step-heading">第 1 步：选一个现成模板</span>
+          <span id="ws-archetype-hint" class="pro-only">面向 DSH / Claude / Codex / Cursor / Dify 等 54 宿主</span>
         </div>
         <input id="ws-template" type="hidden" value="workflow-skill">
         <div id="ws-archetypes" class="tpl-grid"></div>
         <div class="showcase-row">
-          <span class="showcase-label">一键示例</span>
+          <span class="showcase-label"><span class="pro-only">一键示例</span><span class="simple-only">试试现成例子</span></span>
           <div id="ws-showcase" class="showcase-pills"></div>
         </div>
       </div>
 
       <div class="pane-section">
         <div class="section-label">
-          <span>2 · 元信息与双模生成</span>
-          <span id="ws-slug-preview">slug: my-ai-skill</span>
+          <span class="pro-only">2 · 元信息与双模生成</span>
+          <span class="simple-only simple-step-heading">第 2 步：告诉它你想做什么</span>
+          <span id="ws-slug-preview" class="pro-only">slug: my-ai-skill</span>
         </div>
         <div class="surface-card">
+          <label class="simple-field-label simple-only" for="ws-name">起个名字</label>
           <div class="field-row">
-            <input id="ws-name" class="studio-input" type="text" placeholder="产物名称（如 drink-water-reminder）" style="flex:1">
-            <input id="ws-license" class="studio-input" type="text" value="MIT" placeholder="SPDX" style="width:92px">
+            <input id="ws-name" class="studio-input" type="text" placeholder="产物名称（如 drink-water-reminder）" aria-label="产物名称" style="flex:1">
+            <input id="ws-license" class="studio-input pro-only" type="text" value="MIT" placeholder="SPDX" aria-label="开源许可证（SPDX）" style="width:92px">
           </div>
+          <label class="simple-field-label simple-only" for="ws-goal">用大白话写下想要的功能</label>
           <div class="field-row">
-            <input id="ws-goal" class="studio-input" type="text" placeholder="一句话描述目标、核心功能与触发条件…" style="flex:1">
+            <input id="ws-goal" class="studio-input" type="text" placeholder="一句话描述目标、核心功能与触发条件…" aria-label="产物目标与核心功能描述" style="flex:1">
           </div>
           <div class="field-row gen-row">
-            <button id="ws-reuse-check" class="btn-ghost" type="button">先查开源复用</button>
+            <button id="ws-reuse-check" class="btn-ghost pro-only" type="button">先查开源复用</button>
             <button id="ws-generate" class="btn-secondary" type="button">本地极速生成</button>
             <button id="ws-ai-generate" class="btn-primary" type="button">AI 一句话生成</button>
           </div>
@@ -109,28 +146,32 @@
 
       <div class="pane-section">
         <div class="section-label">
-          <span>3 · 多文件源码工作区</span>
-          <label class="strict-toggle">
+          <span class="pro-only">3 · 多文件源码工作区</span>
+          <span class="simple-only simple-step-heading">第 3 步：检查并下载使用</span>
+          <label class="strict-toggle pro-only">
             <input id="ws-strict" type="checkbox" checked> 严格模式（零 warning 放行）
           </label>
         </div>
 
-        <div class="file-bar">
+        <div class="file-bar pro-only">
           <div id="ws-file-tabs" class="file-tabs" role="tablist" aria-label="项目文件"></div>
           <button id="ws-import-btn" class="file-add-btn" type="button" title="导入本地文件或 .zip 压缩包">导入文件 / .zip</button>
           <input id="ws-import-input" type="file" hidden multiple accept=".zip,.md,.html,.htm,.css,.js,.json,.py,.txt,.mdc,.yaml,.yml">
           <button id="ws-add-file" class="file-add-btn" type="button" title="新建项目文件">+ 新建文件</button>
         </div>
 
-        <div id="ws-new-file-bar" class="new-file-bar" hidden>
-          <input id="ws-new-file-input" class="studio-input" type="text" placeholder="输入相对路径（如 references/guide.md 或 utils.js）" style="flex:1">
+        <div id="ws-new-file-bar" class="new-file-bar pro-only" hidden>
+          <input id="ws-new-file-input" class="studio-input" type="text" placeholder="输入相对路径（如 references/guide.md 或 utils.js）" aria-label="新文件相对路径" style="flex:1">
           <button id="ws-new-file-confirm" class="btn-primary" type="button">创建</button>
           <button id="ws-new-file-cancel" class="btn-ghost" type="button">取消</button>
         </div>
 
-        <textarea id="ws-editor" class="code-editor" spellcheck="false" placeholder="点击「本地极速生成」或「AI 一句话生成」，或直接在此编辑当前文件…"></textarea>
+        <div id="ws-editor-wrap" class="editor-wrap">
+          <button id="ws-simple-code-toggle" class="simple-code-toggle simple-only" type="button" aria-expanded="false" aria-controls="ws-editor">👀 查看或微调生成的内容（可选）</button>
+          <textarea id="ws-editor" class="code-editor" spellcheck="false" aria-label="当前文件源码编辑器" placeholder="点击「本地极速生成」或「AI 一句话生成」，或直接在此编辑当前文件…"></textarea>
+        </div>
 
-        <div class="meter-strip">
+        <div class="meter-strip pro-only">
           <span id="ws-meter-label">DSH 描述预算</span>
           <span class="meter-bar"><i id="ws-desc-bar" style="width:0%"></i></span>
           <span id="ws-desc-count">0 / 500 chars</span>
@@ -140,11 +181,11 @@
 
         <div class="action-grid">
           <button id="ws-check" class="btn-ghost" type="button">校验</button>
-          <button id="ws-autofix" class="btn-ghost" type="button">自动修复</button>
-          <button id="ws-ai-fix" class="btn-ghost" type="button">AI 修复</button>
-          <button id="ws-sandbox" class="btn-ghost" type="button">沙箱试运行</button>
-          <button id="ws-copy-fix" class="btn-ghost" type="button" disabled>复制 AI 修复包</button>
-          <button id="ws-download-skill" class="btn-ghost" type="button">下载当前文件</button>
+          <button id="ws-autofix" class="btn-ghost pro-only" type="button">自动修复</button>
+          <button id="ws-ai-fix" class="btn-ghost pro-only" type="button">AI 修复</button>
+          <button id="ws-sandbox" class="btn-ghost pro-only" type="button">沙箱试运行</button>
+          <button id="ws-copy-fix" class="btn-ghost pro-only" type="button" disabled>复制 AI 修复包</button>
+          <button id="ws-download-skill" class="btn-ghost pro-only" type="button">下载当前文件</button>
           <button id="ws-download-zip" class="btn-primary" type="button">下载 .zip 安装包</button>
         </div>
         <div id="ws-status" class="status-line" role="status" aria-live="polite"></div>
@@ -153,7 +194,7 @@
 
     <!-- 右栏：工作台自适应视窗（雷达 / 实时 iframe / 插件部署 + 校验 + 沙箱） -->
     <section class="studio-pane right">
-      <div id="ws-skill-radar-section" class="pane-section">
+      <div id="ws-skill-radar-section" class="pane-section pro-only">
         <div class="section-label">
           <span>实时多宿主兼容雷达（点击切换编译目标）</span>
           <span>A / B / C / D 四类实时预估</span>
@@ -162,19 +203,20 @@
       </div>
 
       <div class="pane-section right-inspector">
-        <div class="tab-bar" role="tablist">
-          <button id="ws-primary-tab-btn" type="button" class="tab-btn active" data-tab="primary">54 宿主编译打包</button>
-          <button type="button" class="tab-btn" data-tab="check">校验报告</button>
-          <button type="button" class="tab-btn" data-tab="sandbox">沙箱试运行</button>
+        <div class="tab-bar" role="tablist" aria-label="右侧检视标签">
+          <button id="ws-primary-tab-btn" type="button" class="tab-btn active" data-tab="primary" role="tab" aria-selected="true" aria-controls="tab-primary">54 宿主编译打包</button>
+          <button type="button" class="tab-btn" data-tab="check" role="tab" aria-selected="false" aria-controls="tab-check">校验报告</button>
+          <button type="button" class="tab-btn pro-only" data-tab="sandbox" role="tab" aria-selected="false" aria-controls="tab-sandbox">沙箱试运行</button>
         </div>
 
-        <div id="tab-primary" class="tab-panel active">
+        <div id="tab-primary" class="tab-panel active" role="tabpanel">
           <!-- Skill 模式编译与打包 -->
           <div id="ws-view-skill" class="surface-card">
+            <p class="simple-host-hint simple-only">你想把它装到哪个 AI 工具里？选好后点右侧打包下载</p>
             <div class="field-row">
-              <select id="ws-target-host" class="studio-input" style="flex:1"></select>
+              <select id="ws-target-host" class="studio-input" aria-label="目标编译宿主" style="flex:1"></select>
               <button id="ws-pack" class="btn-primary" type="button">编译预览</button>
-              <button id="ws-download-packed" class="btn-ghost" type="button" disabled>下载产物</button>
+              <button id="ws-download-packed" class="btn-ghost pro-only" type="button" disabled>下载产物</button>
               <button id="ws-pack-zip" class="btn-ghost" type="button">宿主 .zip</button>
             </div>
             <div id="ws-pack-output" style="margin-top:10px">
@@ -186,8 +228,8 @@
           <div id="ws-view-ui" class="surface-card" hidden>
             <div class="ui-toolbar">
               <div class="vp-group" role="group" aria-label="视口尺寸">
-                <button type="button" class="vp-btn active" data-viewport="desktop">桌面 100%</button>
-                <button type="button" class="vp-btn" data-viewport="mobile">手机 390px</button>
+                <button type="button" class="vp-btn active" data-viewport="desktop" aria-pressed="true">桌面 100%</button>
+                <button type="button" class="vp-btn" data-viewport="mobile" aria-pressed="false">手机 390px</button>
               </div>
               <div class="ui-toolbar-actions">
                 <button id="ws-ui-refresh" class="btn-ghost" type="button">刷新预览</button>
@@ -207,11 +249,11 @@
               <button id="ws-plugin-copy-path" class="btn-ghost" type="button">复制安装路径</button>
               <button id="ws-plugin-download-zip" class="btn-primary" type="button">下载插件 .zip 安装包</button>
             </div>
-            <div class="section-label" style="margin-top:14px">
+            <div class="section-label pro-only" style="margin-top:14px">
               <span>工程文件树摘要</span>
-              <span id="ws-plugin-file-count">0 files</span>
+              <span id="ws-plugin-file-count" class="pro-only">0 files</span>
             </div>
-            <div id="ws-plugin-files" class="plugin-files"></div>
+            <div id="ws-plugin-files" class="plugin-files pro-only"></div>
           </div>
 
           <!-- Workflow 模式拓扑预览与打包 -->
@@ -231,21 +273,21 @@
               <button id="ws-wf-zip" class="btn-primary" type="button">下载工作流 .zip</button>
             </div>
             <div id="ws-wf-graph" class="wf-graph-stage"></div>
-            <div class="section-label" style="margin-top:12px">
+            <div class="section-label pro-only" style="margin-top:12px">
               <span>工作流文件清单</span>
-              <span id="ws-wf-file-count">0 files</span>
+              <span id="ws-wf-file-count" class="pro-only">0 files</span>
             </div>
-            <div id="ws-wf-files" class="plugin-files"></div>
+            <div id="ws-wf-files" class="plugin-files pro-only"></div>
           </div>
         </div>
 
-        <div id="tab-check" class="tab-panel">
+        <div id="tab-check" class="tab-panel" role="tabpanel">
           <div id="ws-check-output" class="surface-card">
             <p class="empty" style="padding:12px 0;margin:0">点击左侧「校验」运行当前工作台的结构化质量与安全门禁。</p>
           </div>
         </div>
 
-        <div id="tab-sandbox" class="tab-panel">
+        <div id="tab-sandbox" class="tab-panel" role="tabpanel">
           <div id="ws-sandbox-output" class="surface-card">
             <p class="empty" style="padding:12px 0;margin:0">点击左侧「沙箱试运行」在隔离环境下执行完整流水线核验。</p>
           </div>
@@ -256,22 +298,22 @@
 </div>
 
 <!-- 抽屉：自带模型 API (BYOK) 与 让我的 AI 调用本工具 -->
-<div id="ws-drawer-backdrop" class="drawer-backdrop" hidden></div>
-<aside id="ws-config-drawer" class="config-drawer" hidden aria-label="AI 配置与接入桥接">
+<div id="ws-drawer-backdrop" class="drawer-backdrop" hidden aria-hidden="true"></div>
+<aside id="ws-config-drawer" class="config-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="ws-config-title">
   <div class="drawer-head">
     <div>
-      <h2>AI 引擎配置与协议桥接</h2>
+      <h2 id="ws-config-title">AI 引擎配置与协议桥接</h2>
       <p>支持浏览器直连自带模型 API，或让你的外部 AI 工具直接接入本工坊。</p>
     </div>
     <button id="ws-config-close" class="icon-btn" type="button" aria-label="关闭配置抽屉">✕</button>
   </div>
 
-  <div class="drawer-tabs" role="tablist">
-    <button type="button" class="drawer-tab active" data-cfg-tab="byok">自带模型 API · BYOK</button>
-    <button type="button" class="drawer-tab" data-cfg-tab="bridge">让我的 AI 调用本工具</button>
+  <div class="drawer-tabs" role="tablist" aria-label="配置模式切换">
+    <button type="button" class="drawer-tab active" data-cfg-tab="byok" role="tab" aria-selected="true" aria-controls="cfg-panel-byok">自带模型 API · BYOK</button>
+    <button type="button" class="drawer-tab" data-cfg-tab="bridge" role="tab" aria-selected="false" aria-controls="cfg-panel-bridge">让我的 AI 调用本工具</button>
   </div>
 
-  <div id="cfg-panel-byok" class="drawer-panel active">
+  <div id="cfg-panel-byok" class="drawer-panel active" role="tabpanel">
     <div class="privacy-note">
       <strong>隐私声明：</strong>密钥仅存于本机浏览器，永不上传任何第三方服务器。
     </div>
@@ -312,7 +354,7 @@
     <div id="cfg-status" class="cfg-status" role="status" aria-live="polite"></div>
   </div>
 
-  <div id="cfg-panel-bridge" class="drawer-panel">
+  <div id="cfg-panel-bridge" class="drawer-panel" role="tabpanel">
     <p class="bridge-intro">零配置或已有订阅？直接复制下方任意客户端接入片段，即可让你的 Claude Code、Cursor、Codex、DSH、自研 Agent 或对话 AI 驱动本工具。</p>
     <div id="cfg-snippets" class="snippet-list"></div>
   </div>

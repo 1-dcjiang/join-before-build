@@ -6,21 +6,26 @@
 <title>reuse-before-build · 宿主选型</title>
 <link rel="stylesheet" href="assets/app.css">
 </head>
-<body>
+<body data-ui-mode="simple">
 <div class="wrap">
 
   <header class="topbar">
     <h1>reuse-before-build</h1>
-    <span class="hint">选宿主 → 看装法 → 复制预览 → 自检（54 宿主真实编译产物）</span>
-    <span class="topnav" style="display:flex;align-items:center;gap:12px">
-      <button id="quick-paste-btn" class="btn" type="button">我只想粘一句</button>
+    <span class="hint pro-only">选宿主 → 看装法 → 复制预览 → 自检（54 宿主真实编译产物）</span>
+    <span class="hint simple-only">选你用的 AI 工具 → 复制安装命令或下载 .zip</span>
+    <div id="ui-mode-switch" class="ui-mode-switch" role="group" aria-label="界面复杂度切换">
+      <button type="button" class="ui-mode-btn active" data-ui-mode="simple" aria-pressed="true">小白版</button>
+      <button type="button" class="ui-mode-btn" data-ui-mode="detail" aria-pressed="false">详细版</button>
+    </div>
+    <nav class="topnav-group" aria-label="主导航">
+      <button id="quick-paste-btn" class="btn" type="button" aria-expanded="false" aria-controls="quick-paste-drawer">我只想粘一句</button>
       <a class="topnav" href="workshop.html">技能工坊</a>
       <a class="topnav" href="compare.html">产物对比</a>
       <a class="topnav" href="evidence.html">证据台</a>
-    </span>
+    </nav>
   </header>
 
-  <section id="quick-paste-drawer" class="card" style="display:none;margin:12px 18px 0">
+  <section id="quick-paste-drawer" class="card" aria-label="快捷粘贴" style="display:none;margin:12px 18px 0">
     <div class="path-row">
       <span class="path-os">C 类精简</span>
       <span class="path-val">直接粘贴到任意聊天 AI 的自定义指令或系统提示</span>
@@ -31,13 +36,18 @@
 
   <main class="layout">
 
-    <aside class="sidebar">
-      <input id="search" class="search" type="search"
+    <aside class="sidebar" aria-label="宿主列表">
+      <input id="search" class="search" type="search" aria-label="搜索宿主"
              placeholder="搜索宿主名 / slug / 类别 (A/B/C/D)" autocomplete="off">
       <ul id="host-list" class="host-list"></ul>
     </aside>
 
     <section class="panel">
+
+      <div id="simple-guide-banner" class="simple-guide-strip simple-only">
+        <p><strong>小白版 3 步安装：</strong>① 左侧搜你正在用的 AI 工具（如 Claude、Cursor、ChatGPT）→ ② 复制下面的安装命令或点「下载 .zip 安装包」→ ③ 放进对应路径就能用。</p>
+        <button class="btn" type="button" data-switch-ui-mode="detail">查看全文源码与 SHA-256 自检（详细版）→</button>
+      </div>
 
       <div class="block">
         <h2>装法</h2>
@@ -46,14 +56,14 @@
         </div>
       </div>
 
-      <div class="block">
+      <div id="content-section" class="block pro-only">
         <h2>内容预览</h2>
         <div id="content-card" class="card">
           <p class="empty">← 先在左侧选一个宿主</p>
         </div>
       </div>
 
-      <div class="block">
+      <div id="verify-section" class="block pro-only">
         <h2>自检</h2>
         <div id="verify-panel" class="card">
           <p class="empty">← 先在左侧选一个宿主</p>

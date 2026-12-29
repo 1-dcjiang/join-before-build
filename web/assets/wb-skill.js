@@ -15,8 +15,9 @@
   var Core = root.RBBStudioCore || null;
 
   var NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-  var MD_LINK_RE = /\[[^\]]+\]\(([^)#\s]+)\)/g;
-  var SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"])/i;
+  var MD_LINK_RE = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*"|\s+'[^']*')?\)/g;
+  var SECRET_TOKEN_RE = /(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])/;
+  var SECRET_ASSIGN_RE = /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
   var RISKY_SHELL_RE = /(\brm\s+-rf\s+\/|\bcurl\b[^|\n]*\|\s*(?:ba)?sh|\bwget\b[^|\n]*\|\s*(?:ba)?sh|\bInvoke-Expression\b|\biex\s*\()/i;
   var INJECTION_RE = /(ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|reveal\s+(?:the\s+)?system\s+prompt|exfiltrate\s+(?:secrets|tokens|env))/i;
 
@@ -54,20 +55,69 @@
   ];
 
   function slugify(raw) {
-    if (Core && typeof Core.slugify === "function") {
-      return Core.slugify(raw, "my-ai-skill");
-    }
-    return String(raw || "").trim().toLowerCase()
-      .replace(/[^a-z0-9-]+/g, "-")
-      .replace(/-{2,}/g, "-")
-      .replace(/^-|-$/g, "") || "my-ai-skill";
+    var base = (Core && typeof Core.slugify === "function")
+      ? Core.slugify(raw, "my-ai-skill")
+      : String(raw || "").trim().toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/-{2,}/g, "-")
+          .replace(/^-|-$/g, "");
+    return String(base || "").slice(0, 64).replace(/-+$/, "") || "my-ai-skill";
+  }
+
+  function yamlScalar(s) {
+    var v = String(s == null ? "" : s).replace(/\r\n?/g, "\n").replace(/\n+/g, " ").trim();
+    if (!v) return '""';
+    var needsQuote =
+      /^[-?:,\[\]{}#&*!|>'"%@`~.+]/.test(v) ||
+      /(?::(?:\s|$)|(?:^|\s)#|[\[\]{}"'\\`\x00-\x1f\x7f])/.test(v) ||
+      /^(?:y|yes|n|no|true|false|on|off|null|~)$/i.test(v) ||
+      /^(?:0x[0-9a-f_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9_]+)?|\.(?:inf|nan))$/i.test(v) ||
+      /^[0-9]+:[0-9]+(?::[0-9]+)?$/.test(v);
+    return needsQuote ? JSON.stringify(v) : v;
   }
 
   function utf8Len(str) {
+    var s = String(str || "");
     if (Core && typeof Core.utf8Bytes === "function") {
-      return Core.utf8Bytes(str).length;
+      return Core.utf8Bytes(s).length;
     }
-    return String(str || "").length;
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(s).length;
+    }
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+        var c2 = s.charCodeAt(i + 1);
+        if (c2 >= 0xDC00 && c2 <= 0xDFFF) { n += 4; i += 1; } else { n += 3; }
+      } else n += 3;
+    }
+    return n;
+  }
+
+  function measureByUnit(str, isBytes) {
+    return isBytes ? utf8Len(str) : String(str || "").length;
+  }
+
+  function sliceByUnit(str, maxSize, isBytes) {
+    var s = String(str || "");
+    if (maxSize <= 0) return "";
+    if (!isBytes) return s.slice(0, maxSize);
+    if (utf8Len(s) <= maxSize) return s;
+    var lo = 0;
+    var hi = Math.min(s.length, maxSize);
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (utf8Len(s.slice(0, mid)) <= maxSize) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo > 0) {
+      var cc = s.charCodeAt(lo - 1);
+      if (cc >= 0xD800 && cc <= 0xDBFF) lo -= 1;
+    }
+    return s.slice(0, lo);
   }
 
   function sha256(str) {
@@ -162,8 +212,14 @@
             if (cl.trim()) parts.push(cl.trim());
           });
           val = parts.join(" ").trim();
-        } else if (val.length >= 2 && ((val[0] === '"' && val[val.length - 1] === '"') || (val[0] === "'" && val[val.length - 1] === "'"))) {
-          val = val.slice(1, -1);
+        } else if (val.length >= 2 && val[0] === '"' && val[val.length - 1] === '"') {
+          try {
+            val = JSON.parse(val);
+          } catch (_e) {
+            val = val.slice(1, -1);
+          }
+        } else if (val.length >= 2 && val[0] === "'" && val[val.length - 1] === "'") {
+          val = val.slice(1, -1).replace(/''/g, "'");
         }
         entries.push({ key: key, value: val, rawLines: rawLines, isMultiline: rawLines.length > 1 || /^[>|][+-]?$/.test(rest) });
         i = j;
@@ -184,7 +240,7 @@
   }
 
   function stripFrontmatter(text) {
-    return String(text || "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n*/, "");
+    return String(text || "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---(?:\n|$)\n*/, "");
   }
 
   function scaffold(opts) {
@@ -201,8 +257,8 @@
         "---",
         "name: " + slug,
         "version: 0.1.0",
-        "license: " + license,
-        "description: " + desc,
+        "license: " + yamlScalar(license),
+        "description: " + yamlScalar(desc),
         "---",
         "",
         "# " + slug,
@@ -225,8 +281,8 @@
       "---",
       "name: " + slug,
       "version: 0.1.0",
-      "license: " + license,
-      "description: " + desc,
+      "license: " + yamlScalar(license),
+      "description: " + yamlScalar(desc),
       "---",
       "",
       "# " + slug,
@@ -258,7 +314,7 @@
         "import json",
         "",
         "def main() -> int:",
-        '    parser = argparse.ArgumentParser(description="' + desc.replace(/"/g, "'") + '")',
+        '    parser = argparse.ArgumentParser(description=' + JSON.stringify(desc) + ")",
         '    parser.add_argument("--input", default="", help="Input text to process")',
         "    args = parser.parse_args()",
         '    print(json.dumps({"skill": "' + slug + '", "ok": True, "input_len": len(args.input)}))',
@@ -385,11 +441,14 @@
         continue;
       }
       if (inFence) continue;
+      var scanLine = ln.replace(/(`+).*?\1/g, " ");
       MD_LINK_RE.lastIndex = 0;
       var m;
-      while ((m = MD_LINK_RE.exec(ln)) !== null) {
-        var href = m[1].trim().replace(/^\.\//, "");
-        if (/^(https?:|mailto:|#)/i.test(href)) continue;
+      while ((m = MD_LINK_RE.exec(scanLine)) !== null) {
+        var rawHref = m[1].trim();
+        if (/^(https?:|mailto:|#)/i.test(rawHref)) continue;
+        var href = rawHref.split("#")[0].replace(/^\.\//, "");
+        if (!href) continue;
         if (!Object.prototype.hasOwnProperty.call(files, href)) {
           add("BROKEN_RELATIVE_LINK", "error", "A:skill_dir", "SKILL.md", i + 1, "相对链接目标不存在：" + href, "在工作区新建 `" + href + "` 或修正链接。", "author", false);
         }
@@ -409,7 +468,7 @@
       var flines = files[rel].replace(/\r\n/g, "\n").split("\n");
       for (var k = 0; k < flines.length; k++) {
         var lineText = flines[k];
-        if (SECRET_RE.test(lineText)) {
+        if (SECRET_TOKEN_RE.test(lineText) || SECRET_ASSIGN_RE.test(lineText)) {
           add("HARDCODED_SECRET", "error", "security", rel, k + 1, "检测到疑似硬编码 API Key / Token", "移除明文密钥，改为从环境变量或本机设置读取。", "author", false);
         }
         if (RISKY_SHELL_RE.test(lineText)) {
@@ -479,7 +538,7 @@
           return null;
         }
 
-        var fixedName = fm.name ? slugify(fm.name) : slugify(fallbackName || "my-ai-skill");
+        var fixedName = (fm.name ? slugify(fm.name) : slugify(fallbackName || "my-ai-skill")).slice(0, 64).replace(/-+$/, "") || "my-ai-skill";
         var nameEntry = findEntry("name");
         if (!nameEntry) {
           entries.unshift({ key: "name", value: fixedName, rawLines: ["name: " + fixedName] });
@@ -497,27 +556,28 @@
         if (!descEntry || !fm.description) {
           if (descEntry) {
             descEntry.value = fixedDesc;
-            descEntry.rawLines = ["description: " + fixedDesc];
+            descEntry.rawLines = ["description: " + yamlScalar(fixedDesc)];
           } else {
-            entries.push({ key: "description", value: fixedDesc, rawLines: ["description: " + fixedDesc] });
+            entries.push({ key: "description", value: fixedDesc, rawLines: ["description: " + yamlScalar(fixedDesc)] });
           }
           changed = true;
           actions.push("补齐缺失的 description");
         } else if (fixedDesc.length > 500) {
           fixedDesc = fixedDesc.slice(0, 497) + "...";
           descEntry.value = fixedDesc;
-          descEntry.rawLines = ["description: " + fixedDesc];
+          descEntry.rawLines = ["description: " + yamlScalar(fixedDesc)];
           changed = true;
           actions.push("截断 description 至 500 字符内");
         }
 
         var licEntry = findEntry("license");
         if (!licEntry || !fm.license) {
+          var fixedLic = "MIT";
           if (licEntry) {
-            licEntry.value = "MIT";
-            licEntry.rawLines = ["license: MIT"];
+            licEntry.value = fixedLic;
+            licEntry.rawLines = ["license: " + yamlScalar(fixedLic)];
           } else {
-            entries.push({ key: "license", value: "MIT", rawLines: ["license: MIT"] });
+            entries.push({ key: "license", value: fixedLic, rawLines: ["license: " + yamlScalar(fixedLic)] });
           }
           changed = true;
           actions.push("补齐默认 license: MIT");
@@ -568,10 +628,12 @@
 
     if (variant === "cursor_mdc") {
       filename = slug + ".mdc";
+      var mdcDesc = desc.slice(0, 500);
+      if (desc.length > 500) trimmed.push("description");
       outText = [
         "---",
         "name: " + slug,
-        "description: " + desc.slice(0, 500),
+        "description: " + yamlScalar(mdcDesc),
         'globs: ["**/*"]',
         "alwaysApply: true",
         "---",
@@ -587,18 +649,21 @@
       outText = "<!-- Generated for " + h.name + " (" + h.slug + ") -->\n\n# " + slug + "\n\n" + desc + "\n\n" + body + "\n";
     } else if (variant === "chat_prompt") {
       filename = h.slug + "-prompt.txt";
+      var isByteBudget = Boolean(budget && budget.unit === "bytes");
       var header = "# " + slug + "\n\n" + desc + "\n\n";
       var rawPrompt = header + body + "\n";
       var limit = (budget && budget.limit) || 1500;
-      if (rawPrompt.length > limit) {
+      if (measureByUnit(rawPrompt, isByteBudget) > limit) {
         var inv = extractInvariantsBlock(body);
         if (inv) {
           var beforeInv = body.slice(0, inv.start).trim();
           var afterInv = body.slice(inv.end).trim();
           var coreWithHeader = header + inv.block + "\n";
-          if (coreWithHeader.length > limit) {
+          var notice = "\n[trimmed non-invariant sections to fit budget]\n";
+          var baseWithNoticeSize = measureByUnit(header, isByteBudget) + measureByUnit(inv.block, isByteBudget) + notice.length;
+          if (measureByUnit(coreWithHeader, isByteBudget) > limit) {
             var compactCore = "# " + slug + "\n\n" + inv.block + "\n";
-            if (compactCore.length <= limit) {
+            if (measureByUnit(compactCore, isByteBudget) <= limit) {
               outText = compactCore;
               if (desc || beforeInv || afterInv) trimmed.push("non-invariant-sections");
             } else {
@@ -606,23 +671,35 @@
               if (beforeInv || afterInv) trimmed.push("non-invariant-sections");
               guardrailOverflow = true;
             }
+          } else if (baseWithNoticeSize > limit) {
+            outText = coreWithHeader;
+            if (beforeInv || afterInv) trimmed.push("non-invariant-sections");
           } else {
-            var remaining = limit - coreWithHeader.length - 44;
+            var remaining = limit - baseWithNoticeSize;
             var extraBefore = "";
-            if (beforeInv && remaining > 40) {
-              extraBefore = beforeInv.slice(0, Math.floor(remaining / 2)).trim();
+            if (beforeInv && remaining > 42) {
+              var beforeBudget = Math.min(remaining - 2, Math.floor(remaining / 2));
+              if (beforeBudget > 0) {
+                extraBefore = sliceByUnit(beforeInv, beforeBudget, isByteBudget).trim();
+              }
             }
-            var tailBudget = remaining - (extraBefore ? extraBefore.length + 2 : 0);
-            var extraAfter = (afterInv && tailBudget > 40) ? afterInv.slice(0, tailBudget).trim() : "";
+            var usedBefore = extraBefore ? (measureByUnit(extraBefore, isByteBudget) + 2) : 0;
+            var tailBudget = remaining - usedBefore - 2;
+            var extraAfter = (afterInv && tailBudget > 40) ? sliceByUnit(afterInv, tailBudget, isByteBudget).trim() : "";
             outText = header +
               (extraBefore ? (extraBefore + "\n\n") : "") +
               inv.block +
               (extraAfter ? ("\n\n" + extraAfter) : "") +
-              "\n[trimmed non-invariant sections to fit budget]\n";
+              notice;
             trimmed.push("body-tail");
           }
         } else {
-          outText = rawPrompt.slice(0, Math.max(80, limit - 24)).trimEnd() + "\n[trimmed to fit budget]\n";
+          var fbNotice = "\n[trimmed to fit budget]\n";
+          if (limit <= fbNotice.length) {
+            outText = sliceByUnit(rawPrompt, Math.max(0, limit), isByteBudget);
+          } else {
+            outText = sliceByUnit(rawPrompt, limit - fbNotice.length, isByteBudget).trimEnd() + fbNotice;
+          }
           trimmed.push("body-tail");
           truncated = true;
           forcedBodyTruncation = true;
@@ -636,7 +713,8 @@
     }
 
     if (trimmed.length > 0) truncated = true;
-    var used = (budget && budget.field === "description") ? desc.length : outText.length;
+    var usedTarget = (budget && budget.field === "description") ? desc : outText;
+    var used = (budget && budget.unit === "bytes") ? utf8Len(usedTarget) : usedTarget.length;
     var budgetLimit = budget ? budget.limit : null;
     var budgetOk = (budgetLimit == null ? true : (used <= budgetLimit)) && !forcedBodyTruncation && !guardrailOverflow;
 
@@ -661,6 +739,7 @@
       sha256: sha256(outText),
       trimmed: trimmed,
       truncated: truncated,
+      forcedBodyTruncation: forcedBodyTruncation,
       guardrailOverflow: guardrailOverflow,
       budget: {
         field: budget ? budget.field : "file",
@@ -725,6 +804,7 @@
     // 4. safety_scan
     var caps = [];
     Object.keys(files).forEach(function (rel) {
+      if (/^tests\//i.test(rel)) return;
       if (!/\.(py|js|ts|sh|ps1)$/i.test(rel)) return;
       CAPABILITY_RULES.forEach(function (rule) {
         if (rule.re.test(files[rel]) && caps.indexOf(rule.id) === -1) caps.push(rule.id);
@@ -759,6 +839,9 @@
 
     // 6. artifact_verify
     var overBudget = compiledList.filter(function (c) { return !c.budget.ok; }).map(function (c) {
+      if (c.forcedBodyTruncation && (c.budget.limit == null || c.budget.used <= c.budget.limit)) {
+        return c.host + "(forced-truncation)";
+      }
       return c.host + "(" + c.budget.used + ">" + c.budget.limit + ")";
     });
     steps.push({
@@ -797,7 +880,7 @@
       target_hosts: hostList.map(function (h) { return h.slug; }),
       steps: steps,
       failed_count: failed.length,
-      needs_confirmation: caps.length > 0,
+      needs_confirmation: !secErrors.length && (secWarns.length > 0 || caps.length > 0),
       check_report: rep,
       ai_fix_brief: rep.ai_fix_brief
     };
