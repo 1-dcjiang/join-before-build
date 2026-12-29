@@ -134,8 +134,10 @@
     return {
       archetype: arch,
       filesArchetype: arch,
+      sourceKind: "local",
       dirty: false,
       metaDirty: false,
+      nameDirty: false,
       name: meta.defaultName,
       license: "MIT",
       goal: meta.defaultGoal,
@@ -233,8 +235,28 @@
   }
 
   function confirmIfDirty(st, actionLabel) {
-    if (!st || !st.dirty) return true;
+    if (!st || (!st.dirty && !st.metaDirty)) return true;
     return confirmAction(actionLabel + "\n当前工作区有未保存的修改，继续操作将丢失这些修改。确定继续吗？");
+  }
+
+  function shortTextHash(text) {
+    var h = 2166136261;
+    var s = String(text || "");
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36).slice(0, 6);
+  }
+
+  function artifactSlug(raw, fallback) {
+    var clean = String(raw || "").trim();
+    var fb = slugify(fallback, "my-ai-artifact");
+    var base = clean.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-|-$/g, "");
+    if (!base || /[^\x00-\x7F]/.test(clean)) {
+      base = (base || fb) + "-" + shortTextHash(clean || fb);
+    }
+    return base.slice(0, 64).replace(/-+$/, "") || fb;
   }
 
   function bumpWorkspaceEpoch() {
@@ -272,7 +294,12 @@
       goal: st.goal,
       archetype: st.archetype,
       activeFile: st.activeFile,
-      files: st.files
+      files: st.files,
+      dirty: Boolean(st.dirty),
+      metaDirty: Boolean(st.metaDirty),
+      nameDirty: Boolean(st.nameDirty),
+      sourceKind: st.sourceKind || "local",
+      projectId: st.projectId || ""
     });
   }
 
@@ -306,8 +333,12 @@
       st.activeFile = (d.activeFile && Object.prototype.hasOwnProperty.call(st.files, d.activeFile))
         ? d.activeFile
         : Object.keys(st.files)[0];
-      st.projectId = "";
-      st.dirty = true;
+      var linkedId = (typeof d.projectId === "string" && d.projectId && Core.ProjectStore && Core.ProjectStore.get(d.projectId)) ? d.projectId : "";
+      st.projectId = linkedId;
+      st.dirty = Boolean(d.dirty);
+      st.metaDirty = Boolean(d.metaDirty);
+      st.nameDirty = Boolean(d.nameDirty);
+      st.sourceKind = (typeof d.sourceKind === "string" && d.sourceKind) ? d.sourceKind : "draft";
       st.lastCheck = null;
       st.lastSandbox = null;
       restoredAny = true;
@@ -513,8 +544,10 @@
     refreshProjectSelect("");
     st.archetype = preset.archetype;
     st.filesArchetype = preset.archetype;
+    st.sourceKind = "preset";
     st.dirty = false;
     st.metaDirty = false;
+    st.nameDirty = false;
     st.name = preset.name;
     st.license = preset.license || "MIT";
     st.goal = preset.goal;
@@ -545,7 +578,7 @@
     el("ws-name").value = st.name;
     el("ws-license").value = st.license;
     el("ws-goal").value = st.goal;
-    el("ws-slug-preview").textContent = "slug: " + slugify(st.name, meta.defaultName);
+    el("ws-slug-preview").textContent = "slug: " + artifactSlug(st.name, meta.defaultName);
 
     renderArchetypes();
     renderFileTabs();
@@ -910,7 +943,7 @@
     el("ws-name").value = st.name;
     el("ws-license").value = st.license;
     el("ws-goal").value = st.goal;
-    el("ws-slug-preview").textContent = "slug: " + slugify(st.name, meta.defaultName);
+    el("ws-slug-preview").textContent = "slug: " + artifactSlug(st.name, meta.defaultName);
 
     updateSimpleWorkbenchDesc();
     setSimpleCodeOpen(false);
@@ -979,7 +1012,7 @@
       return Promise.resolve(UIWB ? UIWB.runSandbox(st.files, { strict: strict }) : { ok: false, steps: [] });
     }
     if (wbId === "workflow") {
-      return Promise.resolve(WorkflowWB ? WorkflowWB.runSandbox(st.files, { strict: strict, archetype: st.archetype, slug: slugify(st.name, WORKBENCH_META.workflow.defaultName) }) : { ok: false, steps: [] });
+      return Promise.resolve(WorkflowWB ? WorkflowWB.runSandbox(st.files, { strict: strict, archetype: st.archetype, slug: artifactSlug(st.name, WORKBENCH_META.workflow.defaultName) }) : { ok: false, steps: [] });
     }
     return Promise.resolve(PluginWB ? PluginWB.runSandbox(st.files, { strict: strict, archetype: st.archetype }) : { ok: false, steps: [] });
   }
@@ -991,7 +1024,7 @@
 
   function runLocalGenerate(skipConfirm) {
     var st = wbState[activeWb];
-    if (!skipConfirm && !confirmIfDirty(st, "本地极速生成将按当前元信息重建并替换工作区文件")) return;
+    if (skipConfirm !== true && !confirmIfDirty(st, "本地极速生成将按当前元信息重建并替换工作区文件")) return;
     bumpWorkspaceEpoch();
     syncActiveEditorToState();
     st = wbState[activeWb];
@@ -1006,8 +1039,10 @@
     });
     st.files = sc.files || {};
     st.filesArchetype = st.archetype;
+    st.sourceKind = "local";
     st.dirty = false;
     st.metaDirty = false;
+    st.nameDirty = false;
     st.lastCheck = null;
     st.lastSandbox = null;
     lintReqSeq += 1;
@@ -1076,6 +1111,11 @@
   }
 
   function openConfigDrawer(tabId, notice) {
+    if (Core) {
+      cfg = Core.ConfigStore.load();
+    }
+    syncConfigForm();
+    updateAiIndicator();
     var drawer = el("ws-config-drawer");
     var wasHidden = drawer && drawer.hidden;
     if (wasHidden && typeof document !== "undefined") {
@@ -1697,6 +1737,11 @@
       });
       if (zipFiles.length === 0 && !hasProjectEntry) {
         var curSt = wbState[activeWb];
+        var collisions = keys.filter(function (k) { return Object.prototype.hasOwnProperty.call(curSt.files, k) && curSt.files[k] !== imported[k]; });
+        if (collisions.length && !confirmAction("导入的辅助文件将覆盖以下同名文件：\n" + collisions.slice(0, 8).join(", ") + "\n\n确定继续合并吗？")) {
+          setStatus("已取消辅助文件导入，同名原文件未被覆盖。", "ok");
+          return;
+        }
         bumpWorkspaceEpoch();
         Object.keys(imported).forEach(function (k) { curSt.files[k] = imported[k]; });
         curSt.activeFile = keys[0];
@@ -1778,6 +1823,7 @@
     }
     var targetWb = activeWb;
     var st = wbState[targetWb];
+    if (!confirmIfDirty(st, "AI 生成将替换当前工作区文件")) return;
     var targetArch = st.archetype;
     var strict = !!el("ws-strict").checked;
     var startEpoch = workspaceEpoch;
@@ -1809,6 +1855,7 @@
       if (res && res.files && Object.keys(res.files).length > 0) {
         st.files = res.files;
         st.filesArchetype = targetArch;
+        st.sourceKind = "ai";
         st.dirty = true;
         var def = WORKBENCH_META[targetWb].defaultFile;
         st.activeFile = Object.prototype.hasOwnProperty.call(res.files, def) ? def : Object.keys(res.files)[0];
@@ -1856,6 +1903,7 @@
     }
     var targetWb = activeWb;
     var st = wbState[targetWb];
+    if (!confirmIfDirty(st, "AI 修复将改写当前工作区文件")) return;
     var targetArch = st.archetype;
     var strict = !!el("ws-strict").checked;
     var startEpoch = workspaceEpoch;
@@ -2039,9 +2087,12 @@
 
   function syncMetaBeforeExport(st, meta) {
     var note = "";
-    var slug = slugify(st.name, meta.defaultName);
+    var slug = artifactSlug(st.name, meta.defaultName);
     var eng = getEngine(activeWb);
-    if (st.metaDirty && !st.dirty && eng && typeof eng.scaffold === "function") {
+    var nameChanged = Boolean(st.nameDirty);
+    var canAutoRegen = st.sourceKind === "local" && !st.dirty;
+    var regenerated = false;
+    if (st.metaDirty && canAutoRegen && eng && typeof eng.scaffold === "function") {
       var sc = eng.scaffold({
         name: st.name || meta.defaultName,
         goal: st.goal || meta.defaultGoal,
@@ -2056,12 +2107,14 @@
         st.activeFile = Object.prototype.hasOwnProperty.call(st.files, meta.defaultFile) ? meta.defaultFile : (Object.keys(st.files)[0] || meta.defaultFile);
       }
       st.dirty = false;
-      note = "名称/目标在生成后有调整，下载前已自动按最新元信息刷新骨架";
+      regenerated = true;
+      note = "本地生成后元信息有调整，下载前已按最新元信息刷新骨架";
     } else if (st.metaDirty) {
-      note = "已同步 SKILL.md 的 name 字段与压缩包前缀；因文件有手动编辑，未自动重生成内容";
+      note = "已保留当前文件内容，未自动重生成骨架" + (nameChanged ? "；已按名称框同步 SKILL.md 的 name 字段" : "");
     }
     st.metaDirty = false;
-    if (st.files && st.files["SKILL.md"] != null) {
+    st.nameDirty = false;
+    if (st.files && st.files["SKILL.md"] != null && (nameChanged || regenerated)) {
       st.files["SKILL.md"] = syncSkillFrontmatterName(st.files["SKILL.md"], slug);
       if (st.activeFile === "SKILL.md" && el("ws-editor")) {
         el("ws-editor").value = st.files["SKILL.md"];
@@ -2080,7 +2133,7 @@
     syncActiveEditorToState();
     var st = wbState[activeWb];
     var metaNote = syncMetaBeforeExport(st, WORKBENCH_META[activeWb]);
-    var slug = slugify(st.name, WORKBENCH_META[activeWb].defaultName);
+    var slug = artifactSlug(st.name, WORKBENCH_META[activeWb].defaultName);
     var zipMap = {};
     if (activeWb === "ui" && UIWB && typeof UIWB.buildZipFiles === "function") {
       zipMap = UIWB.buildZipFiles(slug, st.files);
@@ -2164,6 +2217,7 @@
       var delName = delFileBtn.getAttribute("data-del-file");
       var st = wbState[activeWb];
       if (Object.keys(st.files).length > 1 && Object.prototype.hasOwnProperty.call(st.files, delName)) {
+        if (!confirmAction("确定从当前工作区删除文件「" + delName + "」吗？")) return;
         delete st.files[delName];
         st.dirty = true;
         if (st.activeFile === delName) {
@@ -2285,7 +2339,8 @@
   el("ws-name").addEventListener("input", function () {
     wbState[activeWb].name = el("ws-name").value;
     wbState[activeWb].metaDirty = true;
-    el("ws-slug-preview").textContent = "slug: " + slugify(el("ws-name").value, WORKBENCH_META[activeWb].defaultName);
+    wbState[activeWb].nameDirty = true;
+    el("ws-slug-preview").textContent = "slug: " + artifactSlug(el("ws-name").value, WORKBENCH_META[activeWb].defaultName);
     if (activeWb === "plugin") renderPluginOverview();
   });
 
@@ -2336,7 +2391,7 @@
   });
 
   el("ws-reuse-check").addEventListener("click", runReuseCheck);
-  el("ws-generate").addEventListener("click", runLocalGenerate);
+  el("ws-generate").addEventListener("click", function () { runLocalGenerate(); });
   el("ws-ai-generate").addEventListener("click", runAiGenerate);
   el("ws-autofix").addEventListener("click", runAutoFix);
   el("ws-ai-fix").addEventListener("click", runAiFix);
@@ -2482,23 +2537,37 @@
     if (delBtn) delBtn.disabled = !sel.value;
   }
 
+  function projectDiffersFromRecord(st, proj, proposedName) {
+    if (!proj) return false;
+    if (proj.name !== proposedName || proj.archetype !== st.archetype) return true;
+    if ((proj.goal || "") !== (st.goal || "") || (proj.license || "MIT") !== (st.license || "MIT")) return true;
+    return JSON.stringify(proj.files || {}) !== JSON.stringify(st.files || {});
+  }
+
   function saveCurrentProject() {
     if (!Core || !Core.ProjectStore) return;
     syncActiveEditorToState();
     var st = wbState[activeWb];
     var meta = WORKBENCH_META[activeWb];
-    var slug = slugify(st.name, meta.defaultName);
+    var slug = artifactSlug(st.name, meta.defaultName);
     var proposedName = st.name || slug;
     var activeLinkedId = (st.projectId && Core.ProjectStore.get(st.projectId)) ? st.projectId : currentProjectId;
     var existingProj = activeLinkedId ? Core.ProjectStore.get(activeLinkedId) : null;
     var saveId = (existingProj && existingProj.workbench === activeWb) ? existingProj.id : undefined;
-    if (existingProj && saveId && existingProj.name !== proposedName) {
+    if (existingProj && saveId && projectDiffersFromRecord(st, existingProj, proposedName)) {
       var overwrite = confirmAction(
-        "关联项目的名称已由「" + existingProj.name + "」改为「" + proposedName + "」。\n\n" +
+        "当前工作区内容与原项目「" + existingProj.name + "」已有差异。\n\n" +
         "点击「确定」：覆盖更新原项目\n" +
         "点击「取消」：另存为新项目（保留原项目）"
       );
       if (!overwrite) saveId = undefined;
+    }
+    var maxProjects = Core.ProjectStore.MAX_PROJECTS || 30;
+    if (!saveId && Core.ProjectStore.list().length >= maxProjects) {
+      if (!confirmAction("本机项目库已满（" + maxProjects + " 个），继续保存将淘汰最旧的项目（建议先点「导出库」备份）。\n\n确定继续保存吗？")) {
+        setStatus("已取消保存，项目库原有项目未发生变动。", "ok");
+        return;
+      }
     }
     var saved = Core.ProjectStore.save({
       id: saveId,
@@ -2519,6 +2588,11 @@
     }
     currentProjectId = saved.id;
     st.projectId = saved.id;
+    st.dirty = false;
+    st.metaDirty = false;
+    st.nameDirty = false;
+    st.sourceKind = "project";
+    persistDraftForWb(activeWb);
     refreshProjectSelect(saved.id);
     if (storeMeta && storeMeta.evicted > 0) {
       setStatus("已保存「" + saved.name + "」，但存储配额限制淘汰了 " + storeMeta.evicted + " 个最旧项目！请立即使用「导出库」备份。", "err");
@@ -2548,8 +2622,7 @@
     }
     var targetWb = WORKBENCH_META[proj.workbench] ? proj.workbench : activeWb;
     var curSt = wbState[activeWb];
-    if (targetWb === activeWb && curSt.projectId === id) {
-      if (id !== currentProjectId) currentProjectId = id;
+    if (targetWb === activeWb && curSt.projectId === id && !curSt.dirty && !curSt.metaDirty) {
       refreshProjectSelect(id);
       return;
     }
@@ -2568,8 +2641,10 @@
     var validArch = eng && eng.ARCHETYPES && eng.ARCHETYPES.some(function (a) { return a.id === proj.archetype; });
     if (validArch) st.archetype = proj.archetype;
     st.filesArchetype = st.archetype;
+    st.sourceKind = "project";
     st.dirty = false;
     st.metaDirty = false;
+    st.nameDirty = false;
     st.name = proj.name || WORKBENCH_META[targetWb].defaultName;
     st.license = proj.license || "MIT";
     st.goal = proj.goal || "";
@@ -2646,11 +2721,30 @@
       var file = inp && inp.files && inp.files[0];
       if (!file || !Core || !Core.ProjectStore) return;
       readFileText(file).then(function (txt) {
+        var incomingCount = 0;
+        try {
+          var parsedImp = JSON.parse(txt);
+          if (parsedImp && Array.isArray(parsedImp.projects)) incomingCount = parsedImp.projects.length;
+        } catch (e) { incomingCount = 0; }
+        var curCount = Core.ProjectStore.list().length;
+        var maxP = Core.ProjectStore.MAX_PROJECTS || 30;
+        if (incomingCount > 0 && curCount + incomingCount > maxP &&
+            !confirmAction("当前项目库已有 " + curCount + " 个项目，本次导入包含 " + incomingCount + " 条记录；合并后将超过上限（" + maxP + " 个），将按最近更新保留并淘汰最旧项目（可能包含库内现有项目）。\n\n建议先点「导出库」备份。确定继续导入吗？")) {
+          setStatus("已取消项目库导入，本机原有项目未发生变动。", "ok");
+          return;
+        }
         bumpWorkspaceEpoch();
         var res = Core.ProjectStore.importAllJson(txt);
         refreshProjectSelect(currentProjectId);
         if (res.ok) {
-          setStatus("项目库导入完成：已导入 " + res.imported + " 个，跳过 " + res.skipped + " 个。", "ok");
+          var msg = "项目库导入完成：已导入 " + res.imported + " 个，跳过 " + res.skipped + " 个";
+          if (res.renamed) msg += "（" + res.renamed + " 个冲突 ID 已自动改名）";
+          if (res.evicted > 0) {
+            msg += "；注意：因超出上限或存储配额，淘汰了 " + res.evicted + " 个最旧项目，请及时导出备份";
+            setStatus(msg, "err");
+          } else {
+            setStatus(msg + "。", "ok");
+          }
         } else {
           setStatus("项目库导入失败：" + (res.error || "无效的 JSON 项目库文件"), "err");
         }
