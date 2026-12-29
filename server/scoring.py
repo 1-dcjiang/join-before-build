@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import urllib.parse
 from typing import Any
 
 from server.providers.licenses import assess_license
@@ -12,6 +13,8 @@ from server.providers.licenses import assess_license
 VERDICT_JSON_BEGIN = "<!-- RBB:VERDICT:JSON:BEGIN"
 VERDICT_JSON_END = "RBB:VERDICT:JSON:END -->"
 PLUGIN_KEYWORDS = frozenset({"plugin", "plugins", "extension", "extensions", "addon", "theme", "sdk", "hooks"})
+_PLUGIN_KW_RE = re.compile(r"\b(?:plugin|plugins|extension|extensions|addon|theme|sdk|hooks)\b", re.IGNORECASE)
+_REPO_SLUG_RE = re.compile(r"^(?!\.\.?/)[A-Za-z0-9][A-Za-z0-9._-]*/(?!\.\.?\Z)[A-Za-z0-9._-]+\Z")
 FIT_STOPWORDS = frozenset(
     {
         "the",
@@ -50,18 +53,51 @@ FIT_STOPWORDS = frozenset(
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
+def _is_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _safe_http_url(raw_url: Any, repo: str = "") -> str:
+    candidate = str(raw_url).strip() if isinstance(raw_url, str) else ""
+    if candidate and not re.search(r"[\s\x00-\x1f\x7f]", candidate):
+        parsed = urllib.parse.urlparse(candidate)
+        if parsed.scheme in {"http", "https"} and parsed.netloc:
+            return candidate.replace("(", "%28").replace(")", "%29")
+    if isinstance(repo, str) and _REPO_SLUG_RE.match(repo):
+        return f"https://github.com/{repo}"
+    return "https://github.com"
+
+
+def _sanitize_md_text(val: Any) -> str:
+    s = "" if val is None else str(val)
+    return re.sub(r"[\r\n]+", " ", s).replace("<!--", "&lt;!--").replace("-->", "--&gt;").strip()
+
+
+def _sanitize_md_cell(val: Any) -> str:
+    return _sanitize_md_text(val).replace("|", "\\|")
+
+
 def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _days_since(iso_ts: Any, now: dt.datetime | None = None) -> int | None:
-    if not isinstance(iso_ts, str) or not iso_ts or iso_ts == "unavailable":
+    if not isinstance(iso_ts, str):
         return None
+    cleaned = iso_ts.strip()
+    if not cleaned or cleaned == "unavailable":
+        return None
+    if cleaned.endswith(("Z", "z")):
+        cleaned = cleaned[:-1] + "+00:00"
     try:
-        parsed = dt.datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        parsed = dt.datetime.fromisoformat(cleaned)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
         ref = now or dt.datetime.now(dt.timezone.utc)
+        if ref.tzinfo is None:
+            ref = ref.replace(tzinfo=dt.timezone.utc)
         return max(0, (ref - parsed).days)
-    except ValueError:
+    except (ValueError, TypeError):
         return None
 
 
@@ -103,9 +139,9 @@ def _extract_need_terms(need: str) -> set[str]:
     return ascii_terms | cjk_terms
 
 
-def _score_fit(need: str, haystack: str) -> tuple[int | str, str]:
+def _score_fit(need: Any, haystack: str) -> tuple[int | str, str]:
     """Score requirement fit on 0..2 scale; return 'unavailable' for unverified CJK->ASCII queries."""
-    cleaned_need = need.strip()
+    cleaned_need = need.strip() if isinstance(need, str) else ""
     if not cleaned_need:
         return 1, "no need keywords supplied; baseline fit=1"
 
@@ -149,15 +185,22 @@ def score_candidate(
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Score one repository candidate across 6 dimensions (0..2 each) without inventing data."""
+    if not isinstance(raw, dict):
+        raw = {}
     repo = str(raw.get("repo") or "").strip()
-    url = str(raw.get("url") or (f"https://github.com/{repo}" if repo else "https://github.com"))
+    url = _safe_http_url(raw.get("url"), repo)
     stars = raw.get("stars", "unavailable")
     pushed_at = raw.get("pushed_at", "unavailable")
     open_issues = raw.get("open_issues", "unavailable")
     prs_welcome = raw.get("prs_welcome", "unavailable")
     has_contributing = raw.get("has_contributing", "unavailable")
-    archived = bool(raw.get("archived", False))
-    topics = [str(t).lower() for t in (raw.get("topics") or [])]
+    archived = raw.get("archived") is True
+    raw_topics = raw.get("topics")
+    topics = (
+        [str(t).lower() for t in raw_topics if t is not None]
+        if isinstance(raw_topics, (list, tuple, set))
+        else []
+    )
     description = str(raw.get("description") or "")
 
     evidence: dict[str, str] = {}
@@ -187,7 +230,7 @@ def score_candidate(
     elif prs_welcome is True and activity == 2:
         responsiveness = 2
         evidence["responsiveness"] = "active + PR-welcome labels present"
-    elif isinstance(open_issues, int) and days is not None:
+    elif _is_int(open_issues) and days is not None:
         responsiveness = 1 if days <= 180 else 0
         evidence["responsiveness"] = f"open_issues={open_issues}, pushed={days}d ago"
     else:
@@ -208,7 +251,7 @@ def score_candidate(
     elif has_contributing is True or prs_welcome is True:
         contribution = 1
         evidence["contribution"] = f"has_contributing={has_contributing}, prs_welcome={prs_welcome}"
-    elif has_contributing == "unavailable" and prs_welcome == "unavailable":
+    elif not isinstance(has_contributing, bool) and not isinstance(prs_welcome, bool):
         contribution = "unavailable"
         evidence["contribution"] = "community profile & labels unavailable"
     else:
@@ -220,8 +263,11 @@ def score_candidate(
     fit, fit_ev = _score_fit(need, haystack)
     evidence["fit"] = fit_ev
 
+    if raw.get("has_plugin_seam") is True or _PLUGIN_KW_RE.search(haystack):
+        evidence["extension_seam"] = "plugin/extension seam detected"
+
     # 6. Code quality proxy (0..2) — marked conservative unless inspected
-    if isinstance(stars, int) and days is not None:
+    if _is_int(stars) and days is not None:
         quality: int | str = 2 if (stars >= 200 and not archived and days <= 180) else 1
         evidence["quality"] = f"stars={stars}, active={days <= 180} (inspect tests/code before final Join)"
     else:
@@ -229,14 +275,19 @@ def score_candidate(
         evidence["quality"] = "stars/activity unavailable"
 
     # Modifiability gate (NEVER guess green/yellow from stars or pushed_at)
-    supplied_gate = (
-        gate_override
-        or audit_gate
-        or raw.get("audit_gate")
-        or raw.get("modifiability_gate")
+    explicit_override = (
+        gate_override.strip().lower()
+        if isinstance(gate_override, str) and gate_override.strip()
+        else None
     )
-    if supplied_gate in {"green", "yellow", "red", "unavailable"}:
-        gate = str(supplied_gate)
+    fallback_gate = audit_gate or raw.get("audit_gate") or raw.get("modifiability_gate")
+    fallback_gate_norm = (
+        fallback_gate.strip().lower()
+        if isinstance(fallback_gate, str) and fallback_gate.strip()
+        else None
+    )
+    if explicit_override in {"green", "yellow", "red", "unavailable"}:
+        gate = explicit_override
         if gate == "unavailable":
             evidence["gate"] = "code not inspected yet; run rbb_audit or inspect locally before Join"
         else:
@@ -244,6 +295,12 @@ def score_candidate(
     elif archived:
         gate = "red"
         evidence["gate"] = "archived=true (read-only / unmaintained -> red)"
+    elif fallback_gate_norm in {"green", "yellow", "red", "unavailable"}:
+        gate = fallback_gate_norm
+        if gate == "unavailable":
+            evidence["gate"] = "code not inspected yet; run rbb_audit or inspect locally before Join"
+        else:
+            evidence["gate"] = f"modifiability audit gate={gate}"
     else:
         gate = "unavailable"
         evidence["gate"] = "code not inspected yet; run rbb_audit or inspect locally before Join"
@@ -251,10 +308,10 @@ def score_candidate(
     return {
         "repo": repo,
         "url": url,
-        "stars": stars if isinstance(stars, int) else "unavailable",
+        "stars": stars if _is_int(stars) else "unavailable",
         "pushed_at": pushed_at if (isinstance(pushed_at, str) and pushed_at) else "unavailable",
         "license": lic_label,
-        "open_issues": open_issues if isinstance(open_issues, int) else "unavailable",
+        "open_issues": open_issues if _is_int(open_issues) else "unavailable",
         "prs_welcome": prs_welcome if isinstance(prs_welcome, bool) else "unavailable",
         "scores": {
             "activity": activity,
@@ -270,22 +327,34 @@ def score_candidate(
 
 
 def _numeric_total(scores: dict[str, Any]) -> int:
-    return sum(v for v in scores.values() if isinstance(v, int))
+    return sum(v for v in scores.values() if _is_int(v))
 
 
 def _has_plugin_hint(candidate: dict[str, Any]) -> bool:
+    if not isinstance(candidate, dict):
+        return False
     if candidate.get("has_plugin_seam") is True:
         return True
+    ev = candidate.get("evidence")
+    ev_dict = ev if isinstance(ev, dict) else {}
+    if ev_dict.get("extension_seam"):
+        return True
+    raw_topics = candidate.get("topics")
+    topics_str = (
+        " ".join(str(t) for t in raw_topics if t is not None)
+        if isinstance(raw_topics, (list, tuple, set))
+        else ""
+    )
     blob = " ".join(
         [
             str(candidate.get("repo", "")),
             str(candidate.get("description", "")),
-            " ".join(str(t) for t in (candidate.get("topics") or [])),
-            str(candidate.get("evidence", {}).get("fit", "")),
-            str(candidate.get("evidence", {}).get("quality", "")),
+            topics_str,
+            str(ev_dict.get("fit", "")),
+            str(ev_dict.get("quality", "")),
         ]
-    ).lower()
-    return any(kw in blob for kw in PLUGIN_KEYWORDS)
+    )
+    return bool(_PLUGIN_KW_RE.search(blob))
 
 
 def _warnings_indicate_failure(warnings: list[str] | None) -> bool:
@@ -313,21 +382,41 @@ def _warnings_indicate_failure(warnings: list[str] | None) -> bool:
     return False
 
 
-def _candidate_rank_key(cand: dict[str, Any]) -> tuple[int, int, int, int, int, int]:
+def _effective_verdict_tier(cand: dict[str, Any], total: int) -> int:
+    """Rank eligible candidates by actionable verdict tier: Join > Extend > Unverified > Fork."""
+    gate = str(cand.get("gate") or "unavailable").strip().lower()
+    if gate == "green" and total >= 8:
+        return 4
+    if gate == "yellow" or (gate == "green" and 6 <= total <= 7 and _has_plugin_hint(cand)):
+        return 3
+    if gate not in {"green", "yellow", "red"}:
+        return 2
+    return 1
+
+
+def _candidate_rank_key(cand: dict[str, Any]) -> tuple[int, int, int, int, int, int, int]:
     scores = cand.get("scores") or {}
     lic_val = scores.get("license")
     fit_val = scores.get("fit")
-    lic_ok = 1 if (isinstance(lic_val, int) and not isinstance(lic_val, bool) and lic_val >= 1) else 0
-    if isinstance(fit_val, int) and not isinstance(fit_val, bool) and fit_val >= 1:
+    if _is_int(lic_val) and lic_val >= 1:
+        lic_tier = 2
+    elif lic_val == "unavailable":
+        lic_tier = 1
+    else:
+        lic_tier = 0
+    if _is_int(fit_val) and fit_val >= 1:
         fit_tier = 2
     elif fit_val == "unavailable":
         fit_tier = 1
     else:
         fit_tier = 0
-    fit_num = fit_val if (isinstance(fit_val, int) and not isinstance(fit_val, bool)) else -1
-    gate_rank = {"green": 3, "yellow": 2, "unavailable": 1, "red": 0}.get(str(cand.get("gate")), 0)
-    stars_val = cand.get("stars") if (isinstance(cand.get("stars"), int) and not isinstance(cand.get("stars"), bool)) else -1
-    return (lic_ok, fit_tier, fit_num, gate_rank, _numeric_total(scores), stars_val)
+    total = _numeric_total(scores)
+    verdict_tier = _effective_verdict_tier(cand, total) if (lic_tier == 2 and fit_tier == 2) else 0
+    fit_num = fit_val if _is_int(fit_val) else -1
+    gate_norm = str(cand.get("gate") or "unavailable").strip().lower()
+    gate_rank = {"green": 3, "yellow": 2, "unavailable": 1, "red": 0}.get(gate_norm, 0)
+    stars_val = cand.get("stars") if _is_int(cand.get("stars")) else -1
+    return (lic_tier, fit_tier, verdict_tier, total, fit_num, gate_rank, stars_val)
 
 
 def decide_verdict(
@@ -374,22 +463,27 @@ def decide_verdict(
     total = _numeric_total(scores)
     lic_score = scores.get("license")
     fit_score = scores.get("fit")
-    lic_ok = isinstance(lic_score, int) and lic_score >= 1
-    fit_ok = isinstance(fit_score, int) and fit_score >= 1
-    gate = str(best.get("gate") or "unavailable")
+    lic_ok = _is_int(lic_score) and lic_score >= 1
+    fit_ok = _is_int(fit_score) and fit_score >= 1
+    gate = str(best.get("gate") or "unavailable").strip().lower()
     repo = best.get("repo", "unknown/repo")
 
+    has_unverified_license = lic_score == "unavailable" or any(
+        (c.get("scores") or {}).get("license") == "unavailable"
+        for c in ranked
+    )
+
     if not lic_ok:
-        if has_failure:
+        if has_failure or has_unverified_license:
             return {
                 "verdict": "Unverified",
                 "reason": (
-                    f"检索存在失败或受限轮次，未完成的轮次可能包含许可兼容的上游仓库"
+                    f"候选仓库许可信息未核实或检索存在受限轮次"
                     f"（当前候选 {repo} 许可为 {best.get('license')}），请先完成人工核查。"
                 ),
                 "next_action": {
                     "kind": "manual_checklist",
-                    "text": f"Complete failed search rounds / manual checklist for '{need or '<need>'}' before Build.",
+                    "text": f"Verify license / complete search checklist for '{need or '<need>'}' before Build.",
                 },
             }
         return {
@@ -407,7 +501,7 @@ def decide_verdict(
     has_unverified_fit = fit_score == "unavailable" or any(
         isinstance((c.get("scores") or {}).get("fit"), str)
         and (c.get("scores") or {}).get("fit") == "unavailable"
-        and isinstance((c.get("scores") or {}).get("license"), int)
+        and _is_int((c.get("scores") or {}).get("license"))
         and (c.get("scores") or {}).get("license") >= 1
         for c in ranked
     )
@@ -463,12 +557,12 @@ def decide_verdict(
             },
         }
 
-    # Never emit Join/Extend/Fork when code has not been inspected yet.
-    if gate == "unavailable":
+    # Never emit Join/Extend/Fork when code has not been inspected yet or gate is unrecognized.
+    if gate not in {"green", "yellow", "red"}:
         return {
             "verdict": "Unverified",
             "reason": (
-                f"{repo} scores {total}/12 with license={best.get('license')}, but modifiability gate is unavailable "
+                f"{repo} scores {total}/12 with license={best.get('license')}, but modifiability gate is {gate} "
                 "(code not inspected yet); run rbb_audit or inspect locally before deciding Join/Extend/Fork."
             ),
             "next_action": {
@@ -532,17 +626,23 @@ def build_verdict_record(
     search_failed: bool = False,
     warnings: list[str] | None = None,
 ) -> dict[str, Any]:
+    need_str = need.strip() if isinstance(need, str) else ""
+    safe_queries = (
+        [str(q) for q in queries if q is not None]
+        if isinstance(queries, (list, tuple, set))
+        else []
+    )
     decision = decide_verdict(
         candidates,
-        need=need,
+        need=need_str,
         search_complete=search_complete,
         search_failed=search_failed,
         warnings=warnings,
     )
     return {
         "version": 1,
-        "need": need.strip() or "(unspecified need)",
-        "queries": list(queries),
+        "need": need_str or "(unspecified need)",
+        "queries": safe_queries,
         "generated_at": generated_at or _now_iso(),
         "candidates": candidates,
         "verdict": decision["verdict"],
@@ -552,37 +652,72 @@ def build_verdict_record(
 
 
 def export_verdict_markdown(record: dict[str, Any]) -> str:
+    rec = record if isinstance(record, dict) else {}
+    verdict = _sanitize_md_text(rec.get("verdict") or "Unverified")
+    need = _sanitize_md_text(rec.get("need") or "(unspecified need)")
+    generated_at = _sanitize_md_text(rec.get("generated_at") or "unavailable")
+    raw_queries = rec.get("queries")
+    queries_text = (
+        ", ".join(_sanitize_md_text(q) for q in raw_queries if q)
+        if isinstance(raw_queries, (list, tuple))
+        else ""
+    )
+    reason = _sanitize_md_text(rec.get("reason") or "")
+    na = rec.get("next_action") if isinstance(rec.get("next_action"), dict) else {}
+    na_kind = _sanitize_md_text(na.get("kind") or "action").replace("`", "'")
+    na_text = _sanitize_md_text(na.get("text") or "")
+
     lines = [
-        f"# Reuse-Before-Build Verdict: {record['verdict']}",
+        f"# Reuse-Before-Build Verdict: {verdict}",
         "",
-        f"- **Need**: {record['need']}",
-        f"- **Generated at**: {record['generated_at']}",
-        f"- **Queries**: {', '.join(record.get('queries') or []) or '(none)'}",
+        f"- **Need**: {need}",
+        f"- **Generated at**: {generated_at}",
+        f"- **Queries**: {queries_text or '(none)'}",
         "",
         "## What I found",
         "",
         "| Repo | Stars | Last push | License | Gate | Total |",
         "|---|---:|---|---|---|---:|",
     ]
-    for cand in record.get("candidates") or []:
+    raw_cands = rec.get("candidates")
+    cands = raw_cands if isinstance(raw_cands, list) else []
+    for cand in cands:
+        if not isinstance(cand, dict):
+            continue
         total = _numeric_total(cand.get("scores") or {})
+        repo_raw = str(cand.get("repo") or "").strip()
+        repo_cell = _sanitize_md_cell(repo_raw or "unknown/repo").replace("[", "\\[").replace("]", "\\]")
+        raw_url = cand.get("url")
+        safe_url = ""
+        if isinstance(raw_url, str) and not re.search(r"[\s\x00-\x1f\x7f]", raw_url.strip()):
+            parsed_u = urllib.parse.urlparse(raw_url.strip())
+            if parsed_u.scheme in {"http", "https"} and parsed_u.netloc:
+                safe_url = raw_url.strip().replace("(", "%28").replace(")", "%29")
+        repo_md = f"[{repo_cell}]({safe_url})" if safe_url else repo_cell
         lines.append(
-            f"| [{cand['repo']}]({cand['url']}) | {cand['stars']} | {cand['pushed_at']} "
-            f"| {cand['license']} | {cand['gate']} | {total}/12 |"
+            f"| {repo_md} | {_sanitize_md_cell(cand.get('stars', 'unavailable'))} "
+            f"| {_sanitize_md_cell(cand.get('pushed_at', 'unavailable'))} "
+            f"| {_sanitize_md_cell(cand.get('license', 'unavailable'))} "
+            f"| {_sanitize_md_cell(cand.get('gate', 'unavailable'))} | {total}/12 |"
         )
+    json_payload = (
+        json.dumps(rec, ensure_ascii=False, indent=2)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
     lines.extend(
         [
             "",
             "## Verdict & Reason",
             "",
-            f"**{record['verdict']}** — {record['reason']}",
+            f"**{verdict}** — {reason}",
             "",
             "## Next Action",
             "",
-            f"- `{record['next_action']['kind']}`: {record['next_action']['text']}",
+            f"- `{na_kind}`: {na_text}",
             "",
             VERDICT_JSON_BEGIN,
-            json.dumps(record, ensure_ascii=False, indent=2),
+            json_payload,
             VERDICT_JSON_END,
             "",
         ]
@@ -591,23 +726,33 @@ def export_verdict_markdown(record: dict[str, Any]) -> str:
 
 
 def extract_verdict_from_markdown(markdown: str) -> dict[str, Any] | None:
-    pattern = re.compile(
-        re.escape(VERDICT_JSON_BEGIN) + r"\s*(.*?)\s*" + re.escape(VERDICT_JSON_END),
-        re.DOTALL,
-    )
-    match = pattern.search(markdown)
-    if not match:
-        match = re.search(
-            r"<!--\s*RBB:VERDICT:JSON(?!:BEGIN)\s*([\s\S]*?)\s*-->",
-            markdown,
-        )
-    if not match:
+    if not isinstance(markdown, str):
         return None
-    try:
-        parsed = json.loads(match.group(1))
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    patterns = [
+        re.compile(
+            re.escape(VERDICT_JSON_BEGIN) + r"\s*(.*?)\s*" + re.escape(VERDICT_JSON_END),
+            re.DOTALL,
+        ),
+        re.compile(r"<!--\s*RBB:VERDICT:JSON\s+([\s\S]*?)\s*-->"),
+        re.compile(
+            r"<!--\s*RBB:VERDICT:BEGIN\s*-->\s*```(?:json)?\s*([\s\S]*?)\s*```\s*<!--\s*RBB:VERDICT:END\s*-->",
+            re.DOTALL,
+        ),
+    ]
+    matches: list[tuple[int, int, str]] = []
+    for prio, pat in enumerate(patterns):
+        for m in pat.finditer(markdown):
+            if m.group(1):
+                matches.append((m.start(), -prio, m.group(1)))
+    matches.sort(reverse=True)
+    for _, _, raw_json in matches:
+        try:
+            parsed = json.loads(raw_json)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
 
 
 def _is_unavailable_fresh_meta(fresh: dict[str, Any] | None) -> bool:
@@ -619,11 +764,12 @@ def _is_unavailable_fresh_meta(fresh: dict[str, Any] | None) -> bool:
 
 
 def _was_archived(old: dict[str, Any]) -> bool:
-    if "archived" in old:
-        return bool(old.get("archived"))
-    ev = old.get("evidence") or {}
+    if "archived" in old and isinstance(old.get("archived"), bool):
+        return old["archived"] is True
+    ev = old.get("evidence")
+    ev_dict = ev if isinstance(ev, dict) else {}
     return any(
-        "archived=true" in str(ev.get(key) or "").lower()
+        "archived=true" in str(ev_dict.get(key) or "").lower()
         for key in ("activity", "contribution", "gate")
     )
 
@@ -634,9 +780,25 @@ def check_verdict_staleness(
 ) -> dict[str, Any]:
     """Compare a previously exported verdict against newly fetched repository metadata."""
     changes: list[dict[str, Any]] = []
-    for old in record.get("candidates") or []:
-        repo = old.get("repo", "")
-        fresh = fresh_by_repo.get(repo)
+    fresh_map = fresh_by_repo if isinstance(fresh_by_repo, dict) else {}
+    raw_cands = record.get("candidates") if isinstance(record, dict) else None
+    cands = raw_cands if isinstance(raw_cands, list) else []
+    for old in cands:
+        if not isinstance(old, dict):
+            continue
+        raw_repo = old.get("repo")
+        repo = raw_repo.strip() if isinstance(raw_repo, str) else ""
+        if not repo or not _REPO_SLUG_RE.match(repo):
+            changes.append(
+                {
+                    "repo": repo or "unavailable",
+                    "status": "unavailable",
+                    "diff": ["invalid owner/repo slug"],
+                    "reason": "invalid owner/repo slug",
+                }
+            )
+            continue
+        fresh = fresh_map.get(repo)
         if _is_unavailable_fresh_meta(fresh):
             reason_msg = (
                 str(fresh.get("error"))
@@ -660,9 +822,9 @@ def check_verdict_staleness(
                 continue
             if old.get(field) != fresh_val:
                 diffs.append(f"{field}: {old.get(field)} -> {fresh_val}")
-        if "archived" in fresh:
+        if isinstance(fresh.get("archived"), bool):
             before_archived = _was_archived(old)
-            after_archived = bool(fresh.get("archived"))
+            after_archived = fresh["archived"] is True
             if before_archived != after_archived:
                 diffs.append(f"archived: {before_archived} -> {after_archived}")
         changes.append(

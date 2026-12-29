@@ -9,10 +9,7 @@ on:
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -21,6 +18,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -33,17 +32,34 @@ jobs:
           touch _site/.nojekyll
       - name: Verify zero external CDN assets
         run: |
-          python3 -c '
+          python3 - <<'PY'
           import pathlib, re, sys
-          rx = re.compile(r"""(?:src|href)\s*=\s*["'\'']https?://""", re.I)
-          for p in sorted(pathlib.Path("_site").rglob("*.html")):
+
+          html_rx = re.compile(
+              r"""(?:src|href|srcset)\s*=\s*["']?(?:https?:)?//|srcset\s*=\s*(?:"[^"]*(?:https?:)?//[^"]*"|'[^']*(?:https?:)?//[^']*')""",
+              re.I,
+          )
+          css_rx = re.compile(
+              r"""url\(\s*["']?(?:https?:)?//|@import\s+(?:url\(\s*)?["']?(?:https?:)?//""",
+              re.I,
+          )
+          site = pathlib.Path("_site")
+          for p in sorted(site.rglob("*.html")):
               txt = re.sub(r"<a\b[^>]*>", "", p.read_text(encoding="utf-8"), flags=re.I)
-              if rx.search(txt):
+              if html_rx.search(txt):
+                  print(f"FAIL external asset in {p}", file=sys.stderr)
+                  sys.exit(1)
+              for style_body in re.findall(r"<style\b[^>]*>(.*?)</style>", txt, flags=re.I | re.S):
+                  if css_rx.search(re.sub(r"/\*.*?\*/", "", style_body, flags=re.S)):
+                      print(f"FAIL external CSS asset in {p}", file=sys.stderr)
+                      sys.exit(1)
+          for p in sorted(site.rglob("*.css")):
+              txt = re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
+              if css_rx.search(txt):
                   print(f"FAIL external asset in {p}", file=sys.stderr)
                   sys.exit(1)
           print("OK zero external CDN assets")
-          '
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
+          PY
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: _site
@@ -51,6 +67,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

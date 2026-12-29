@@ -10,12 +10,21 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from compiler.budgets import BudgetOverflowError, apply_budget, join_sections, measure_units
+from compiler.budgets import (
+    ALLOWED_TRIM_IDS,
+    TRIM_PRIORITY,
+    BudgetOverflowError,
+    BudgetResult,
+    apply_budget,
+    join_sections,
+    measure_field,
+)
 from compiler.canonical import (
     ROOT,
     CanonicalSources,
@@ -39,6 +48,7 @@ from compiler.renderers import (
 )
 
 DIST_MARKER = ".rbb-compiled-dist"
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\Z")
 
 RENDERERS = {
     "skill_dir": skill_dir.render,
@@ -66,6 +76,68 @@ class CompileResult:
     degraded_hosts: list[str]
 
 
+def _validate_slug(slug: object) -> str:
+    if not isinstance(slug, str) or not slug:
+        raise ValueError(f"Invalid host slug: {slug!r}")
+    if (
+        slug in {".", "..", "manifest.json", DIST_MARKER}
+        or "/" in slug
+        or "\\" in slug
+        or "\x00" in slug
+        or not _SLUG_RE.match(slug)
+    ):
+        raise ValueError(f"Invalid host slug: {slug!r}")
+    return slug
+
+
+def _validate_target(slug: str, target: object) -> str:
+    if not isinstance(target, str) or not target or "\x00" in target:
+        raise ValueError(f"{slug}: invalid host target: {target!r}")
+    if (
+        ".." in re.split(r"[/\\]", target)
+        or ".." in PurePosixPath(target).parts
+        or ".." in PureWindowsPath(target).parts
+    ):
+        raise ValueError(f"{slug}: host target must not contain '..' path segments: {target!r}")
+    return target
+
+
+def _validate_relpath(rel: str) -> Path:
+    if not isinstance(rel, str) or not rel or "\x00" in rel:
+        raise ValueError(f"Unsafe output relative path: {rel!r}")
+    if "\\" in rel:
+        raise ValueError(f"Backslash not allowed in output relative path: {rel!r}")
+    posix_path = PurePosixPath(rel)
+    win_path = PureWindowsPath(rel)
+    rel_path = Path(rel)
+    if (
+        rel.startswith("/")
+        or rel_path.is_absolute()
+        or posix_path.is_absolute()
+        or win_path.is_absolute()
+        or bool(win_path.drive)
+    ):
+        raise ValueError(f"Absolute or drive-qualified output path not allowed: {rel!r}")
+    parts = rel.split("/")
+    if (
+        any(part in {"", ".", ".."} for part in parts)
+        or ".." in rel_path.parts
+        or ".." in posix_path.parts
+    ):
+        raise ValueError(f"Invalid path segment in output relative path: {rel!r}")
+    if rel == DIST_MARKER or DIST_MARKER in parts:
+        raise ValueError(f"Refusing to write reserved marker path: {rel!r}")
+    return rel_path
+
+
+def _safe_output_target(resolved_out: Path, rel: str) -> Path:
+    rel_path = _validate_relpath(rel)
+    target = (resolved_out / rel_path).resolve()
+    if target == resolved_out or not target.is_relative_to(resolved_out):
+        raise ValueError(f"Output path escapes output directory: {rel!r}")
+    return target
+
+
 def _default_budget(host: dict) -> dict:
     if "budget" in host and isinstance(host["budget"], dict):
         return host["budget"]
@@ -77,7 +149,8 @@ def _verify_invariants_intact(text: str, expected_digest: str) -> None:
 
 
 def compile_host(host: dict, sources: CanonicalSources) -> CompiledHost:
-    slug = host["slug"]
+    slug = _validate_slug(host["slug"])
+    _validate_target(slug, host["target"])
     variant = host["variant"]
     renderer = RENDERERS.get(variant)
     if renderer is None:
@@ -106,29 +179,44 @@ def compile_host(host: dict, sources: CanonicalSources) -> CompiledHost:
             if budget_cfg["field"] == "description"
             else budget_cfg["field"]
         )
+        fallback_budget = {
+            "unit": budget_cfg["unit"],
+            "field": fallback_field,
+            "limit": int(budget_cfg["limit"]),
+        }
         fallback_host = {
             **host,
             "class": "C",
             "variant": "chat_prompt",
             "lang": "zh",
-            "budget": {
-                "unit": budget_cfg["unit"],
-                "field": fallback_field,
-                "limit": int(budget_cfg["limit"]),
-            },
+            "budget": fallback_budget,
         }
         rendered = chat_prompt.render(fallback_host, sources)
-        fallback_text = join_sections(rendered.sections)
-        fallback_used = measure_units(fallback_text, budget_cfg["unit"])
-        budget_res = apply_budget(
-            slug,
-            rendered.sections,
-            {
-                "unit": budget_cfg["unit"],
-                "field": fallback_field,
-                "limit": max(int(budget_cfg["limit"]), fallback_used),
-            },
-        )
+        try:
+            budget_res = apply_budget(slug, rendered.sections, fallback_budget)
+        except BudgetOverflowError:
+            for section in rendered.sections:
+                if section.trimmable and section.section_id not in ALLOWED_TRIM_IDS:
+                    msg = f"Section {section.section_id!r} is not in ALLOWED_TRIM_IDS"
+                    raise ValueError(msg)
+            trimmed_ids: list[str] = []
+            for trim_id in TRIM_PRIORITY:
+                trimmed_ids.extend(
+                    s.section_id
+                    for s in rendered.sections
+                    if s.trimmable and s.section_id == trim_id
+                )
+            protected_sections = [s for s in rendered.sections if not s.trimmable]
+            core_text = join_sections(protected_sections)
+            core_used = measure_field(core_text, fallback_field, str(budget_cfg["unit"]))
+            budget_res = BudgetResult(
+                text=core_text,
+                unit=str(budget_cfg["unit"]),
+                field=str(fallback_field),
+                limit=int(budget_cfg["limit"]),
+                used=core_used,
+                trimmed=trimmed_ids,
+            )
 
     _verify_invariants_intact(budget_res.text, rendered.invariants_digest)
 
@@ -136,11 +224,17 @@ def compile_host(host: dict, sources: CanonicalSources) -> CompiledHost:
         fm_err = f"{slug}: invalid {effective_variant} frontmatter"
         error = f"{error}; {fm_err}" if error else fm_err
 
+    _validate_relpath(rendered.primary_relpath)
     primary_rel = f"{slug}/{rendered.primary_relpath}"
     primary_bytes = budget_res.text.encode("utf-8")
     files: dict[str, bytes] = {primary_rel: primary_bytes}
     for rel, content in sorted(rendered.extra_files.items()):
-        files[f"{slug}/{rel}"] = content.encode("utf-8")
+        _validate_relpath(rel)
+        extra_rel = f"{slug}/{rel}"
+        if extra_rel in files:
+            msg = f"{slug}: colliding output path {extra_rel!r}"
+            raise ValueError(msg)
+        files[extra_rel] = content.encode("utf-8")
 
     file_records = [
         {
@@ -190,9 +284,18 @@ def compile_all(
 ) -> CompileResult:
     sources = load_canonical(root)
     host_list = hosts_override if hosts_override is not None else sources.registry["hosts"]
+
+    seen_slugs: set[str] = set()
+    for host in host_list:
+        slug = _validate_slug(host.get("slug"))
+        if slug in seen_slugs:
+            msg = f"Duplicate host slug: {slug!r}"
+            raise ValueError(msg)
+        seen_slugs.add(slug)
+        _validate_target(slug, host.get("target"))
+
     if only_slugs:
-        known = {h["slug"] for h in host_list}
-        unknown = sorted(only_slugs - known)
+        unknown = sorted(only_slugs - seen_slugs)
         if unknown:
             msg = f"Unknown host slug(s): {', '.join(unknown)}"
             raise ValueError(msg)
@@ -206,7 +309,11 @@ def compile_all(
     for host in host_list:
         compiled = compile_host(host, sources)
         entries.append(compiled.entry)
-        all_files.update(compiled.files)
+        for rel, raw in compiled.files.items():
+            if rel == "manifest.json" or rel == DIST_MARKER or rel in all_files:
+                msg = f"Colliding or reserved output path: {rel!r}"
+                raise ValueError(msg)
+            all_files[rel] = raw
         if compiled.degraded:
             degraded_hosts.append(host["slug"])
         if compiled.error:
@@ -252,27 +359,95 @@ def validate_safe_out_dir(out_dir: Path, repo_root: Path) -> Path:
     return resolved_out
 
 
-def write_output(out_dir: Path, files: dict[str, bytes], *, repo_root: Path = ROOT) -> None:
-    validate_safe_out_dir(out_dir, repo_root)
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / DIST_MARKER).write_text("reuse-before-build compiled dist\n", encoding="utf-8")
+def write_output(
+    out_dir: Path,
+    files: dict[str, bytes],
+    *,
+    repo_root: Path = ROOT,
+    only_slugs: set[str] | None = None,
+) -> None:
+    resolved_out = validate_safe_out_dir(out_dir, repo_root)
+    scoped_slugs: set[str] | None = None
+    if only_slugs:
+        scoped_slugs = {_validate_slug(slug) for slug in only_slugs}
+
+    # Validate all output relative paths before modifying anything on disk.
+    for rel in sorted(files):
+        _safe_output_target(resolved_out, rel)
+
+    has_other_hosts = bool(
+        scoped_slugs
+        and resolved_out.exists()
+        and any(
+            p.name not in ({DIST_MARKER, "manifest.json"} | scoped_slugs)
+            for p in resolved_out.iterdir()
+        )
+    )
+
+    if has_other_hosts and scoped_slugs is not None:
+        prefixes = tuple(f"{slug}/" for slug in sorted(scoped_slugs))
+        for slug in sorted(scoped_slugs):
+            raw_slug_dir = resolved_out / slug
+            if raw_slug_dir.is_symlink():
+                raw_slug_dir.unlink()
+            else:
+                slug_dir = _safe_output_target(resolved_out, slug)
+                if slug_dir.exists():
+                    if slug_dir.is_dir():
+                        shutil.rmtree(slug_dir)
+                    else:
+                        slug_dir.unlink()
+        (resolved_out / DIST_MARKER).write_bytes(b"reuse-before-build compiled dist\n")
+        for rel, raw in sorted(files.items()):
+            if not rel.startswith(prefixes):
+                continue
+            target = _safe_output_target(resolved_out, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        return
+
+    if resolved_out.exists():
+        shutil.rmtree(resolved_out)
+    resolved_out.mkdir(parents=True, exist_ok=True)
+    (resolved_out / DIST_MARKER).write_bytes(b"reuse-before-build compiled dist\n")
     for rel, raw in sorted(files.items()):
-        target = out_dir / Path(rel)
+        target = _safe_output_target(resolved_out, rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
 
 
-def verify_disk_matches(out_dir: Path, expected_files: dict[str, bytes]) -> list[str]:
+def verify_disk_matches(
+    out_dir: Path,
+    expected_files: dict[str, bytes],
+    *,
+    only_slugs: set[str] | None = None,
+) -> list[str]:
     """Compare an existing dist/ directory byte-for-byte against freshly compiled output."""
     diffs: list[str] = []
-    actual_relpaths = {
-        p.relative_to(out_dir).as_posix()
-        for p in out_dir.rglob("*")
-        if p.is_file() and p.relative_to(out_dir).as_posix() != DIST_MARKER
-    }
-    expected_relpaths = set(expected_files.keys())
+    if only_slugs:
+        scoped_slugs = sorted(_validate_slug(slug) for slug in only_slugs)
+        prefixes = tuple(f"{slug}/" for slug in scoped_slugs)
+        actual_relpaths: set[str] = set()
+        for slug in scoped_slugs:
+            slug_dir = out_dir / slug
+            if slug_dir.is_dir():
+                for p in slug_dir.rglob("*"):
+                    if p.is_file():
+                        rel = p.relative_to(out_dir).as_posix()
+                        if rel != DIST_MARKER:
+                            actual_relpaths.add(rel)
+            elif slug_dir.is_file():
+                actual_relpaths.add(slug)
+        expected_relpaths = {
+            rel for rel in expected_files if rel.startswith(prefixes)
+        }
+    else:
+        actual_relpaths = {
+            p.relative_to(out_dir).as_posix()
+            for p in out_dir.rglob("*")
+            if p.is_file() and p.relative_to(out_dir).as_posix() != DIST_MARKER
+        }
+        expected_relpaths = set(expected_files.keys())
 
     for missing in sorted(expected_relpaths - actual_relpaths):
         diffs.append(f"missing in {out_dir.name}/: {missing}")
@@ -341,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL  non-deterministic compiler output between consecutive runs", file=sys.stderr)
             return 1
         if out_path.exists():
-            diffs = verify_disk_matches(out_path, result.files)
+            diffs = verify_disk_matches(out_path, result.files, only_slugs=only_slugs)
             if diffs:
                 for diff in diffs[:20]:
                     print(f"FAIL  {diff}", file=sys.stderr)
@@ -354,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    write_output(out_path, result.files)
+    write_output(out_path, result.files, only_slugs=only_slugs)
     print(
         f"OK  wrote {len(result.manifest['entries'])} hosts "
         f"({len(result.files)} files) to {out_path}"

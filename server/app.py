@@ -95,6 +95,48 @@ def validate_workspace_path(raw: str, workspace_root: Path) -> Path:
     return resolved
 
 
+def _parse_limit(raw: Any, *, default: int = 6, minimum: int = 1, maximum: int = 50) -> int:
+    if raw is None:
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        msg = "`limit` must be an integer"
+        raise ValueError(msg)
+    if not (minimum <= raw <= maximum):
+        msg = f"`limit` must be between {minimum} and {maximum}"
+        raise ValueError(msg)
+    return raw
+
+
+def _parse_bool(body: dict[str, Any], key: str, *, default: bool = False) -> bool:
+    if key not in body:
+        return default
+    val = body[key]
+    if not isinstance(val, bool):
+        msg = f"`{key}` must be a boolean"
+        raise ValueError(msg)
+    return val
+
+
+def _parse_optional_bool(body: dict[str, Any], key: str) -> bool | None:
+    if key not in body or body[key] is None:
+        return None
+    val = body[key]
+    if not isinstance(val, bool):
+        msg = f"`{key}` must be a boolean or null"
+        raise ValueError(msg)
+    return val
+
+
+def _parse_optional_str_list(body: dict[str, Any], key: str) -> list[str] | None:
+    raw = body.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        msg = f"`{key}` must be a list of strings"
+        raise ValueError(msg)
+    return raw
+
+
 def _worst_gate(first: str, second: str) -> str:
     return first if _GATE_SEVERITY.get(first, 0) >= _GATE_SEVERITY.get(second, 0) else second
 
@@ -277,6 +319,9 @@ class EvidenceService:
         search_failed: bool = False,
         warnings: list[str] | None = None,
     ) -> dict[str, Any]:
+        if not isinstance(candidates, list) or not all(isinstance(c, dict) for c in candidates):
+            msg = "`candidates` must be a list of objects"
+            raise ValueError(msg)
         record = build_verdict_record(
             need=need,
             queries=queries or [],
@@ -306,8 +351,12 @@ class EvidenceService:
         if not isinstance(record, dict):
             msg = "Provide a valid `record` object or `markdown` containing an RBB verdict JSON block"
             raise ValueError(msg)
+        cands = record.get("candidates", [])
+        if not isinstance(cands, list) or not all(isinstance(c, dict) for c in cands):
+            msg = "`candidates` must be a list of objects"
+            raise ValueError(msg)
         fresh: dict[str, dict[str, Any]] = {}
-        for cand in record.get("candidates") or []:
+        for cand in cands:
             repo = str(cand.get("repo") or "").strip()
             if not repo:
                 continue
@@ -460,15 +509,37 @@ class EvidenceHTTPServer(ThreadingHTTPServer):
                 if cleaned:
                     normalized_hosts.add(cleaned)
         self.allowed_hosts = normalized_hosts
+        lan_hosts: set[str] = set()
+        if allow_lan:
+            lan_hosts.add("0.0.0.0")
+            try:
+                hostname = socket.gethostname().strip().lower()
+            except OSError:
+                hostname = ""
+            if hostname:
+                lan_hosts.add(hostname)
+                try:
+                    for info in socket.getaddrinfo(hostname, None):
+                        addr = str(info[4][0]).split("%", 1)[0].strip("[]").lower()
+                        if addr:
+                            lan_hosts.add(addr)
+                except OSError:
+                    pass
+        self._lan_hosts: frozenset[str] = frozenset(lan_hosts)
         super().__init__(server_address, EvidenceRequestHandler)
 
 
 class EvidenceRequestHandler(BaseHTTPRequestHandler):
     server: EvidenceHTTPServer
+    timeout = 30
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         # Never log Authorization headers or query secrets.
         return
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._response_started = True
+        super().send_response(code, message)
 
     def _send_json(self, status: int, body: dict[str, Any]) -> None:
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -479,6 +550,14 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _send_internal_error(self) -> None:
+        if getattr(self, "_response_started", False):
+            return
+        try:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal server error"})
+        except OSError:
+            return
+
     def _allowed_hosts(self) -> set[str]:
         hosts = {"127.0.0.1", "localhost", "::1"}
         hosts.update(self.server.allowed_hosts)
@@ -487,6 +566,7 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             hosts.add(bound)
         if self.server.allow_lan:
             hosts.add("0.0.0.0")
+            hosts.update(self.server._lan_hosts)
             try:
                 sock_name = self.connection.getsockname()
             except (OSError, AttributeError):
@@ -497,16 +577,6 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                     hosts.add(local_ip)
                     if local_ip.startswith("::ffff:"):
                         hosts.add(local_ip[len("::ffff:") :])
-            hostname = socket.gethostname().strip().lower()
-            if hostname:
-                hosts.add(hostname)
-                try:
-                    for info in socket.getaddrinfo(hostname, None):
-                        addr = str(info[4][0]).split("%", 1)[0].strip("[]").lower()
-                        if addr:
-                            hosts.add(addr)
-                except OSError:
-                    pass
         return hosts
 
     def _is_allowed_host(self, raw_host: str) -> bool:
@@ -516,7 +586,11 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         return parsed_host in self._allowed_hosts()
 
     def _check_host(self) -> bool:
-        if not self._is_allowed_host(self.headers.get("Host") or ""):
+        host_headers = self.headers.get_all("Host") or []
+        if len(host_headers) != 1:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "exactly one Host header is required"})
+            return False
+        if not self._is_allowed_host(host_headers[0]):
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden host"})
             return False
         return True
@@ -530,19 +604,33 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             port = parsed.port
         except ValueError:
             return False
-        if parsed.scheme.lower() != "http":
+        scheme = parsed.scheme.lower()
+        if scheme != "http":
             return False
-        if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        if (
+            parsed.username is not None
+            or parsed.password is not None
+            or parsed.path != ""
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or parsed.netloc.endswith(":")
+        ):
             return False
-        if port is not None and not (1 <= port <= 65535):
+        default_port = 80 if scheme == "http" else 443
+        effective_port = default_port if port is None else port
+        if not (1 <= effective_port <= 65535) or effective_port != self.server.server_port:
             return False
         hostname = (parsed.hostname or "").strip("[]").lower()
         return hostname in self._allowed_hosts()
 
     def _check_origin(self, path: str) -> bool:
-        origin = self.headers.get("Origin")
-        if origin is not None and path.startswith("/api/"):
-            if not self._is_allowed_origin(origin):
+        origins = self.headers.get_all("Origin") or []
+        if len(origins) > 1:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "multiple Origin headers are not allowed"})
+            return False
+        if origins and path.startswith("/api/"):
+            if not self._is_allowed_origin(origins[0]):
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden origin"})
                 return False
         return True
@@ -562,26 +650,64 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         expected = self.server.auth_token
         if not expected:
             return True
-        header = self.headers.get("Authorization", "")
+        auth_headers = self.headers.get_all("Authorization") or []
+        if len(auth_headers) != 1:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+            return False
+        header = auth_headers[0]
         if not header.startswith("Bearer "):
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
             return False
         provided = header[len("Bearer ") :].strip()
-        if not hmac.compare_digest(provided, expected):
+        if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
             return False
         return True
 
-    def _read_json_body(self) -> dict[str, Any] | None:
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
+    def _parse_content_length(self) -> int | None:
+        if self.headers.get_all("Transfer-Encoding"):
+            status = (
+                HTTPStatus.BAD_REQUEST
+                if self.headers.get_all("Content-Length")
+                else HTTPStatus.LENGTH_REQUIRED
+            )
+            self._send_json(status, {"error": "Transfer-Encoding is not supported"})
+            return None
+        cl_headers = self.headers.get_all("Content-Length") or []
+        if len(cl_headers) > 1:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "multiple Content-Length headers are not allowed"},
+            )
+            return None
+        if not cl_headers:
+            return 0
+        raw_cl = cl_headers[0].strip()
+        if not raw_cl or not raw_cl.isascii() or not raw_cl.isdigit():
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
             return None
-        if length < 0 or length > MAX_BODY_BYTES:
+        stripped = raw_cl.lstrip("0") or "0"
+        if len(stripped) > 10:
             self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "payload too large"})
             return None
-        raw = self.rfile.read(length) if length else b"{}"
+        length = int(stripped)
+        if length > MAX_BODY_BYTES:
+            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "payload too large"})
+            return None
+        return length
+
+    def _read_json_body(self, length: int | None = None) -> dict[str, Any] | None:
+        if length is None:
+            length = self._parse_content_length()
+            if length is None:
+                return None
+        if length:
+            raw = self.rfile.read(length)
+            if len(raw) < length:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "incomplete request body"})
+                return None
+        else:
+            raw = b"{}"
         try:
             parsed = json.loads(raw.decode("utf-8"))
         except ValueError:
@@ -593,6 +719,13 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         return parsed
 
     def do_GET(self) -> None:  # noqa: N802
+        self._response_started = False
+        try:
+            self._handle_get()
+        except Exception:
+            self._send_internal_error()
+
+    def _handle_get(self) -> None:
         if not self._check_host():
             return
         raw_url_path = urlparse(self.path).path
@@ -600,6 +733,8 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         if not self._check_origin(path):
             return
         if not self._check_auth():
+            return
+        if self._parse_content_length() is None:
             return
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"ok": True})
@@ -635,14 +770,25 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
         mime, _ = mimetypes.guess_type(str(target))
+        content_type = mime or "application/octet-stream"
+        if content_type.startswith("text/") or content_type == "application/javascript":
+            content_type = f"{content_type}; charset=utf-8"
         data = target.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
 
     def do_POST(self) -> None:  # noqa: N802
+        self._response_started = False
+        try:
+            self._handle_post()
+        except Exception:
+            self._send_internal_error()
+
+    def _handle_post(self) -> None:
         if not self._check_host():
             return
         path = urlparse(self.path).path
@@ -650,9 +796,12 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             return
         if not self._check_auth():
             return
+        length = self._parse_content_length()
+        if length is None:
+            return
         if path.startswith("/api/") and not self._check_json_content_type():
             return
-        body = self._read_json_body()
+        body = self._read_json_body(length)
         if body is None:
             return
         svc = self.server.service
@@ -661,24 +810,22 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 out = svc.discover(
                     str(body.get("need") or ""),
                     lang=str(body.get("lang") or ""),
-                    limit=int(body.get("limit", 6)),
+                    limit=_parse_limit(body.get("limit")),
                 )
             elif path == "/api/score":
                 out = svc.score(str(body.get("repo") or ""), need=str(body.get("need") or ""))
             elif path == "/api/verdict":
                 cands = body.get("candidates")
-                if not isinstance(cands, list):
-                    msg = "`candidates` must be a list"
+                if not isinstance(cands, list) or not all(isinstance(c, dict) for c in cands):
+                    msg = "`candidates` must be a list of objects"
                     raise ValueError(msg)
-                warnings_arg = body.get("warnings")
-                raw_sc = body.get("search_complete")
                 out = svc.verdict(
                     cands,
                     need=str(body.get("need") or ""),
-                    queries=body.get("queries") if isinstance(body.get("queries"), list) else None,
-                    search_complete=None if raw_sc is None else bool(raw_sc),
-                    search_failed=bool(body.get("search_failed", False)),
-                    warnings=[str(w) for w in warnings_arg] if isinstance(warnings_arg, list) else None,
+                    queries=_parse_optional_str_list(body, "queries"),
+                    search_complete=_parse_optional_bool(body, "search_complete"),
+                    search_failed=_parse_bool(body, "search_failed", default=False),
+                    warnings=_parse_optional_str_list(body, "warnings"),
                 )
             elif path == "/api/verify":
                 out = svc.verify(str(body.get("slug") or ""), str(body.get("text") or ""))
@@ -710,20 +857,18 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 if path == "/api/workshop/check":
                     out = svc.workshop_check(
                         skill_md=str(body.get("skill_md") or ""),
-                        strict=bool(body.get("strict", False)),
+                        strict=_parse_bool(body, "strict", default=False),
                     )
                 elif path == "/api/workshop/sandbox":
-                    hosts_arg = body.get("hosts")
                     out = svc.workshop_sandbox(
                         skill_md=str(body.get("skill_md") or ""),
-                        strict=bool(body.get("strict", False)),
-                        hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                        strict=_parse_bool(body, "strict", default=False),
+                        hosts=_parse_optional_str_list(body, "hosts"),
                     )
                 else:
-                    hosts_arg = body.get("hosts")
                     out = svc.workshop_pack(
                         skill_md=str(body.get("skill_md") or ""),
-                        hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                        hosts=_parse_optional_str_list(body, "hosts"),
                     )
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown endpoint: {path}"})

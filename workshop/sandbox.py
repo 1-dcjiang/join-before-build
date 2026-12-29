@@ -21,17 +21,64 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from workshop.checker import _resolve_skill_entry, build_ai_fix_brief, check_skill, iter_skill_files
+from workshop.checker import (
+    _is_exact_skill_md,
+    _redact_path,
+    _resolve_skill_entry,
+    build_ai_fix_brief,
+    check_skill,
+    iter_skill_files,
+)
 from workshop.packager import compile_generic_skill
 
 DEFAULT_SANDBOX_HOSTS = ["deepseek-harness", "claude-code", "codex", "cursor", "chatgpt", "dify"]
 CAPABILITY_SCAN_EXTENSIONS = frozenset({".py", ".js", ".ts", ".sh", ".ps1"})
+_TEST_DIR_NAMES = frozenset({"test", "tests", "__tests__"})
 
 CAPABILITY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("network_access", re.compile(r"\b(urllib|requests|httpx|aiohttp|curl|wget|fetch)\b")),
-    ("subprocess_exec", re.compile(r"\b(subprocess|os\.system|os\.popen|Popen|execFile|spawn)\b")),
-    ("filesystem_write", re.compile(r"\b(write_text|write_bytes|shutil\.rmtree|os\.remove|unlink)\b")),
+    (
+        "network_access",
+        re.compile(
+            r"(?:^\s*(?:import|from)\s+(?:urllib|requests|httpx|aiohttp)\b"
+            r"|\b(?:urllib|requests|httpx|aiohttp)\.[A-Za-z_]\w*"
+            r"|\bfetch\s*\("
+            r"|(?:^\s*(?:(?:if|then|elif|else|do)\s+)?|[;&|(`]\s*)(?:curl|wget)\s+(?:-|[A-Za-z][A-Za-z0-9+.-]*://|\$|['\"]))",
+            re.MULTILINE,
+        ),
+    ),
+    (
+        "subprocess_exec",
+        re.compile(
+            r"(?:^\s*(?:import|from)\s+subprocess\b"
+            r"|\b(?:subprocess\.[A-Za-z_]\w*|(?:os\.system|os\.popen|Popen|execFile|spawn)\s*\())",
+            re.MULTILINE,
+        ),
+    ),
+    (
+        "filesystem_write",
+        re.compile(r"\b(?:write_text|write_bytes|shutil\.rmtree|os\.remove|os\.unlink|unlink)\s*\("),
+    ),
 ]
+
+
+def _is_test_script(script_path: Path, skill_root: Path) -> bool:
+    try:
+        rel_parts = script_path.relative_to(skill_root).parts
+    except ValueError:
+        rel_parts = script_path.parts
+    if any(part.lower() in _TEST_DIR_NAMES for part in rel_parts[:-1]):
+        return True
+    fname = script_path.name.lower()
+    if fname.startswith("test_") and fname.endswith(".py"):
+        return True
+    if fname.endswith("_test.py"):
+        return True
+    return False
+
+
+def _strip_comment_lines(src: str, suffix: str) -> str:
+    prefix = "//" if suffix in {".js", ".ts"} else "#"
+    return "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith(prefix))
 
 
 def run_sandbox(
@@ -41,7 +88,7 @@ def run_sandbox(
     hosts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run the 7-step dry-run verification pipeline without executing untrusted scripts."""
-    skill_root, skill_md = _resolve_skill_entry(Path(target))
+    skill_root, skill_md = _resolve_skill_entry(target)
     target_hosts = hosts or list(DEFAULT_SANDBOX_HOSTS)
     steps: list[dict[str, Any]] = []
 
@@ -60,7 +107,7 @@ def run_sandbox(
     )
 
     # Step 2: layout_check
-    has_skill_md = skill_md.is_file()
+    has_skill_md = _is_exact_skill_md(skill_md)
     walked_files = iter_skill_files(skill_root)
     nested = [
         p.relative_to(skill_root).as_posix()
@@ -100,9 +147,12 @@ def run_sandbox(
     # Step 4: safety_scan (hardcoded secrets, risky commands, capability confirmation flags)
     capabilities: list[str] = []
     for script_path in walked_files:
-        if script_path.suffix.lower() not in CAPABILITY_SCAN_EXTENSIONS:
+        suffix = script_path.suffix.lower()
+        if suffix not in CAPABILITY_SCAN_EXTENSIONS:
             continue
-        src = script_path.read_text(encoding="utf-8", errors="replace")
+        if _is_test_script(script_path, skill_root):
+            continue
+        src = _strip_comment_lines(script_path.read_text(encoding="utf-8", errors="replace"), suffix)
         for cap_name, rx in CAPABILITY_PATTERNS:
             if rx.search(src) and cap_name not in capabilities:
                 capabilities.append(cap_name)
@@ -135,7 +185,7 @@ def run_sandbox(
     if has_skill_md:
         try:
             compiled = compile_generic_skill(target, hosts=target_hosts)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             compile_err = str(exc)
     steps.append(
         {
@@ -143,7 +193,7 @@ def run_sandbox(
             "id": "dry_compile",
             "label": "内存沙箱试编译",
             "status": "pass" if compiled is not None else "fail",
-            "owner": "author" if has_skill_md else "host",
+            "owner": "author",
             "detail": (
                 f"compiled {compiled['manifest']['host_count']} target hosts ({len(compiled['files'])} files)"
                 if compiled is not None
@@ -154,12 +204,17 @@ def run_sandbox(
 
     # Step 6: artifact_verify
     over_budget: list[str] = []
+    guardrail_overflows: list[str] = []
     integrity_errors: list[str] = []
     if compiled is not None:
         compiled_files = compiled.get("files") or {}
         for entry in compiled["manifest"]["entries"]:
             if not entry["budget"]["ok"]:
                 over_budget.append(f"{entry['host']}({entry['budget']['used']}>{entry['budget']['limit']})")
+            if entry.get("guardrail_overflow"):
+                guardrail_overflows.append(
+                    f"{entry['host']}({entry['budget']['used']}>{entry['budget']['limit']})"
+                )
             rel_path = entry["path"]
             raw = compiled_files.get(rel_path)
             if not isinstance(raw, (bytes, bytearray)) or len(raw) == 0:
@@ -172,10 +227,12 @@ def run_sandbox(
                 continue
             if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
                 integrity_errors.append(f"{rel_path}: sha256 mismatch")
-    art_status = "fail" if (compiled is None or over_budget or integrity_errors) else "pass"
+    art_status = "fail" if (compiled is None or over_budget or guardrail_overflows or integrity_errors) else "pass"
     art_failures: list[str] = []
     if over_budget:
         art_failures.append(f"over budget: {', '.join(over_budget)}")
+    if guardrail_overflows:
+        art_failures.append(f"guardrail overflow: {', '.join(guardrail_overflows)}")
     if integrity_errors:
         art_failures.append(f"integrity errors: {', '.join(integrity_errors)}")
     steps.append(
@@ -198,9 +255,11 @@ def run_sandbox(
     syntax_errors: list[str] = []
     for py in py_files:
         try:
-            ast.parse(py.read_text(encoding="utf-8", errors="replace"), filename=str(py))
+            ast.parse(py.read_bytes(), filename=str(py))
         except SyntaxError as exc:
             syntax_errors.append(f"{py.relative_to(skill_root).as_posix()}:{exc.lineno}: {exc.msg}")
+        except (ValueError, RecursionError, OSError) as exc:
+            syntax_errors.append(f"{py.relative_to(skill_root).as_posix()}: {exc}")
     steps.append(
         {
             "step": 7,
@@ -220,6 +279,37 @@ def run_sandbox(
     warn_steps = [s for s in steps if s["status"] == "warn"]
     ok = (not failed_steps and not warn_steps) if strict else (not failed_steps)
 
+    non_step3_failures = [
+        s for s in (failed_steps + (warn_steps if strict else []))
+        if s["id"] != "frontmatter_budget"
+    ]
+    if ok:
+        ai_fix_brief = build_ai_fix_brief(check_report)
+    elif check_report.get("issues"):
+        ai_fix_brief = build_ai_fix_brief(check_report)
+        if non_step3_failures:
+            extra_lines = ["", "Additional failed sandbox steps:"]
+            for st in non_step3_failures:
+                extra_lines.append(
+                    f"- [STEP {st['step']} {st['status'].upper()} {st['id']}] "
+                    f"(owner={st['owner']}): {_redact_path(str(st['detail']))}"
+                )
+            ai_fix_brief = ai_fix_brief + "\n" + "\n".join(extra_lines)
+    else:
+        brief_lines = [
+            "Please fix the following failed sandbox verification steps without weakening core rules:",
+            f"- Strict mode: {strict}",
+            f"- Failed steps: {len(failed_steps)}",
+            "",
+            "Sandbox step failures:",
+        ]
+        for st in (non_step3_failures or failed_steps or warn_steps):
+            brief_lines.append(
+                f"- [STEP {st['step']} {st['status'].upper()} {st['id']}] "
+                f"(owner={st['owner']}): {_redact_path(str(st['detail']))}"
+            )
+        ai_fix_brief = "\n".join(brief_lines)
+
     return {
         "ok": ok,
         "strict": strict,
@@ -229,5 +319,5 @@ def run_sandbox(
         "needs_confirmation": safety_status == "needs_confirm",
         "who_can_fix": sorted({s["owner"] for s in failed_steps}) if failed_steps else [],
         "check_report": check_report,
-        "ai_fix_brief": build_ai_fix_brief(check_report),
+        "ai_fix_brief": ai_fix_brief,
     }

@@ -16,7 +16,8 @@ from dataclasses import dataclass
 
 from compiler.canonical import parse_frontmatter
 
-ALLOWED_TRIM_IDS = frozenset({"worked-examples", "secondary-table-notes"})
+TRIM_PRIORITY = ("worked-examples", "secondary-table-notes")
+ALLOWED_TRIM_IDS = frozenset(TRIM_PRIORITY)
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,12 @@ def apply_budget(
     field = str(budget["field"])
     limit = int(budget["limit"])
 
+    # Validate all trimmable section IDs up front before returning early on used <= limit.
+    for section in sections:
+        if section.trimmable and section.section_id not in ALLOWED_TRIM_IDS:
+            msg = f"Section {section.section_id!r} is not in ALLOWED_TRIM_IDS"
+            raise ValueError(msg)
+
     active = list(sections)
     trimmed: list[str] = []
     text = join_sections(active)
@@ -104,25 +111,22 @@ def apply_budget(
     if field == "description":
         raise BudgetOverflowError(slug, field, used, limit, unit)
 
-    # Trim only explicitly trimmable sections in priority order.
-    for section in list(active):
-        if not section.trimmable:
-            continue
-        if section.section_id not in ALLOWED_TRIM_IDS:
-            msg = f"Section {section.section_id!r} is not in ALLOWED_TRIM_IDS"
-            raise ValueError(msg)
-        active.remove(section)
-        trimmed.append(section.section_id)
-        text = join_sections(active)
-        used = measure_field(text, field, unit)
-        if used <= limit:
-            return BudgetResult(
-                text=text,
-                unit=unit,
-                field=field,
-                limit=limit,
-                used=used,
-                trimmed=trimmed,
-            )
+    # Trim only explicitly trimmable sections strictly in TRIM_PRIORITY order.
+    for trim_id in TRIM_PRIORITY:
+        matching = [s for s in active if s.trimmable and s.section_id == trim_id]
+        for section in matching:
+            active.remove(section)
+            trimmed.append(section.section_id)
+            text = join_sections(active)
+            used = measure_field(text, field, unit)
+            if used <= limit:
+                return BudgetResult(
+                    text=text,
+                    unit=unit,
+                    field=field,
+                    limit=limit,
+                    used=used,
+                    trimmed=trimmed,
+                )
 
     raise BudgetOverflowError(slug, field, used, limit, unit)

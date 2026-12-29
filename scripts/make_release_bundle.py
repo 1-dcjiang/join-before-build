@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -39,6 +40,19 @@ if str(ROOT) not in sys.path:
 from compiler.compile import compile_all  # noqa: E402
 
 ZIP_FIXED_TIME = (2026, 12, 25, 0, 0, 0)
+_FRONTMATTER_RX = re.compile(r"\A(?:\ufeff)?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+_VERSION_RX = re.compile(
+    r"""^version:[ \t]*(?:(["'])([0-9][0-9A-Za-z._-]*)\1|([0-9][0-9A-Za-z._-]*))[ \t]*$""",
+    re.MULTILINE,
+)
+
+
+def _utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            continue
 
 
 def sha256_file(path: Path) -> str:
@@ -51,10 +65,13 @@ def sha256_file(path: Path) -> str:
 
 def read_version() -> str:
     text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-    match = re.search(r"^version:\s*([0-9][0-9A-Za-z._-]*)\s*$", text, re.MULTILINE)
+    fm = _FRONTMATTER_RX.match(text)
+    if not fm:
+        raise ValueError("SKILL.md 缺少 YAML frontmatter")
+    match = _VERSION_RX.search(fm.group(1))
     if not match:
         raise ValueError("SKILL.md frontmatter 缺少 version")
-    return match.group(1)
+    return match.group(2) or match.group(3)
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -84,7 +101,11 @@ def ensure_release_policy(version: str) -> str:
             f"--version {version!r} 与 SKILL.md 的 {skill_version!r} 不一致；"
             "先改版本再打包，避免包名与规则版本分叉"
         )
-    if _git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+    status_proc = _git("status", "--porcelain", "--untracked-files=no")
+    if status_proc.returncode != 0:
+        detail = (status_proc.stderr or status_proc.stdout or "").strip()
+        raise ValueError(f"git status 失败：{detail or '返回非零'}")
+    if status_proc.stdout.strip():
         raise ValueError("工作区不干净：commit 或 stash 后再打发布包")
     tag = f"v{version}"
     tag_commit = _git_required("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
@@ -94,33 +115,71 @@ def ensure_release_policy(version: str) -> str:
     return tag
 
 
-def build_dist_assets(version: str, out_dir: Path) -> tuple[Path, Path]:
-    """编译全量宿主产物并写出确定性 dist zip 与顶层 manifest.json。"""
-    out_dir = Path(out_dir)
-    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
-    manifest_file = out_dir / "manifest.json"
-    for path in (dist_archive, manifest_file):
-        if path.exists():
-            raise ValueError(f"产物已存在，拒绝覆盖：{path}")
+def _normalize_zip_rel(rel: str) -> str:
+    if not rel or "\x00" in rel or "\\" in rel or ":" in rel or rel.startswith("/") or rel.endswith("/"):
+        raise ValueError(f"非法的 dist 相对路径：{rel!r}")
+    parts = [part for part in rel.split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        raise ValueError(f"非法的 dist 相对路径：{rel!r}")
+    return "/".join(parts)
 
+
+def _compile_dist_files() -> dict[str, bytes]:
     compiled = compile_all(ROOT)
     if compiled.failures:
         raise ValueError("编译器校验失败，拒绝打发布包：" + "; ".join(compiled.failures))
+    if "manifest.json" not in compiled.files:
+        raise ValueError("编译产物缺少 manifest.json，拒绝打发布包")
+    normalized: dict[str, bytes] = {}
+    for rel, raw in sorted(compiled.files.items()):
+        norm = _normalize_zip_rel(rel)
+        if norm in normalized:
+            raise ValueError(f"编译产物路径重复：{norm!r}")
+        normalized[norm] = raw
+    return normalized
+
+
+def _write_dist_assets(version: str, out_dir: Path, files: dict[str, bytes]) -> tuple[Path, Path]:
+    out_dir = Path(out_dir).resolve()
+    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
+    manifest_file = out_dir / "manifest.json"
+    for path in (dist_archive, manifest_file):
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"产物已存在，拒绝覆盖：{path}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(dist_archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for rel, raw in sorted(compiled.files.items()):
+    with zipfile.ZipFile(
+        dist_archive,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=6,
+    ) as zf:
+        for rel, raw in sorted(files.items()):
             info = zipfile.ZipInfo(filename=f"dist/{rel}", date_time=ZIP_FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, raw)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
 
-    manifest_file.write_bytes(compiled.files["manifest.json"])
+    manifest_file.write_bytes(files["manifest.json"])
     return dist_archive, manifest_file
 
 
+def build_dist_assets(version: str, out_dir: Path) -> tuple[Path, Path]:
+    """编译全量宿主产物并写出确定性 dist zip 与顶层 manifest.json。"""
+    out_dir = Path(out_dir).resolve()
+    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
+    manifest_file = out_dir / "manifest.json"
+    for path in (dist_archive, manifest_file):
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"产物已存在，拒绝覆盖：{path}")
+
+    files = _compile_dist_files()
+    return _write_dist_assets(version, out_dir, files)
+
+
 def build(version: str, out_dir: Path) -> list[Path]:
-    out_dir = Path(out_dir)
+    out_dir = Path(out_dir).resolve()
     tag = ensure_release_policy(version)
     prefix = f"reuse-before-build-{version}/"
     archive = out_dir / f"reuse-before-build-v{version}.zip"
@@ -129,8 +188,14 @@ def build(version: str, out_dir: Path) -> list[Path]:
     doc = out_dir / "integration-seam.md"
     sums = out_dir / "SHA256SUMS"
     for path in (archive, dist_archive, manifest_file, doc, sums):
-        if path.exists():
+        if path.exists() or path.is_symlink():
             raise ValueError(f"产物已存在，拒绝覆盖：{path}")
+
+    seam_src = ROOT / "references" / "integration-seam.md"
+    if not seam_src.is_file():
+        raise ValueError(f"缺少发布文档：{seam_src}")
+
+    compiled_files = _compile_dist_files()
 
     out_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -145,13 +210,14 @@ def build(version: str, out_dir: Path) -> list[Path]:
             str(archive),
             tag,
         ],
+        env={**os.environ, "TZ": "UTC"},
         check=True,
     )
     if not archive.is_file():
         raise ValueError(f"git archive 没有写出 {archive}")
 
-    build_dist_assets(version, out_dir)
-    shutil.copyfile(ROOT / "references" / "integration-seam.md", doc)
+    _write_dist_assets(version, out_dir, compiled_files)
+    shutil.copyfile(seam_src, doc)
 
     hashed = (archive, dist_archive, manifest_file, doc)
     sums.write_text(
@@ -163,17 +229,17 @@ def build(version: str, out_dir: Path) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _utf8_streams()
     parser = argparse.ArgumentParser(description="生成可校验的 vendor 与 dist 发布包")
     parser.add_argument("--version", default="", help="默认读 SKILL.md 的 version")
     parser.add_argument("--out-dir", default="dist", help="产物目录，默认 dist")
     args = parser.parse_args(argv)
 
-    version = args.version.strip() or read_version()
-    if not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", version):
-        print(f"版本号不合法：{version!r}", file=sys.stderr)
-        return 2
-
     try:
+        version = args.version.strip() or read_version()
+        if not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", version):
+            print(f"版本号不合法：{version!r}", file=sys.stderr)
+            return 2
         assets = build(version, Path(args.out_dir))
     except ValueError as exc:
         print(f"[error] {exc}", file=sys.stderr)

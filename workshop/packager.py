@@ -6,14 +6,14 @@ import hashlib
 import json
 import re
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from compiler.canonical import ROOT, normalize_lf, parse_frontmatter, sha256_bytes
 
 REGISTRY_PATH = ROOT / "hosts.registry.json"
 ZIP_FIXED_TIME = (2026, 12, 25, 0, 0, 0)
-NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+NAME_RE = re.compile(r"\A[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SKIP_DIRS = frozenset({".git", ".ssh", ".env", "__pycache__", "dist", "node_modules", ".venv"})
 SENSITIVE_EXTENSIONS = frozenset({".pem", ".key", ".p12", ".pfx", ".kubeconfig"})
 SENSITIVE_FILENAMES = frozenset(
@@ -70,19 +70,49 @@ _INVARIANT_PATTERNS = (
 )
 
 
-def _validate_skill_name(name: str) -> str:
-    if not name or len(name) > 64 or not NAME_RE.match(name):
+def _validate_skill_name(name: Any) -> str:
+    if not isinstance(name, str) or not name or len(name) > 64 or not NAME_RE.match(name):
         msg = f"Invalid skill name {name!r}: must be 1..64 char kebab-case (^[a-z0-9]+(-[a-z0-9]+)*$)"
         raise ValueError(msg)
     return name
 
 
 def _validate_rel_path(rel: str) -> str:
-    p = Path(rel)
-    if not rel or p.is_absolute() or ".." in p.parts:
+    if not isinstance(rel, str) or not rel or "\\" in rel or "\x00" in rel:
+        msg = f"Unsafe relative artifact path: {rel!r}"
+        raise ValueError(msg)
+    posix = PurePosixPath(rel)
+    win = PureWindowsPath(rel)
+    if posix.is_absolute() or win.drive or win.root:
+        msg = f"Unsafe relative artifact path: {rel!r}"
+        raise ValueError(msg)
+    if any(seg in ("", ".", "..") for seg in rel.split("/")):
         msg = f"Unsafe relative artifact path: {rel!r}"
         raise ValueError(msg)
     return rel
+
+
+def _measure(text: str, unit: str = "chars") -> int:
+    if unit == "bytes":
+        return len(text.encode("utf-8"))
+    return len(text)
+
+
+def _truncate_to_budget(text: str, limit: int, unit: str) -> str:
+    if limit <= 0:
+        return ""
+    if _measure(text, unit) <= limit:
+        return text
+    if unit == "bytes":
+        suffix = "…\n"
+        suffix_len = len(suffix.encode("utf-8"))
+        if limit <= 2 or limit <= suffix_len:
+            return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
+        prefix = text.encode("utf-8")[: limit - suffix_len].decode("utf-8", errors="ignore").rstrip()
+        return prefix + suffix
+    if limit <= 2:
+        return text[:limit]
+    return text[: limit - 2].rstrip() + "…\n"
 
 
 def _has_symlink_in_rel_path(path: Path, skill_root: Path) -> bool:
@@ -181,14 +211,20 @@ def _strip_frontmatter(text: str) -> str:
     return normalize_lf(text)
 
 
-def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tuple[str, bool, bool]:
+def _compact_for_chat(
+    name: str,
+    description: str,
+    body: str,
+    limit: int,
+    unit: str = "chars",
+) -> tuple[str, bool, bool]:
     """Produce a chat-box-safe prompt preserving core headings/rules and never slicing invariants.
 
     Returns `(text, trimmed, guardrail_overflow)`.
     """
     header = f"# {name}\n\n{description}\n\n"
     full = (header + body.strip() + "\n").strip() + "\n"
-    if len(full) <= limit:
+    if _measure(full, unit) <= limit:
         return full, False, False
 
     invariant_blocks, remainder_body = _extract_invariant_blocks(body)
@@ -196,7 +232,7 @@ def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tup
         invariants_text = "\n\n".join(invariant_blocks)
         kept_lines: list[str] = [f"# {name}", "", description, "", invariants_text]
         base = "\n".join(kept_lines).rstrip() + "\n"
-        if len(base) > limit:
+        if _measure(base, unit) > limit:
             # Never slice or drop protected invariant blocks; fail budget explicitly instead.
             return base, True, True
         for line in remainder_body.splitlines():
@@ -205,12 +241,12 @@ def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tup
                 continue
             if re.match(r"^(#{1,3}\s|\d+\.\s|-\s)", s):
                 candidate = "\n".join([*kept_lines, s]) + "\n"
-                if len(candidate) <= limit:
+                if _measure(candidate, unit) <= limit:
                     kept_lines.append(s)
         result = "\n".join(kept_lines).rstrip() + "\n"
         return result, True, False
 
-    # No invariant blocks: keep numbered rules & headings first within `limit` chars.
+    # No invariant blocks: keep numbered rules & headings first within `limit`.
     kept_lines = [f"# {name}", "", description, ""]
     for line in body.splitlines():
         s = line.strip()
@@ -218,11 +254,11 @@ def _compact_for_chat(name: str, description: str, body: str, limit: int) -> tup
             continue
         if re.match(r"^(#{1,3}\s|\d+\.\s|-\s)", s):
             candidate = "\n".join([*kept_lines, s]) + "\n"
-            if len(candidate) <= limit:
+            if _measure(candidate, unit) <= limit:
                 kept_lines.append(s)
     result = "\n".join(kept_lines).rstrip() + "\n"
-    if len(result) > limit:
-        result = result[: max(1, limit - 2)].rstrip() + "…\n"
+    if _measure(result, unit) > limit:
+        result = _truncate_to_budget(result, limit, unit)
     return result, True, False
 
 
@@ -257,7 +293,8 @@ def compile_generic_skill(
     fm = parse_frontmatter(raw_md) or {}
     raw_name = fm["name"] if "name" in fm else skill_root.name
     skill_name = _validate_skill_name(raw_name)
-    description = fm.get("description") or f"AI skill: {skill_name}"
+    raw_desc = fm.get("description")
+    description = raw_desc if isinstance(raw_desc, str) and raw_desc.strip() else f"AI skill: {skill_name}"
     body = _strip_frontmatter(raw_md)
     has_invariants = bool(_extract_invariant_blocks(body)[0])
 
@@ -307,6 +344,7 @@ def compile_generic_skill(
         slug = host["slug"]
         variant = host["variant"]
         budget = host.get("budget") or {"unit": "chars", "field": "file", "limit": 8000}
+        unit = str(budget.get("unit") or "chars")
         limit = int(budget["limit"])
         trimmed = False
         guardrail_overflow = False
@@ -317,30 +355,36 @@ def compile_generic_skill(
             for extra_rel, extra_bytes in bundle_extras.items():
                 extra_out = _validate_rel_path(f"{slug}/{skill_name}/{extra_rel}")
                 files[extra_out] = extra_bytes
-            used = len(description) if budget["field"] == "description" else len(primary_text)
+            used = _measure(description, unit) if budget["field"] == "description" else _measure(primary_text, unit)
             if budget["field"] != "description" and has_invariants and used > limit:
                 guardrail_overflow = True
         elif variant == "cursor_mdc":
             primary_rel = f"{slug}/.cursor/rules/{skill_name}.mdc"
-            desc_safe = description[:500]
+            desc_flat = " ".join(description.split())
+            if len(desc_flat) > 500:
+                desc_safe = desc_flat[:500]
+                trimmed = True
+            else:
+                desc_safe = desc_flat
+            desc_yaml = json.dumps(desc_safe, ensure_ascii=False)
             primary_text = (
                 "---\n"
                 f"name: {skill_name}\n"
-                f"description: {desc_safe}\n"
+                f"description: {desc_yaml}\n"
                 'globs: ["**/*"]\n'
                 "alwaysApply: true\n"
                 "---\n\n"
                 f"{body.strip()}\n"
             )
-            used = len(desc_safe) if budget["field"] == "description" else len(primary_text)
+            used = _measure(desc_safe, unit) if budget["field"] == "description" else _measure(primary_text, unit)
             if budget["field"] != "description" and has_invariants and used > limit:
                 guardrail_overflow = True
         elif variant == "claude_md":
             primary_rel = f"{slug}/CLAUDE.md"
             primary_text, trimmed, guardrail_overflow = _compact_for_chat(
-                f"CLAUDE.md — {skill_name}", description, body, limit
+                f"CLAUDE.md — {skill_name}", description, body, limit, unit=unit
             )
-            used = len(primary_text)
+            used = _measure(primary_text, unit)
         elif variant == "agents_md":
             target_file = host["target"].strip().lstrip("/")
             if not target_file or target_file.endswith("/") or "*" in target_file:
@@ -348,15 +392,15 @@ def compile_generic_skill(
             _validate_rel_path(target_file)
             primary_rel = f"{slug}/{target_file}"
             primary_text, trimmed, guardrail_overflow = _compact_for_chat(
-                f"{skill_name} ({host['name']})", description, body, limit
+                f"{skill_name} ({host['name']})", description, body, limit, unit=unit
             )
-            used = len(primary_text)
+            used = _measure(primary_text, unit)
         elif variant == "chat_prompt":
             primary_rel = f"{slug}/chat_prompt.md"
             primary_text, trimmed, guardrail_overflow = _compact_for_chat(
-                skill_name, description, body, limit
+                skill_name, description, body, limit, unit=unit
             )
-            used = len(primary_text)
+            used = _measure(primary_text, unit)
         else:  # system_prompt
             primary_rel = f"{slug}/system_prompt.md"
             primary_text, trimmed, guardrail_overflow = _compact_for_chat(
@@ -364,11 +408,12 @@ def compile_generic_skill(
                 f"Placement: {host['target']}. {description}",
                 body,
                 limit,
+                unit=unit,
             )
-            used = len(primary_text)
+            used = _measure(primary_text, unit)
 
         if strict and guardrail_overflow:
-            msg = f"{slug}: protected guardrail invariants exceed budget ({used} > {limit} chars)"
+            msg = f"{slug}: protected guardrail invariants exceed budget ({used} > {limit} {unit})"
             raise ValueError(msg)
 
         _validate_rel_path(primary_rel)
@@ -451,7 +496,8 @@ def write_skill_bundle(
                     raise ValueError(msg)
                 info = zipfile.ZipInfo(filename=member_path.as_posix(), date_time=ZIP_FIXED_TIME)
                 info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
                 zf.writestr(info, raw)
         zip_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
         man_sha = hashlib.sha256((out / "manifest.json").read_bytes()).hexdigest()

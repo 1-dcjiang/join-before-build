@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -138,6 +139,22 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+class _UnknownToolError(Exception):
+    pass
+
+
+def _is_valid_id(value: Any) -> bool:
+    if value is None or isinstance(value, str):
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return False
+
+
 class RbbMcpServer:
     def __init__(self, service: EvidenceService | None = None) -> None:
         self.service = service or EvidenceService()
@@ -154,16 +171,80 @@ class RbbMcpServer:
         except PermissionError as exc:
             raise ValueError(str(exc)) from exc
 
+    @staticmethod
+    def _req_str(
+        arguments: dict[str, Any],
+        key: str,
+        *,
+        strip: bool = True,
+        allow_empty: bool = False,
+    ) -> str:
+        val = arguments.get(key)
+        if val is None:
+            raise ValueError(f"`{key}` is required")
+        if not isinstance(val, str):
+            raise ValueError(f"`{key}` must be a string")
+        out = val.strip() if strip else val
+        if not allow_empty and not out:
+            raise ValueError(f"`{key}` is required")
+        return out
+
+    @staticmethod
+    def _opt_str(arguments: dict[str, Any], key: str, default: str = "") -> str:
+        val = arguments.get(key)
+        if val is None:
+            return default
+        if not isinstance(val, str):
+            raise ValueError(f"`{key}` must be a string")
+        return val
+
+    @staticmethod
+    def _opt_bool(arguments: dict[str, Any], key: str, default: bool | None = False) -> bool | None:
+        val = arguments.get(key)
+        if val is None:
+            return default
+        if not isinstance(val, bool):
+            raise ValueError(f"`{key}` must be a boolean")
+        return val
+
+    @staticmethod
+    def _opt_int(
+        arguments: dict[str, Any],
+        key: str,
+        default: int,
+        *,
+        minimum: int | None = None,
+        maximum: int | None = None,
+    ) -> int:
+        val = arguments.get(key)
+        if val is None:
+            return default
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError(f"`{key}` must be an integer")
+        if minimum is not None and val < minimum:
+            raise ValueError(f"`{key}` must be >= {minimum}")
+        if maximum is not None and val > maximum:
+            raise ValueError(f"`{key}` must be <= {maximum}")
+        return val
+
+    @staticmethod
+    def _opt_str_list(arguments: dict[str, Any], key: str) -> list[str] | None:
+        val = arguments.get(key)
+        if val is None:
+            return None
+        if not isinstance(val, list) or not all(isinstance(item, str) for item in val):
+            raise ValueError(f"`{key}` must be a list of strings")
+        return val
+
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "rbb_candidates":
-            need = str(arguments.get("need") or "").strip()
-            if not need:
-                msg = "`need` is required"
-                raise ValueError(msg)
+            need = self._req_str(arguments, "need")
+            lang = self._opt_str(arguments, "lang")
+            limit = self._opt_int(arguments, "limit", default=6, minimum=1, maximum=10)
             return self.service.discover(
                 need,
-                lang=str(arguments.get("lang") or ""),
-                limit=int(arguments.get("limit", 6)),
+                lang=lang,
+                limit=limit,
             )
 
         if name == "rbb_verdict":
@@ -171,20 +252,26 @@ class RbbMcpServer:
             if not isinstance(cands, list):
                 msg = "`candidates` must be a list"
                 raise ValueError(msg)
-            warnings_arg = arguments.get("warnings")
-            raw_sc = arguments.get("search_complete")
+            if not all(isinstance(item, dict) for item in cands):
+                msg = "`candidates` items must be objects"
+                raise ValueError(msg)
+            need = self._opt_str(arguments, "need")
+            queries = self._opt_str_list(arguments, "queries")
+            search_complete = self._opt_bool(arguments, "search_complete", default=None)
+            search_failed = bool(self._opt_bool(arguments, "search_failed", default=False))
+            warnings = self._opt_str_list(arguments, "warnings")
             return self.service.verdict(
                 cands,
-                need=str(arguments.get("need") or ""),
-                queries=arguments.get("queries") if isinstance(arguments.get("queries"), list) else None,
-                search_complete=None if raw_sc is None else bool(raw_sc),
-                search_failed=bool(arguments.get("search_failed", False)),
-                warnings=[str(w) for w in warnings_arg] if isinstance(warnings_arg, list) else None,
+                need=need,
+                queries=queries,
+                search_complete=search_complete,
+                search_failed=search_failed,
+                warnings=warnings,
             )
 
         if name == "rbb_pack":
-            host_slug = str(arguments.get("host") or "").strip()
-            variant = str(arguments.get("variant") or "").strip()
+            host_slug = self._req_str(arguments, "host")
+            variant = self._opt_str(arguments, "variant").strip()
             sources = load_canonical(self.service.root)
             host = next((h for h in sources.registry["hosts"] if h["slug"] == host_slug), None)
             if host is None:
@@ -206,59 +293,72 @@ class RbbMcpServer:
             }
 
         if name == "rbb_check":
-            host_slug = str(arguments.get("host") or "").strip()
-            text = str(arguments.get("text") or "")
+            host_slug = self._req_str(arguments, "host")
+            text = self._req_str(arguments, "text", strip=False, allow_empty=True)
             return self.service.verify(host_slug, text)
 
         if name == "rbb_audit":
             safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.audit(
-                repo=str(arguments.get("repo") or ""),
+                repo=self._opt_str(arguments, "repo"),
                 path=safe_path,
-                readme=str(arguments.get("readme") or ""),
-                need=str(arguments.get("need") or ""),
+                readme=self._opt_str(arguments, "readme"),
+                need=self._opt_str(arguments, "need"),
             )
 
         if name == "rbb_workshop_check":
             safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_check(
                 path=safe_path,
-                skill_md=str(arguments.get("skill_md") or ""),
-                strict=bool(arguments.get("strict", False)),
+                skill_md=self._opt_str(arguments, "skill_md"),
+                strict=bool(self._opt_bool(arguments, "strict", default=False)),
             )
 
         if name == "rbb_workshop_sandbox":
-            hosts_arg = arguments.get("hosts")
             safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_sandbox(
                 path=safe_path,
-                skill_md=str(arguments.get("skill_md") or ""),
-                strict=bool(arguments.get("strict", False)),
-                hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                skill_md=self._opt_str(arguments, "skill_md"),
+                strict=bool(self._opt_bool(arguments, "strict", default=False)),
+                hosts=self._opt_str_list(arguments, "hosts"),
             )
 
         if name == "rbb_workshop_pack":
-            hosts_arg = arguments.get("hosts")
             safe_path = self._resolve_workspace_path(arguments.get("path"))
             return self.service.workshop_pack(
                 path=safe_path,
-                skill_md=str(arguments.get("skill_md") or ""),
-                hosts=hosts_arg if isinstance(hosts_arg, list) else None,
+                skill_md=self._opt_str(arguments, "skill_md"),
+                hosts=self._opt_str_list(arguments, "hosts"),
             )
 
         msg = f"Unknown tool: {name}"
-        raise KeyError(msg)
+        raise _UnknownToolError(msg)
 
     def handle_request(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        if not isinstance(message, dict):
+            return self._error(None, -32600, "Invalid Request")
+
+        is_notification = "id" not in message
         msg_id = message.get("id")
         method = message.get("method")
-        try:
-            params = message.get("params") or {}
+        safe_id = None if (is_notification or not _is_valid_id(msg_id)) else msg_id
 
-            # JSON-RPC notifications (no `id`) receive no response.
-            if msg_id is None and method == "notifications/initialized":
+        try:
+            if not is_notification and not _is_valid_id(msg_id):
+                return self._error(None, -32600, "Invalid Request: `id` must be a string, number, or null")
+
+            if message.get("jsonrpc") != "2.0":
+                return self._error(safe_id, -32600, "Invalid Request: `jsonrpc` must be '2.0'")
+
+            if not isinstance(method, str) or not method:
+                return self._error(safe_id, -32600, "Invalid Request: `method` must be a non-empty string")
+
+            # JSON-RPC 2.0 §4.1: notifications (no `id`) MUST NOT receive a response or error.
+            if is_notification:
                 return None
 
+            raw_params = message.get("params")
+            params = {} if raw_params is None else raw_params
             if not isinstance(params, dict):
                 return self._error(msg_id, -32602, "`params` must be an object")
 
@@ -280,14 +380,18 @@ class RbbMcpServer:
                 return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
 
             if method == "tools/call":
-                tool_name = str(params.get("name") or "")
-                arguments = params.get("arguments") or {}
+                raw_name = params.get("name")
+                if not isinstance(raw_name, str) or not raw_name.strip():
+                    return self._error(msg_id, -32602, "`name` must be a non-empty string")
+                tool_name = raw_name
+                raw_arguments = params.get("arguments")
+                arguments = {} if raw_arguments is None else raw_arguments
                 if not isinstance(arguments, dict):
                     return self._error(msg_id, -32602, "`arguments` must be an object")
                 try:
                     result = self._call_tool(tool_name, arguments)
-                except KeyError as exc:
-                    return self._error(msg_id, -32601, str(exc))
+                except _UnknownToolError as exc:
+                    return self._error(msg_id, -32602, str(exc))
                 except (TypeError, ValueError, PermissionError) as exc:
                     return {
                         "jsonrpc": "2.0",
@@ -309,7 +413,9 @@ class RbbMcpServer:
 
             return self._error(msg_id, -32601, f"Method not found: {method}")
         except Exception as exc:  # noqa: BLE001
-            return self._error(msg_id, -32603, f"Internal error: {exc}")
+            if is_notification:
+                return None
+            return self._error(safe_id, -32603, f"Internal error: {exc}")
 
     @staticmethod
     def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -320,27 +426,35 @@ class RbbMcpServer:
         }
 
     def serve_stdio(self, stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
-        inp = stdin or sys.stdin
-        out = stdout or sys.stdout
-        for raw_line in inp:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                resp = self._error(None, -32700, "Parse error")
-            else:
-                if not isinstance(msg, dict):
-                    resp = self._error(None, -32600, "Invalid Request")
+        inp = stdin if stdin is not None else sys.stdin
+        out = stdout if stdout is not None else sys.stdout
+        try:
+            for raw_line in inp:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    resp = self._error(None, -32700, "Parse error")
                 else:
-                    try:
-                        resp = self.handle_request(msg)
-                    except Exception as exc:  # noqa: BLE001
-                        resp = self._error(msg.get("id"), -32603, f"Internal error: {exc}")
-            if resp is not None:
-                out.write(json.dumps(resp, ensure_ascii=False) + "\n")
-                out.flush()
+                    if not isinstance(msg, dict):
+                        resp = self._error(None, -32600, "Invalid Request")
+                    else:
+                        try:
+                            resp = self.handle_request(msg)
+                        except Exception as exc:  # noqa: BLE001
+                            if "id" not in msg:
+                                resp = None
+                            else:
+                                raw_id = msg.get("id")
+                                safe_id = raw_id if _is_valid_id(raw_id) else None
+                                resp = self._error(safe_id, -32603, f"Internal error: {exc}")
+                if resp is not None:
+                    out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                    out.flush()
+        except (BrokenPipeError, KeyboardInterrupt):
+            return 0
         return 0
 
 
@@ -361,11 +475,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("ERROR: --workspace / RBB_WORKSPACE cannot be a UNC path, drive-relative path, or contain NUL", file=sys.stderr)
         return 2
 
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, OSError, ValueError):
             continue
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+    except (AttributeError, OSError, ValueError):
+        pass
     return RbbMcpServer(EvidenceService(root=ROOT, workspace_root=raw_ws or None)).serve_stdio()
 
 

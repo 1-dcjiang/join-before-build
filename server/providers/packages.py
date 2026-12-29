@@ -14,7 +14,9 @@ from server.cache import DiskCache
 
 USER_AGENT = "reuse-before-build-evidence/1.3.2 (+https://github.com/1-dcjiang/reuse-before-build)"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
-PKG_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
+MAX_PACKAGE_NAME_LEN = 214
+PKG_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?\Z")
+_CONTROL_AND_QUOTE_RE = re.compile(r"[\x00-\x1f\x7f\"']+")
 
 _PYPI_CLASSIFIER_SPDX: dict[str, str] = {
     "mit license": "MIT",
@@ -40,20 +42,67 @@ _PYPI_CLASSIFIER_SPDX: dict[str, str] = {
 }
 
 
-def _fetch_json(url: str, timeout: float = 8.0) -> tuple[Any | None, str | None]:
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        method="GET",
-    )
+def _sanitize_search_query(query: Any, max_len: int = 128) -> str:
+    if not isinstance(query, str):
+        return ""
+    cleaned = _CONTROL_AND_QUOTE_RE.sub(" ", query)
+    tokens: list[str] = []
+    for tok in cleaned.split():
+        stripped = tok.lstrip("-")
+        if not stripped:
+            continue
+        tokens.append(stripped)
+        if len(tokens) >= 20:
+            break
+    joined = " ".join(tokens)
+    if len(joined) > max_len:
+        truncated = joined[:max_len].rstrip()
+        if " " in truncated and joined[max_len] != " ":
+            candidate = truncated.rsplit(" ", 1)[0].rstrip()
+            if candidate:
+                truncated = candidate
+        joined = truncated
+    return joined.strip()
+
+
+def _safe_http_url(val: Any) -> str | None:
+    if not isinstance(val, str):
+        return None
+    cleaned = val.strip()
+    if not cleaned or cleaned.upper() == "UNKNOWN":
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        return None
     try:
+        parsed = urllib.parse.urlparse(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    return cleaned
+
+
+def _fetch_json(url: str, timeout: float = 8.0) -> tuple[Any | None, str | None]:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError(f"Unsupported URL scheme: {parsed.scheme!r}")
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            method="GET",
+        )
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             raw = resp.read(MAX_RESPONSE_BYTES)
             return json.loads(raw.decode("utf-8")), None
     except urllib.error.HTTPError as exc:
-        if exc.code in {403, 429}:
-            return None, f"rate_limited(http {exc.code})"
-        return None, f"http_{exc.code}"
+        try:
+            code = exc.code
+        finally:
+            exc.close()
+        if code in {403, 429}:
+            return None, f"rate_limited(http {code})"
+        return None, f"http_{code}"
     except (
         http.client.HTTPException,
         urllib.error.URLError,
@@ -105,7 +154,7 @@ def search_npm(
     cache: DiskCache | None = None,
     fetcher=_fetch_json,
 ) -> tuple[list[dict], str | None]:
-    cleaned = query.strip()
+    cleaned = _sanitize_search_query(query, max_len=128)
     if not cleaned:
         return [], None
     size = max(1, min(10, int(limit)))
@@ -136,13 +185,18 @@ def search_npm(
             links = {}
         pkg_name = str(pkg["name"])
         encoded_pkg = urllib.parse.quote(pkg_name, safe="@/")
+        repo_url = (
+            _safe_http_url(links.get("repository"))
+            or _safe_http_url(links.get("npm"))
+            or f"https://www.npmjs.com/package/{encoded_pkg}"
+        )
         results.append(
             {
                 "registry": "npm",
                 "name": pkg_name,
                 "version": pkg.get("version") or "unavailable",
                 "description": pkg.get("description") or "",
-                "url": links.get("repository") or links.get("npm") or f"https://www.npmjs.com/package/{encoded_pkg}",
+                "url": repo_url,
             }
         )
     if cache is not None:
@@ -156,8 +210,8 @@ def lookup_pypi(
     cache: DiskCache | None = None,
     fetcher=_fetch_json,
 ) -> tuple[dict | None, str | None]:
-    name = package_name.strip()
-    if not name or not PKG_NAME_RE.match(name):
+    name = package_name.strip(" \t") if isinstance(package_name, str) else ""
+    if not name or len(name) > MAX_PACKAGE_NAME_LEN or not PKG_NAME_RE.match(name):
         return None, "invalid_package_name"
     if cache is not None:
         cached = cache.get("pypi_pkg", name.lower())
@@ -186,12 +240,12 @@ def lookup_pypi(
     home_page = info.get("home_page")
     home_page_clean = home_page.strip() if isinstance(home_page, str) else ""
     repo_url = (
-        project_urls.get("source")
-        or project_urls.get("source code")
-        or project_urls.get("repository")
-        or project_urls.get("homepage")
-        or project_urls.get("home")
-        or home_page_clean
+        _safe_http_url(project_urls.get("source"))
+        or _safe_http_url(project_urls.get("source code"))
+        or _safe_http_url(project_urls.get("repository"))
+        or _safe_http_url(project_urls.get("homepage"))
+        or _safe_http_url(project_urls.get("home"))
+        or _safe_http_url(home_page_clean)
         or f"https://pypi.org/project/{encoded}/"
     )
     record = {
@@ -215,7 +269,7 @@ def search_crates(
     fetcher=_fetch_json,
 ) -> tuple[list[dict], str | None]:
     """Search Rust crates.io public API with graceful unavailable degradation."""
-    cleaned = query.strip()
+    cleaned = _sanitize_search_query(query, max_len=128)
     if not cleaned:
         return [], None
     per_page = max(1, min(10, int(limit)))
@@ -240,6 +294,10 @@ def search_crates(
             continue
         crate_name = str(crate["name"])
         encoded_crate = urllib.parse.quote(crate_name, safe="")
+        repo_url = (
+            _safe_http_url(crate.get("repository"))
+            or f"https://crates.io/crates/{encoded_crate}"
+        )
         results.append(
             {
                 "registry": "crates.io",
@@ -247,7 +305,7 @@ def search_crates(
                 "version": crate.get("newest_version") or "unavailable",
                 "downloads": crate.get("downloads", "unavailable"),
                 "description": crate.get("description") or "",
-                "url": crate.get("repository") or f"https://crates.io/crates/{encoded_crate}",
+                "url": repo_url,
             }
         )
     if cache is not None:

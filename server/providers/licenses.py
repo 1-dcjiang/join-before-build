@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 PERMISSIVE_SPDX = frozenset({
     "MIT",
@@ -18,6 +19,9 @@ PERMISSIVE_SPDX = frozenset({
 })
 WEAK_COPYLEFT_SPDX = frozenset({
     "MPL-2.0",
+    "LGPL-2.0",
+    "LGPL-2.0-only",
+    "LGPL-2.0-or-later",
     "LGPL-2.1",
     "LGPL-2.1-only",
     "LGPL-2.1-or-later",
@@ -27,6 +31,9 @@ WEAK_COPYLEFT_SPDX = frozenset({
     "EPL-2.0",
 })
 STRONG_COPYLEFT_SPDX = frozenset({
+    "GPL-1.0",
+    "GPL-1.0-only",
+    "GPL-1.0-or-later",
     "GPL-2.0",
     "GPL-2.0-only",
     "GPL-2.0-or-later",
@@ -35,6 +42,9 @@ STRONG_COPYLEFT_SPDX = frozenset({
     "GPL-3.0-or-later",
 })
 NETWORK_COPYLEFT_SPDX = frozenset({
+    "AGPL-1.0",
+    "AGPL-1.0-only",
+    "AGPL-1.0-or-later",
     "AGPL-3.0",
     "AGPL-3.0-only",
     "AGPL-3.0-or-later",
@@ -48,7 +58,18 @@ FAIL_CLOSED_SPDX = frozenset({
     "SSPL-1.0",
     "BSL-1.1",
     "BUSL-1.1",
+    "CC-BY-ND",
+    "COMMONS-CLAUSE",
 })
+BENIGN_WITH_EXCEPTIONS = frozenset({
+    "LLVM-exception",
+    "Classpath-exception-2.0",
+    "GCC-exception-3.1",
+    "Bison-exception-2.2",
+    "Autoconf-exception-3.0",
+    "Font-exception-2.0",
+})
+_BENIGN_WITH_CANONICAL: dict[str, str] = {exc.lower(): exc for exc in BENIGN_WITH_EXCEPTIONS}
 
 _CANONICAL_SPDX: dict[str, tuple[str, str]] = {
     **{lic.lower(): (lic, "permissive") for lic in PERMISSIVE_SPDX},
@@ -62,8 +83,8 @@ _CATEGORY_PRIORITY: dict[str, int] = {
     "permissive": 5,
     "weak-copyleft": 4,
     "strong-copyleft": 3,
-    "unknown": 2,
-    "network-copyleft": 1,
+    "network-copyleft": 2,
+    "unknown": 1,
     "restricted": 0,
     "none": 0,
 }
@@ -80,6 +101,8 @@ OBLIGATIONS_BY_GROUP = {
 }
 
 _SPDX_TOKEN_RE = re.compile(r"\(|\)|[^\s()]+")
+_SPDX_OPERATORS = frozenset({"AND", "OR", "WITH"})
+_MAX_EXPR_DEPTH = 32
 
 
 @dataclass(frozen=True)
@@ -90,8 +113,18 @@ class LicenseAssessment:
     obligation: str
 
 
-def normalize_spdx(raw: str | None) -> str:
-    if not raw or not raw.strip():
+def normalize_spdx(raw: Any) -> str:
+    if isinstance(raw, dict):
+        extracted: str | None = None
+        for key in ("type", "text"):
+            val = raw.get(key)
+            if isinstance(val, str) and val.strip():
+                extracted = val
+                break
+        if extracted is None:
+            return "NOASSERTION"
+        raw = extracted
+    if not isinstance(raw, str) or not raw.strip():
         return "NOASSERTION"
     cleaned = " ".join(raw.strip().split())
     if cleaned.upper() in {"NONE", "NOASSERTION", "UNAVAILABLE"}:
@@ -102,7 +135,14 @@ def normalize_spdx(raw: str | None) -> str:
 def _canonicalize_atom(atom: str) -> str:
     cleaned = atom.strip()
     if cleaned.endswith("+") and len(cleaned) > 1:
-        cleaned = f"{cleaned[:-1]}-or-later"
+        base = cleaned[:-1]
+        or_later_entry = _CANONICAL_SPDX.get(f"{base}-or-later".lower())
+        if or_later_entry:
+            return or_later_entry[0]
+        base_entry = _CANONICAL_SPDX.get(base.lower())
+        if base_entry:
+            return base_entry[0]
+        return cleaned
     entry = _CANONICAL_SPDX.get(cleaned.lower())
     return entry[0] if entry else cleaned
 
@@ -121,7 +161,12 @@ def _assess_single(atom: str) -> LicenseAssessment:
             score=0,
             obligation="License could not be fetched; verify LICENSE manually.",
         )
-    if upper.startswith("CC-BY-NC") or upper in FAIL_CLOSED_SPDX:
+    if (
+        upper.startswith("CC-BY-NC")
+        or upper.startswith("CC-BY-ND")
+        or upper.startswith("COMMONS-CLAUSE")
+        or upper in FAIL_CLOSED_SPDX
+    ):
         return LicenseAssessment(
             spdx=spdx,
             category="restricted",
@@ -141,13 +186,15 @@ def _assess_single(atom: str) -> LicenseAssessment:
         if category == "network-copyleft":
             return LicenseAssessment(spdx=canonical, category="network-copyleft", score=0, obligation=OBLIGATIONS_BY_GROUP["network-copyleft"])
 
-    return LicenseAssessment(spdx=spdx, category="unknown", score=1, obligation=OBLIGATIONS_BY_GROUP["unknown"])
+    return LicenseAssessment(spdx=spdx, category="unknown", score=0, obligation=OBLIGATIONS_BY_GROUP["unknown"])
 
 
 class _SpdxExprParser:
-    def __init__(self, tokens: list[str]) -> None:
+    def __init__(self, tokens: list[str], *, max_depth: int = _MAX_EXPR_DEPTH) -> None:
         self.tokens = tokens
         self.pos = 0
+        self.max_depth = max_depth
+        self.depth = 0
 
     def peek(self) -> str | None:
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
@@ -165,7 +212,7 @@ class _SpdxExprParser:
 
     def _parse_or(self) -> LicenseAssessment:
         items = [self._parse_and()]
-        while (tok := self.peek()) is not None and tok.upper() == "OR":
+        while (tok := self.peek()) is not None and tok == "OR":
             self.consume()
             items.append(self._parse_and())
         if len(items) == 1:
@@ -180,7 +227,7 @@ class _SpdxExprParser:
 
     def _parse_and(self) -> LicenseAssessment:
         items = [self._parse_with()]
-        while (tok := self.peek()) is not None and tok.upper() == "AND":
+        while (tok := self.peek()) is not None and tok == "AND":
             self.consume()
             items.append(self._parse_with())
         if len(items) == 1:
@@ -196,17 +243,33 @@ class _SpdxExprParser:
     def _parse_with(self) -> LicenseAssessment:
         base = self._parse_atom()
         tok = self.peek()
-        if tok is not None and tok.upper() == "WITH":
+        if tok is not None and tok == "WITH":
             self.consume()
             exc = self.peek()
-            if exc is None or exc in {"(", ")"} or exc.upper() in {"AND", "OR", "WITH"}:
+            if exc is None or exc in {"(", ")"} or exc in _SPDX_OPERATORS:
                 raise ValueError("missing exception after WITH")
             self.consume()
+            exc_lower = exc.lower()
+            if exc_lower == "commons-clause" or exc_lower.startswith("commons-clause-"):
+                return LicenseAssessment(
+                    spdx=f"{base.spdx} WITH {exc}",
+                    category="restricted",
+                    score=0,
+                    obligation=OBLIGATIONS_BY_GROUP["restricted"],
+                )
+            canonical_exc = _BENIGN_WITH_CANONICAL.get(exc_lower)
+            if canonical_exc is not None:
+                return LicenseAssessment(
+                    spdx=f"{base.spdx} WITH {canonical_exc}",
+                    category=base.category,
+                    score=base.score,
+                    obligation=f"{base.obligation} (exception: {canonical_exc})",
+                )
             return LicenseAssessment(
                 spdx=f"{base.spdx} WITH {exc}",
-                category=base.category,
-                score=base.score,
-                obligation=f"{base.obligation} (exception: {exc})",
+                category="unknown",
+                score=0,
+                obligation=OBLIGATIONS_BY_GROUP["unknown"],
             )
         return base
 
@@ -215,36 +278,45 @@ class _SpdxExprParser:
         if tok is None:
             raise ValueError("unexpected end of expression")
         if tok == "(":
+            self.depth += 1
+            if self.depth > self.max_depth:
+                raise ValueError("expression nesting too deep")
             self.consume()
             inner = self._parse_or()
             if self.peek() != ")":
                 raise ValueError("unclosed parenthesis")
             self.consume()
+            self.depth -= 1
             return LicenseAssessment(
                 spdx=f"({inner.spdx})",
                 category=inner.category,
                 score=inner.score,
                 obligation=inner.obligation,
             )
-        if tok == ")" or tok.upper() in {"AND", "OR", "WITH"}:
+        if tok == ")" or tok in _SPDX_OPERATORS:
             raise ValueError(f"unexpected operator {tok!r}")
         self.consume()
         return _assess_single(tok)
 
 
-def assess_license(raw: str | None) -> LicenseAssessment:
+def assess_license(raw: Any) -> LicenseAssessment:
     spdx = normalize_spdx(raw)
     if spdx in {"NONE", "NOASSERTION", "UNAVAILABLE"}:
         return _assess_single(spdx)
 
     tokens = _SPDX_TOKEN_RE.findall(spdx)
-    if len(tokens) > 1:
-        has_expr_ops = any(t in {"(", ")"} or t.upper() in {"AND", "OR", "WITH"} for t in tokens)
+    if len(tokens) > 1 or spdx in {"(", ")", "AND", "OR", "WITH"}:
+        has_expr_ops = any(t in {"(", ")"} or t in _SPDX_OPERATORS for t in tokens)
         if has_expr_ops:
             try:
                 return _SpdxExprParser(tokens).parse()
             except ValueError:
-                return _assess_single(spdx)
+                return LicenseAssessment(
+                    spdx=spdx,
+                    category="unknown",
+                    score=0,
+                    obligation=OBLIGATIONS_BY_GROUP["unknown"],
+                )
         # Multi-word non-SPDX description (e.g. "See LICENSE")
         return _assess_single(spdx)
 

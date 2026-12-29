@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -42,17 +43,27 @@ def render_skill_files(
         msg = "Skill `goal` must be a non-empty sentence describing what the skill does"
         raise ValueError(msg)
 
+    if not isinstance(license_spdx, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in license_spdx):
+        msg = f"Invalid `license_spdx` {license_spdx!r}: must be a string without newlines or control characters"
+        raise ValueError(msg)
+    cleaned_license = license_spdx.strip()
+    if not cleaned_license:
+        msg = "Skill `license_spdx` must be a non-empty SPDX identifier"
+        raise ValueError(msg)
+
     tpl = get_template(template_id)
     description = _build_description(cleaned_goal, tpl.default_triggers)
     title = slug.replace("-", " ").title()
+    license_yaml = json.dumps(cleaned_license, ensure_ascii=False)
+    description_yaml = json.dumps(description, ensure_ascii=False)
 
     if template_id == "gpt-instruction":
         skill_md = (
             "---\n"
             f"name: {slug}\n"
             "version: 0.1.0\n"
-            f"license: {license_spdx}\n"
-            f"description: {description}\n"
+            f"license: {license_yaml}\n"
+            f"description: {description_yaml}\n"
             "---\n\n"
             f"# {title}\n\n"
             f"Goal: {cleaned_goal}\n\n"
@@ -79,8 +90,8 @@ def render_skill_files(
         "---\n"
         f"name: {slug}\n"
         "version: 0.1.0\n"
-        f"license: {license_spdx}\n"
-        f"description: {description}\n"
+        f"license: {license_yaml}\n"
+        f"description: {description_yaml}\n"
         "---\n\n"
         f"# {title}\n\n"
         f"> Template: `{tpl.id}` · Goal: {cleaned_goal}\n\n"
@@ -178,7 +189,8 @@ def scaffold_skill(
     if not target_dir.resolve().is_relative_to(out_root):
         msg = f"Refusing to scaffold outside out_dir: {target_dir}"
         raise ValueError(msg)
-    if target_dir.exists():
+    isjunction = getattr(os.path, "isjunction", None)
+    if target_dir.exists() or target_dir.is_symlink() or (isjunction is not None and isjunction(target_dir)):
         msg = f"Target skill directory already exists (refusing to overwrite): {target_dir}"
         raise ValueError(msg)
 

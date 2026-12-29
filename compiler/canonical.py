@@ -14,6 +14,8 @@ INVARIANTS_BEGIN = "RBB:INVARIANTS:BEGIN"
 INVARIANTS_END = "RBB:INVARIANTS:END"
 SKILL_USER_SCRIPTS = ("repo_scan.py", "verify_localized.py", "prompt_digest.py")
 _BLOCK_SCALAR_RE = re.compile(r"^([>|])(?:[0-9]*[+-]?|[+-]?[0-9]*)(?:\s+#.*)?$")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 
 
 @dataclass(frozen=True)
@@ -162,28 +164,49 @@ def parse_frontmatter(text: str) -> dict[str, str] | None:
 
 
 def extract_invariants_inner(text: str) -> str:
-    """Extract the canonical RBB:INVARIANTS block outside fenced code blocks."""
-    lines = normalize_lf(text).splitlines()
-    in_fence = False
+    """Extract the canonical RBB:INVARIANTS block outside CommonMark fenced code blocks."""
+    lines = normalize_lf(text.lstrip("\ufeff")).splitlines()
+    fence_char: str | None = None
+    fence_len = 0
     fenced: list[bool] = []
     for line in lines:
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
+        if fence_char is None:
+            open_match = _FENCE_OPEN_RE.match(line)
+            if open_match:
+                marker, info = open_match.group(1), open_match.group(2)
+                # CommonMark §4.5: backtick fence info strings cannot contain backticks,
+                # so inline code spans like ```foo``` do not open a fenced block.
+                if marker[0] == "~" or "`" not in info:
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    fenced.append(True)
+                    continue
+            fenced.append(False)
+        else:
             fenced.append(True)
-            continue
-        fenced.append(in_fence)
+            close_match = _FENCE_CLOSE_RE.match(line)
+            if close_match:
+                marker = close_match.group(1)
+                if marker[0] == fence_char and len(marker) >= fence_len:
+                    fence_char = None
+                    fence_len = 0
 
     begin_rx = re.compile(rf"^<!--\s*{re.escape(INVARIANTS_BEGIN)}\s*-->$")
     end_rx = re.compile(rf"^<!--\s*{re.escape(INVARIANTS_END)}\s*-->$")
 
     begins = [i for i, ln in enumerate(lines) if not fenced[i] and begin_rx.match(ln.strip())]
     ends = [i for i, ln in enumerate(lines) if not fenced[i] and end_rx.match(ln.strip())]
-    for b in begins:
-        e = next((x for x in ends if x > b), None)
-        if e is not None:
-            return "\n".join(lines[b + 1 : e]).strip()
-    msg = "Canonical source missing <!-- RBB:INVARIANTS:BEGIN -->...<!-- RBB:INVARIANTS:END -->"
-    raise ValueError(msg)
+    if len(begins) == 0 or len(ends) == 0:
+        msg = "Canonical source missing <!-- RBB:INVARIANTS:BEGIN -->...<!-- RBB:INVARIANTS:END -->"
+        raise ValueError(msg)
+    if len(begins) != 1 or len(ends) != 1 or begins[0] >= ends[0]:
+        msg = (
+            "Canonical source must contain exactly one non-nested "
+            "<!-- RBB:INVARIANTS:BEGIN -->...<!-- RBB:INVARIANTS:END --> block "
+            f"(found {len(begins)} BEGIN, {len(ends)} END)"
+        )
+        raise ValueError(msg)
+    return "\n".join(lines[begins[0] + 1 : ends[0]]).strip()
 
 
 def _compute_canonical_digest(root: Path, files: list[Path]) -> str:
@@ -219,8 +242,13 @@ def load_canonical(root: Path | None = None) -> CanonicalSources:
     en_inner = extract_invariants_inner(skill_md)
     en_sha = block_hash(en_inner)
     contract = json.loads(contract_json)
-    expected_sha = str((contract.get("block") or {}).get("canonical_sha256") or "").lower()
-    if expected_sha and en_sha != expected_sha:
+    block = contract.get("block") if isinstance(contract, dict) else None
+    raw_sha = block.get("canonical_sha256") if isinstance(block, dict) else None
+    expected_sha = raw_sha.strip().lower() if isinstance(raw_sha, str) else ""
+    if not expected_sha:
+        msg = "localization.contract.json missing non-empty block.canonical_sha256"
+        raise ValueError(msg)
+    if en_sha != expected_sha:
         msg = (
             f"SKILL.md invariants sha256 ({en_sha}) does not match "
             f"localization.contract.json ({expected_sha})"
@@ -230,14 +258,26 @@ def load_canonical(root: Path | None = None) -> CanonicalSources:
     zh_inner = extract_invariants_inner(zh_guide_md)
     zh_sha = block_hash(zh_inner)
 
-    ref_files = sorted((base / "references").glob("*.md"))
+    ref_files = sorted(
+        (
+            p
+            for p in (base / "references").glob("*.md")
+            if p.is_file() and p.name.endswith(".md")
+        ),
+        key=lambda p: p.name,
+    )
     references = {
         p.name: normalize_lf(p.read_text(encoding="utf-8"))
         for p in ref_files
     }
-    script_files = [
-        p for p in sorted((base / "scripts").glob("*.py")) if p.name in SKILL_USER_SCRIPTS
-    ]
+    script_files = sorted(
+        (
+            p
+            for p in (base / "scripts").glob("*.py")
+            if p.is_file() and p.name in SKILL_USER_SCRIPTS
+        ),
+        key=lambda p: p.name,
+    )
     scripts = {
         p.name: normalize_lf(p.read_text(encoding="utf-8"))
         for p in script_files
