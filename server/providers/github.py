@@ -20,7 +20,7 @@ from server.cache import DiskCache
 
 API_BASE = "https://api.github.com"
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-USER_AGENT = "reuse-before-build-evidence/1.3.1"
+USER_AGENT = "reuse-before-build-evidence/1.3.2"
 
 
 def _auth_headers() -> dict[str, str]:

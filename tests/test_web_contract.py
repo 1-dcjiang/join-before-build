@@ -1447,12 +1447,16 @@ class TestWebContract(unittest.TestCase):
             "      results.push({ wb, idx, checkHtml: els['ws-check-output'].innerHTML, status: els['ws-status'].textContent });\n"
             "    }\n"
             "  }\n"
-            "  // Save workflow showcase #2 to Project Library, switch to skill, then load it back\n"
+            "  // Save workflow showcase #2 to Project Library, switch to skill (must reset select & not overwrite), save skill too, then load workflow back\n"
             "  await els['ws-project-save'].click();\n"
             "  const saveStatus = els['ws-status'].textContent;\n"
             "  const savedId = els['ws-project-select'].value;\n"
             "  const selectHtml = els['ws-project-select'].innerHTML;\n"
             "  clickDoc('#ws-wb-switcher .wb-btn', 'skill');\n"
+            "  const afterSwitchSelectVal = els['ws-project-select'].value;\n"
+            "  await els['ws-project-save'].click();\n"
+            "  const savedSkillId = els['ws-project-select'].value;\n"
+            "  const projectCountAfterTwoSaves = ctx.RBBStudioCore.ProjectStore.list().length;\n"
             "  els['ws-project-select'].value = savedId;\n"
             "  await els['ws-project-select'].trigger('change');\n"
             "  await new Promise(r => setTimeout(r, 15));\n"
@@ -1463,7 +1467,8 @@ class TestWebContract(unittest.TestCase):
             "  const afterDeleteVal = els['ws-project-select'].value;\n"
             "  process.stdout.write(JSON.stringify({\n"
             "    wfStageVisible, wfGraphHasSvg, wfHint, results,\n"
-            "    saveStatus, savedId, selectHtml, restoredWbHidden, restoredName, downloads, afterDeleteVal\n"
+            "    saveStatus, savedId, selectHtml, afterSwitchSelectVal, savedSkillId, projectCountAfterTwoSaves,\n"
+            "    restoredWbHidden, restoredName, downloads, afterDeleteVal\n"
             "  }));\n"
             "})().catch(err => { console.error(err); process.exit(1); });\n"
         )
@@ -1479,6 +1484,10 @@ class TestWebContract(unittest.TestCase):
             self.assertIn("PASS", item["status"])
         self.assertIn("已保存到本机项目库", res["saveStatus"])
         self.assertTrue(res["savedId"])
+        self.assertEqual(res["afterSwitchSelectVal"], "")
+        self.assertTrue(res["savedSkillId"])
+        self.assertNotEqual(res["savedSkillId"], res["savedId"])
+        self.assertEqual(res["projectCountAfterTwoSaves"], 2)
         self.assertIn("gha-pr-summarizer", res["selectHtml"])
         self.assertFalse(res["restoredWbHidden"])
         self.assertEqual(res["restoredName"], "gha-pr-summarizer")

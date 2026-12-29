@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,7 +54,11 @@ class TestMcpServer(unittest.TestCase):
         assert init is not None
         self.assertEqual(init["result"]["serverInfo"]["name"], "reuse-before-build")
         self.assertEqual(init["result"]["serverInfo"]["version"], SERVER_VERSION)
-        self.assertEqual(SERVER_VERSION, "1.3.1")
+        skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        m = re.search(r"(?m)^version:\s*([^\s#]+)", skill_text)
+        assert m is not None, "SKILL.md frontmatter missing version"
+        self.assertEqual(SERVER_VERSION, m.group(1).strip("'\""))
+        self.assertNotIn("-dev", SERVER_VERSION)
 
         notif = self.server.handle_request({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertIsNone(notif)

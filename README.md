@@ -1,6 +1,6 @@
 # reuse-before-build
 
-**Version 1.3.1** · MIT · [CHANGELOG](CHANGELOG.md)
+**Version 1.3.2** · MIT · [CHANGELOG](CHANGELOG.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -82,7 +82,7 @@ CHANGELOG.md                           version history
 
 `web/` is a static, zero-dependency, zero-CDN frontend (`file://` and GitHub Pages ready) backed by the compiled 54-host placement template registry (`hosts.registry.json`) and 6 browser-native engines:
 
-- `web/workshop.html` — **Multi-Workbench AI Studio** (switch between **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, and **Plugin · 6 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify**; local-only BYOK API configuration for DeepSeek / OpenAI / OpenRouter / Gemini / Anthropic / Ollama / Custom; 1-click AI Bridge snippets so your own Claude Code / Cursor / Codex / DSH / Chat AI can drive the tool; drag-and-drop / `.zip` project import, inline **Reuse Check**, 9 showcase presets, multi-file editor, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles).
+- `web/workshop.html` — **Multi-Workbench AI Studio** (switch across 4 workbenches: **Skill · 54 hosts**, **Frontend UI · live sandboxed `<iframe>` preview**, **Plugin · 8 ecosystems: DSH / MCP / VS Code / Obsidian / Chrome MV3 / Dify / Raycast / Claude Desktop `.mcpb`**, and **Workflow · 5 platforms: Dify DSL / n8n / Coze / GitHub Actions AI / Python Agent with live pure-SVG topology preview**; local-only BYOK API configuration, 1-click AI Bridge snippets, drag-and-drop / `.zip` project import, inline **Reuse Check**, 12 showcase presets, persistent local Project Library, auto-fix, dry-run sandbox, and 1-click `.zip` install bundles). Live online at [GitHub Pages](https://1-dcjiang.github.io/reuse-before-build/).
 - `web/index.html` — all 54 hosts: OS install paths, line-numbered preview, budget highlights, 1-click `.zip` install bundle download, real SHA-256 self-check, and quick C-class paste drawer.
 - `web/compare.html` — segment-aligned diff across hosts. A green banner means the rule body is verbatim-identical everywhere and only packaging differs; a red banner means a rule body was edited.
 - `web/evidence.html` — offline verification evidence board + browser-direct 3-round research (GitHub / npm / HN + `verdict.md` export & staleness recheck even under `file://`) + optional local server mode via `python start.py`.
@@ -236,7 +236,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **229 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **232 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 
 ## Three red lines
 
@@ -252,7 +252,7 @@ MIT, see [LICENSE](LICENSE).
 
 # 先复用，再新建（中文）
 
-**版本 1.3.1** · MIT · [变更记录](CHANGELOG.md)
+**版本 1.3.2** · MIT · [变更记录](CHANGELOG.md)
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 
