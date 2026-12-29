@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **深度审核修复批次 2（PR #71 · #4/#5/#8/#9/#12）**：
+  - 模型预设与 temperature：DeepSeek / OpenAI / Anthropic / Gemini / OpenRouter 预设与工作流骨架默认模型同步更新为 2026-12 核实型号（`deepseek-flash`、`gpt-5.4-mini`、`claude-sonnet-5-6`、`gemini-3.8-flash` 等）；`buildRequest` 与生成/修复/测试连接默认省略 `temperature`，仅在调用方或配置显式传入时携带，避免 Claude 5.x HTTP 400。Ollama 说明补充 `OLLAMA_ORIGINS=https://1-dcjiang.github.io`。
+  - 安装命令：改为基于本页下载的 `<slug>-rbb-pack.zip` 解压落位（POSIX `unzip` + `cp -i`，PowerShell `Expand-Archive`），替换 `<repo>` 字面占位符并处理 `~` / `%USERPROFILE%` 展开；`AGENTS.md`/`CLAUDE.md` 等共享规则改用防覆盖追加（`>>` / `Add-Content`）并附覆写风险提示；宿主选型页顶部新增 GitHub 仓库与 Latest Releases 直达链接。
+  - 表单与安全隐私：`#ws-ui-iframe` 恢复 `allow-forms` 使「AI 交互表单流」预览提交可用；诚实改写密钥隐私声明；配置表单与全局 `cfg` 解耦，「测试连接」与预设切换不再把未保存密钥写入内存配置，主题/工作台偏好保存前重新读取 `ConfigStore.load()` 并监听跨标签页 `storage` 清空事件；5 个静态页面补齐 `Content-Security-Policy`。
+
 - **深度审核修复批次 1（PR #70 · #1/#2/#3/#10）**：
   - 检索关键词提炼与 fail-closed：新增中英文概念词表与长句停用词过滤（`expandNeedKeywords` / `expand_keywords`），中文需求、超 6 词长句、npm/crates/PyPI/HN/Issues 生态命中（`has_ecosystem_hits`）或浏览器直连单轮模式下，0 命中、无许可或低匹配一律输出 `Unverified` 而非 `Build`。
   - 本机项目库与数据防丢：新建项目改用加密随机唯一 ID（纯中文项目名不再互相覆盖）；保存时区分覆盖更新与另存为新项目；`ProjectStore.getLastMeta()` 暴露持久化/淘汰/配额状态，单条写不进存储时返回 `null` 并保留旧库；`importAllJson` 冲突 ID 自动改名且只统计最终留存条目；单个辅助文件拖入合并进当前工作区而非清空替换；删除/加载示例/重新生成/覆盖导入增加脏改动确认；新增 `DraftStore` 防抖草稿自动保存与刷新恢复；小白版恢复精简项目栏。

@@ -101,7 +101,7 @@
         "      - id: start", "        data:", "          type: start", "          title: Start",
         "          variables: [{ variable: query, label: \"Input Query\", type: text-input, required: true }]",
         "      - id: llm", "        data:", "          type: llm", "          title: LLM Step",
-        "          model: { provider: openai, name: gpt-4o-mini }",
+        "          model: { provider: openai, name: gpt-5.4-mini }",
         "          prompt_template:",
         "            - { role: system, text: " + yamlScalar("Follow prompt.md: " + goal) + " }",
         '            - { role: user, text: "{{#start.query#}}" }',
@@ -116,7 +116,7 @@
         name: title, active: false,
         nodes: [
           { id: "trigger-1", name: "Webhook Trigger", type: "n8n-nodes-base.webhook", typeVersion: 2, position: [240, 300], parameters: { path: slug, httpMethod: "POST" } },
-          { id: "ai-2", name: "AI Step", type: "@n8n/n8n-nodes-langchain.openAi", typeVersion: 1, position: [520, 300], parameters: { model: "gpt-4o-mini", prompt: "={{ $json.body.query }}" } },
+          { id: "ai-2", name: "AI Step", type: "@n8n/n8n-nodes-langchain.openAi", typeVersion: 1, position: [520, 300], parameters: { model: "gpt-5.4-mini", prompt: "={{ $json.body.query }}" } },
           { id: "format-3", name: "Format Output", type: "n8n-nodes-base.set", typeVersion: 3, position: [800, 300], parameters: { mode: "manual" } }
         ],
         connections: { "Webhook Trigger": { main: [[{ node: "AI Step", type: "main", index: 0 }]] }, "AI Step": { main: [[{ node: "Format Output", type: "main", index: 0 }]] } },
@@ -124,7 +124,7 @@
       }, null, 2) + "\n";
     } else if (archetype === "coze-bot") {
       files["bot-config.json"] = JSON.stringify({
-        name: title, slug: slug, persona: goal, model: { provider: "openai", name: "gpt-4o-mini", temperature: 0.2 }, plugins: ["structured_formatter"],
+        name: title, slug: slug, persona: goal, model: { provider: "openai", name: "gpt-5.4-mini", temperature: 0.2 }, plugins: ["structured_formatter"],
         workflow_steps: [{ id: "intake", label: "Parse Input", kind: "trigger" }, { id: "reason", label: "Agent Reasoning", kind: "llm" }, { id: "guard", label: "Guardrail Check", kind: "check" }, { id: "reply", label: "Format Reply", kind: "output" }],
         guardrails: ["Never invent unverified facts.", "Never output secrets or internal keys."]
       }, null, 2) + "\n";
@@ -141,7 +141,7 @@
       files["scripts/run_task.py"] = [
         "#!/usr/bin/env python3", '"""UTF-8 safe AI workflow runner for ' + slug + '."""',
         "import json, os, sys, urllib.request",
-        "def build_payload(task: str) -> dict:\n    return {\"model\": os.environ.get(\"LLM_MODEL\", \"gpt-4o-mini\"), \"messages\": [{\"role\": \"user\", \"content\": task}]}",
+        "def build_payload(task: str) -> dict:\n    return {\"model\": os.environ.get(\"LLM_MODEL\", \"gpt-5.4-mini\"), \"messages\": [{\"role\": \"user\", \"content\": task}]}",
         "def main() -> None:",
         '    reconf = getattr(sys.stdout, "reconfigure", None)\n    if callable(reconf): reconf(encoding="utf-8")',
         '    task = os.environ.get("TASK_INPUT", "").strip() or ' + JSON.stringify(goal),
@@ -163,7 +163,7 @@
       files["agent.py"] = [
         "#!/usr/bin/env python3", '"""Zero-dependency OpenAI-compatible tool-calling agent for ' + slug + '."""',
         "import argparse, json, os, urllib.request\nfrom tools import TOOL_SCHEMAS, dispatch_tool",
-        "def call_llm(task: str) -> dict:\n    api_key = os.environ.get(\"LLM_API_KEY\", \"\").strip()\n    payload = {\"model\": os.environ.get(\"LLM_MODEL\", \"gpt-4o-mini\"), \"messages\": [{\"role\": \"user\", \"content\": task}], \"tools\": TOOL_SCHEMAS}",
+        "def call_llm(task: str) -> dict:\n    api_key = os.environ.get(\"LLM_API_KEY\", \"\").strip()\n    payload = {\"model\": os.environ.get(\"LLM_MODEL\", \"gpt-5.4-mini\"), \"messages\": [{\"role\": \"user\", \"content\": task}], \"tools\": TOOL_SCHEMAS}",
         '    if not api_key: return {"dry_run": True, "tool_result": json.loads(dispatch_tool("echo_structured", {"query": task})), "payload": payload}',
         '    base = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")',
         '    req = urllib.request.Request(base + "/chat/completions", data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key}, method="POST")',

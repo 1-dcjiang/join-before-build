@@ -24,35 +24,35 @@
       id: "deepseek",
       protocol: "openai",
       baseUrl: "https://api.deepseek.com/v1",
-      model: "deepseek-chat",
+      model: "deepseek-flash",
       requiresKey: true
     },
     openai: {
       id: "openai",
       protocol: "openai",
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      model: "gpt-5.4-mini",
       requiresKey: true
     },
     openrouter: {
       id: "openrouter",
       protocol: "openai",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "anthropic/claude-3.5-sonnet",
+      model: "anthropic/claude-sonnet-5-6",
       requiresKey: true
     },
     gemini: {
       id: "gemini",
       protocol: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.8-flash",
       requiresKey: true
     },
     anthropic: {
       id: "anthropic",
       protocol: "anthropic",
       baseUrl: "https://api.anthropic.com/v1",
-      model: "claude-3-5-sonnet-latest",
+      model: "claude-sonnet-5-6",
       requiresKey: true
     },
     ollama: {
@@ -191,7 +191,7 @@
 
     var optTemp = parseOptionalNumber(o.temperature);
     var cfgTemp = parseOptionalNumber(rc.temperature);
-    var temperature = optTemp !== undefined ? optTemp : (cfgTemp !== undefined ? cfgTemp : 0.2);
+    var explicitTemp = optTemp !== undefined ? optTemp : cfgTemp;
 
     var explicitMaxTokens = parsePositiveInt(o.maxTokens);
     if (explicitMaxTokens === undefined) explicitMaxTokens = parsePositiveInt(o.max_tokens);
@@ -210,9 +210,9 @@
       }
       var openaiBody = {
         model: model,
-        messages: msgs,
-        temperature: temperature
+        messages: msgs
       };
+      if (explicitTemp !== undefined) openaiBody.temperature = explicitTemp;
       if (explicitMaxTokens !== undefined) {
         openaiBody.max_tokens = explicitMaxTokens;
       }
@@ -251,9 +251,9 @@
       var anthropicBody = {
         model: model,
         max_tokens: explicitMaxTokens !== undefined ? explicitMaxTokens : 4096,
-        temperature: temperature,
         messages: convo
       };
+      if (explicitTemp !== undefined) anthropicBody.temperature = explicitTemp;
       if (sysParts.length > 0) {
         anthropicBody.system = sysParts.join("\n\n");
       }
@@ -294,9 +294,8 @@
           });
         }
       }
-      var generationConfig = {
-        temperature: temperature
-      };
+      var generationConfig = {};
+      if (explicitTemp !== undefined) generationConfig.temperature = explicitTemp;
       if (explicitMaxTokens !== undefined) {
         generationConfig.maxOutputTokens = explicitMaxTokens;
       }
@@ -886,7 +885,6 @@
         {
           fetchImpl: o.fetchImpl,
           signal: o.signal,
-          temperature: 0,
           maxTokens: 32,
           timeoutMs: (o.timeoutMs !== undefined && o.timeoutMs !== null && o.timeoutMs !== "") ? o.timeoutMs : 20000
         }
@@ -1009,7 +1007,7 @@
         {
           fetchImpl: p.fetchImpl,
           signal: p.signal,
-          temperature: p.temperature !== undefined ? p.temperature : 0.15,
+          temperature: p.temperature,
           maxTokens: p.maxTokens,
           timeoutMs: (p.timeoutMs !== undefined && p.timeoutMs !== null && p.timeoutMs !== "") ? p.timeoutMs : 120000
         }
@@ -1097,7 +1095,7 @@
         {
           fetchImpl: p.fetchImpl,
           signal: p.signal,
-          temperature: p.temperature !== undefined ? p.temperature : 0.25,
+          temperature: p.temperature,
           maxTokens: p.maxTokens,
           timeoutMs: (p.timeoutMs !== undefined && p.timeoutMs !== null && p.timeoutMs !== "") ? p.timeoutMs : 120000
         }

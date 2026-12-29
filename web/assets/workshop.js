@@ -76,7 +76,7 @@
     provider: "deepseek",
     protocol: "openai",
     baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
+    model: "deepseek-flash",
     apiKey: "",
     apiKeys: {},
     githubToken: "",
@@ -314,14 +314,25 @@
     return restoredAny;
   }
 
-  function applyTheme(theme) {
+  function applyThemeVisual(theme) {
     var next = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
-    cfg.theme = next;
     if (el("ws-theme-btn")) {
       el("ws-theme-btn").textContent = next === "dark" ? "浅色" : "深色";
     }
-    if (Core) Core.ConfigStore.save(cfg);
+  }
+
+  function applyTheme(theme) {
+    var next = theme === "light" ? "light" : "dark";
+    applyThemeVisual(next);
+    if (Core) {
+      var freshCfg = Core.ConfigStore.load();
+      freshCfg.theme = next;
+      freshCfg.activeWorkbench = cfg.activeWorkbench || activeWb;
+      cfg = Core.ConfigStore.save(freshCfg);
+    } else {
+      cfg.theme = next;
+    }
   }
 
   function resolveInitialUiMode() {
@@ -875,8 +886,13 @@
     if (el("ws-reuse-check")) el("ws-reuse-check").disabled = false;
 
     activeWb = nextWb;
-    cfg.activeWorkbench = nextWb;
-    if (Core) Core.ConfigStore.save(cfg);
+    if (Core) {
+      var freshCfg = Core.ConfigStore.load();
+      freshCfg.theme = cfg.theme;
+      freshCfg.activeWorkbench = nextWb;
+      cfg = Core.ConfigStore.save(freshCfg);
+      updateAiIndicator();
+    }
 
     document.querySelectorAll("#ws-wb-switcher .wb-btn").forEach(function (btn) {
       var on = btn.getAttribute("data-wb") === nextWb;
@@ -1070,22 +1086,26 @@
     });
   }
 
-  function renderPresetPills() {
+  var formProviderId = cfg.provider || "deepseek";
+  var formApiKeys = Object.assign({}, cfg.apiKeys || {});
+
+  function renderPresetPills(providerId) {
     if (!Core) return;
+    var activeId = providerId || formProviderId || cfg.provider;
     el("cfg-presets").innerHTML = Core.PROVIDER_PRESETS.map(function (p) {
-      var active = p.id === cfg.provider;
+      var active = p.id === activeId;
       var on = active ? " active" : "";
       return '<button type="button" class="preset-pill' + on + '" data-preset="' + esc(p.id) + '" aria-pressed="' + (active ? "true" : "false") + '">' + esc(p.label) + '</button>';
     }).join("");
-    var cur = Core.getPreset(cfg.provider);
+    var cur = Core.getPreset(activeId);
     el("cfg-preset-note").textContent = cur ? cur.note : "";
   }
 
   function syncConfigForm() {
-    renderPresetPills();
-    cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
-    var activeKey = cfg.apiKeys[cfg.provider] !== undefined ? cfg.apiKeys[cfg.provider] : (cfg.apiKey || "");
-    cfg.apiKey = activeKey;
+    formProviderId = cfg.provider || "deepseek";
+    formApiKeys = Object.assign({}, cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {});
+    var activeKey = formApiKeys[formProviderId] !== undefined ? formApiKeys[formProviderId] : (cfg.apiKey || "");
+    renderPresetPills(formProviderId);
     el("cfg-base-url").value = cfg.baseUrl || "";
     el("cfg-model").value = cfg.model || "";
     el("cfg-api-key").value = activeKey;
@@ -1094,22 +1114,28 @@
   }
 
   function readConfigForm() {
-    var preset = Core ? Core.getPreset(cfg.provider) : null;
-    cfg.protocol = (preset && preset.protocol) || cfg.protocol || "openai";
-    cfg.baseUrl = el("cfg-base-url").value.trim();
-    cfg.model = el("cfg-model").value.trim();
-    cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
-    cfg.apiKey = el("cfg-api-key").value.trim();
-    if (cfg.provider) {
-      if (cfg.apiKey) {
-        cfg.apiKeys[cfg.provider] = cfg.apiKey;
+    var preset = Core ? Core.getPreset(formProviderId) : null;
+    var keys = Object.assign({}, formApiKeys);
+    var nextCfg = {};
+    if (cfg) {
+      Object.keys(cfg).forEach(function (k) { nextCfg[k] = cfg[k]; });
+    }
+    nextCfg.provider = formProviderId || nextCfg.provider || "deepseek";
+    nextCfg.protocol = (preset && preset.protocol) || nextCfg.protocol || "openai";
+    nextCfg.baseUrl = el("cfg-base-url").value.trim();
+    nextCfg.model = el("cfg-model").value.trim();
+    nextCfg.apiKey = el("cfg-api-key").value.trim();
+    if (nextCfg.provider) {
+      if (nextCfg.apiKey) {
+        keys[nextCfg.provider] = nextCfg.apiKey;
       } else {
-        delete cfg.apiKeys[cfg.provider];
+        delete keys[nextCfg.provider];
       }
     }
-    cfg.githubToken = el("cfg-github-token").value.trim();
-    cfg.sessionOnly = Boolean(el("cfg-session-only").checked);
-    return cfg;
+    nextCfg.apiKeys = keys;
+    nextCfg.githubToken = el("cfg-github-token").value.trim();
+    nextCfg.sessionOnly = Boolean(el("cfg-session-only").checked);
+    return nextCfg;
   }
 
   function renderBridgeSnippets() {
@@ -2118,25 +2144,23 @@
 
     var presetBtn = e.target.closest ? e.target.closest("[data-preset]") : null;
     if (presetBtn && Core) {
-      cfg.apiKeys = cfg.apiKeys && typeof cfg.apiKeys === "object" ? cfg.apiKeys : {};
       var currentInputKey = el("cfg-api-key") ? el("cfg-api-key").value.trim() : "";
-      if (cfg.provider) {
+      formApiKeys = Object.assign({}, formApiKeys);
+      if (formProviderId) {
         if (currentInputKey) {
-          cfg.apiKeys[cfg.provider] = currentInputKey;
+          formApiKeys[formProviderId] = currentInputKey;
         } else {
-          delete cfg.apiKeys[cfg.provider];
+          delete formApiKeys[formProviderId];
         }
       }
       var pid = presetBtn.getAttribute("data-preset");
       var preset = Core.getPreset(pid);
       if (!preset) return;
-      cfg.provider = preset.id;
-      cfg.protocol = preset.protocol;
-      cfg.baseUrl = preset.baseUrl;
-      cfg.model = preset.model;
-      cfg.apiKey = cfg.apiKeys[preset.id] || "";
-      syncConfigForm();
-      updateAiIndicator();
+      formProviderId = preset.id;
+      el("cfg-base-url").value = preset.baseUrl;
+      el("cfg-model").value = preset.model;
+      el("cfg-api-key").value = formApiKeys[preset.id] || "";
+      renderPresetPills(formProviderId);
       return;
     }
 
@@ -2566,8 +2590,8 @@
 
   el("cfg-save").addEventListener("click", function () {
     if (!Core) return;
-    readConfigForm();
-    cfg = Core.ConfigStore.save(cfg);
+    cfg = Core.ConfigStore.save(readConfigForm());
+    syncConfigForm();
     updateAiIndicator();
     var stEl = el("cfg-status");
     stEl.textContent = Core.ConfigStore.isReady(cfg)
@@ -2578,14 +2602,14 @@
 
   el("cfg-test").addEventListener("click", function () {
     if (!AiClient) return;
-    readConfigForm();
+    var testCfg = readConfigForm();
     var stEl = el("cfg-status");
     var btn = el("cfg-test");
     btn.disabled = true;
-    stEl.textContent = "正在发送连通性测试请求…";
+    stEl.textContent = "正在发送连通性测试请求（使用表单临时配置，不会自动保存密钥）…";
     stEl.className = "cfg-status";
 
-    AiClient.testConnection(cfg).then(function (res) {
+    AiClient.testConnection(testCfg).then(function (res) {
       if (res.ok) {
         stEl.textContent = "连接成功！延迟 " + res.latencyMs + " ms · 响应：" + (res.preview || "OK");
         stEl.className = "cfg-status ok";
@@ -2623,6 +2647,14 @@
         draftSaveTimer = null;
       }
       persistDraftForWb(activeWb);
+    });
+    window.addEventListener("storage", function (ev) {
+      if (!Core || !ev) return;
+      if (ev.key !== Core.ConfigStore.STORAGE_KEY && ev.key !== null) return;
+      cfg = Core.ConfigStore.load();
+      applyThemeVisual(cfg.theme || "dark");
+      updateAiIndicator();
+      if (el("ws-config-drawer") && !el("ws-config-drawer").hidden) syncConfigForm();
     });
   }
   applyTheme(cfg.theme || "dark");

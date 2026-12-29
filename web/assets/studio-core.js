@@ -731,7 +731,7 @@
       label: "DeepSeek",
       protocol: "openai",
       baseUrl: "https://api.deepseek.com/v1",
-      model: "deepseek-chat",
+      model: "deepseek-flash",
       requiresKey: true,
       note: "兼容 OpenAI 协议，性价比高，支持浏览器直连或本机代理。"
     },
@@ -740,7 +740,7 @@
       label: "OpenAI",
       protocol: "openai",
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      model: "gpt-5.4-mini",
       requiresKey: true,
       note: "标准 OpenAI Chat Completions 接口。"
     },
@@ -749,7 +749,7 @@
       label: "OpenRouter",
       protocol: "openai",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "anthropic/claude-3.5-sonnet",
+      model: "anthropic/claude-sonnet-5-6",
       requiresKey: true,
       note: "原生支持浏览器 CORS，一个 Key 切换 Claude / GPT / DeepSeek / Gemini。"
     },
@@ -758,7 +758,7 @@
       label: "Google Gemini",
       protocol: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.8-flash",
       requiresKey: true,
       note: "原生支持浏览器直连 Gemini generateContent API。"
     },
@@ -767,7 +767,7 @@
       label: "Anthropic Claude",
       protocol: "anthropic",
       baseUrl: "https://api.anthropic.com/v1",
-      model: "claude-3-5-sonnet-latest",
+      model: "claude-sonnet-5-6",
       requiresKey: true,
       note: "开启 anthropic-dangerous-direct-browser-access 请求头即可浏览器直连。"
     },
@@ -778,14 +778,14 @@
       baseUrl: "http://127.0.0.1:11434/v1",
       model: "qwen2.5-coder:7b",
       requiresKey: false,
-      note: "零 API 费用、完全离线隐私运行（需本机启动 Ollama 并允许本机源）。"
+      note: "零 API 费用、完全离线隐私运行。网页直连须允许跨域：请先将环境变量 OLLAMA_ORIGINS=https://1-dcjiang.github.io（本地文件打开可用 OLLAMA_ORIGINS=*）加入系统环境并重启 Ollama。"
     },
     {
       id: "custom",
       label: "自定义网关",
       protocol: "openai",
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4o-mini",
+      model: "gpt-5.4-mini",
       requiresKey: true,
       note: "适配硅基流动 / 火山方舟 / OneAPI / vLLM / LM Studio 等 OpenAI 兼容服务。"
     }
