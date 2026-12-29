@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     p_pack.add_argument("--out-dir", required=True, help="Output bundle directory")
     p_pack.add_argument("--hosts", default="", help="Comma-separated host slugs (empty = all 54 hosts)")
     p_pack.add_argument("--no-zip", action="store_true", help="Skip creating .zip and SHA256SUMS")
+    p_pack.add_argument("--strict", action="store_true", help="Fail if any host budget or guardrail overflows")
+    p_pack.add_argument("--json", action="store_true", help="Output JSON report")
 
     args = parser.parse_args(argv)
 
@@ -87,11 +89,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "check":
+            fixed: list[str] = []
             if args.fix:
                 fixed = auto_fix_skill(args.target)
                 if fixed and not args.json:
                     print("AUTO-FIX: " + ", ".join(fixed))
             report = check_skill(args.target, strict=args.strict)
+            if args.fix:
+                report["auto_fix_actions"] = fixed
             if args.json:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
             else:
@@ -115,11 +120,39 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "pack":
             hosts = [h.strip() for h in args.hosts.split(",") if h.strip()] or None
             out = write_skill_bundle(args.target, args.out_dir, hosts=hosts, make_zip=not args.no_zip)
-            print(
-                f"OK  packed {out['manifest']['skill']} for {out['manifest']['host_count']} hosts -> {out['out_dir']}"
-            )
-            return 0
-    except ValueError as exc:
+            bad_entries = [
+                e for e in out["manifest"]["entries"]
+                if not e["budget"]["ok"] or e.get("guardrail_overflow")
+            ]
+            ok = len(bad_entries) == 0 if args.strict else True
+            if args.json:
+                payload = {
+                    **out,
+                    "ok": ok,
+                    "strict": args.strict,
+                    "budget_failures": [
+                        {
+                            "host": e["host"],
+                            "used": e["budget"]["used"],
+                            "limit": e["budget"]["limit"],
+                            "guardrail_overflow": bool(e.get("guardrail_overflow")),
+                        }
+                        for e in bad_entries
+                    ],
+                }
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                status = "FAIL" if (args.strict and bad_entries) else ("WARN" if bad_entries else "OK")
+                print(
+                    f"{status}  packed {out['manifest']['skill']} for {out['manifest']['host_count']} hosts -> {out['out_dir']}"
+                )
+                for e in bad_entries:
+                    reason = "guardrail_overflow" if e.get("guardrail_overflow") else "over_budget"
+                    print(
+                        f"  WARNING [{reason}] {e['host']}: {e['budget']['used']}/{e['budget']['limit']} {e['budget']['unit']}"
+                    )
+            return 1 if (args.strict and bad_entries) else 0
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 

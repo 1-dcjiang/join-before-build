@@ -5,7 +5,7 @@ Inspired by neko-plugin-workshop's 7-step sandbox:
   2. layout_check        — top-level SKILL.md & single-level DSH/Agent Skills layout
   3. frontmatter_budget  — structured checker across DSH/Claude/Cursor/ChatGPT constraints
   4. safety_scan         — secrets, prompt-injection, risky shell/network/fs triggers (`needs_confirm`)
-  5. dry_compile         — compile to representative A/B/C/D hosts in an isolated temp sandbox
+  5. dry_compile         — compile to representative A/B/C/D hosts in an in-memory sandbox
   6. artifact_verify     — verify every compiled artifact's UTF-8, non-empty bytes, and sha256
   7. script_smoke        — AST-parse bundled Python scripts (never executes untrusted code on host)
 
@@ -15,15 +15,17 @@ Returns step-by-step progress, owner diagnosis (`谁能修`), and sanitized AI-f
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from workshop.checker import build_ai_fix_brief, check_skill
+from workshop.checker import _resolve_skill_entry, build_ai_fix_brief, check_skill, iter_skill_files
 from workshop.packager import compile_generic_skill
 
 DEFAULT_SANDBOX_HOSTS = ["deepseek-harness", "claude-code", "codex", "cursor", "chatgpt", "dify"]
+CAPABILITY_SCAN_EXTENSIONS = frozenset({".py", ".js", ".ts", ".sh", ".ps1"})
 
 CAPABILITY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("network_access", re.compile(r"\b(urllib|requests|httpx|aiohttp|curl|wget|fetch)\b")),
@@ -39,9 +41,7 @@ def run_sandbox(
     hosts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run the 7-step dry-run verification pipeline without executing untrusted scripts."""
-    resolved = Path(target).resolve()
-    skill_root = resolved.parent if resolved.is_file() else resolved
-    skill_md = resolved if resolved.is_file() else (resolved / "SKILL.md")
+    skill_root, skill_md = _resolve_skill_entry(Path(target))
     target_hosts = hosts or list(DEFAULT_SANDBOX_HOSTS)
     steps: list[dict[str, Any]] = []
 
@@ -61,11 +61,12 @@ def run_sandbox(
 
     # Step 2: layout_check
     has_skill_md = skill_md.is_file()
-    nested = (
-        [p.relative_to(skill_root).as_posix() for p in skill_root.rglob("SKILL.md") if p.resolve() != skill_md.resolve()]
-        if skill_root.is_dir()
-        else []
-    )
+    walked_files = iter_skill_files(skill_root)
+    nested = [
+        p.relative_to(skill_root).as_posix()
+        for p in walked_files
+        if p.name == "SKILL.md" and p.resolve() != skill_md.resolve()
+    ]
     layout_status = "fail" if not has_skill_md else ("warn" if nested else "pass")
     steps.append(
         {
@@ -98,12 +99,13 @@ def run_sandbox(
 
     # Step 4: safety_scan (hardcoded secrets, risky commands, capability confirmation flags)
     capabilities: list[str] = []
-    if skill_root.is_dir():
-        for py in sorted(skill_root.rglob("*.py")):
-            src = py.read_text(encoding="utf-8", errors="replace")
-            for cap_name, rx in CAPABILITY_PATTERNS:
-                if rx.search(src) and cap_name not in capabilities:
-                    capabilities.append(cap_name)
+    for script_path in walked_files:
+        if script_path.suffix.lower() not in CAPABILITY_SCAN_EXTENSIONS:
+            continue
+        src = script_path.read_text(encoding="utf-8", errors="replace")
+        for cap_name, rx in CAPABILITY_PATTERNS:
+            if rx.search(src) and cap_name not in capabilities:
+                capabilities.append(cap_name)
     sec_errors = [i for i in check_report["issues"] if i["code"] == "HARDCODED_SECRET"]
     sec_warns = [i for i in check_report["issues"] if i["code"] in {"RISKY_SHELL_COMMAND", "PROMPT_INJECTION_PHRASE"}]
     if sec_errors:
@@ -139,7 +141,7 @@ def run_sandbox(
         {
             "step": 5,
             "id": "dry_compile",
-            "label": "多宿主沙箱试编译",
+            "label": "内存沙箱试编译",
             "status": "pass" if compiled is not None else "fail",
             "owner": "author" if has_skill_md else "host",
             "detail": (
@@ -152,11 +154,30 @@ def run_sandbox(
 
     # Step 6: artifact_verify
     over_budget: list[str] = []
+    integrity_errors: list[str] = []
     if compiled is not None:
+        compiled_files = compiled.get("files") or {}
         for entry in compiled["manifest"]["entries"]:
             if not entry["budget"]["ok"]:
                 over_budget.append(f"{entry['host']}({entry['budget']['used']}>{entry['budget']['limit']})")
-    art_status = "fail" if (compiled is None or over_budget) else "pass"
+            rel_path = entry["path"]
+            raw = compiled_files.get(rel_path)
+            if not isinstance(raw, (bytes, bytearray)) or len(raw) == 0:
+                integrity_errors.append(f"{rel_path}: missing or empty bytes")
+                continue
+            try:
+                bytes(raw).decode("utf-8")
+            except UnicodeDecodeError:
+                integrity_errors.append(f"{rel_path}: invalid UTF-8")
+                continue
+            if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
+                integrity_errors.append(f"{rel_path}: sha256 mismatch")
+    art_status = "fail" if (compiled is None or over_budget or integrity_errors) else "pass"
+    art_failures: list[str] = []
+    if over_budget:
+        art_failures.append(f"over budget: {', '.join(over_budget)}")
+    if integrity_errors:
+        art_failures.append(f"integrity errors: {', '.join(integrity_errors)}")
     steps.append(
         {
             "step": 6,
@@ -167,13 +188,13 @@ def run_sandbox(
             "detail": (
                 "all compiled artifacts within budget & sha256 verified"
                 if art_status == "pass"
-                else (f"over budget: {', '.join(over_budget)}" if over_budget else "no compiled artifacts")
+                else ("; ".join(art_failures) if art_failures else "no compiled artifacts")
             ),
         }
     )
 
     # Step 7: script_smoke (syntax AST parse only — never execute third-party code on host!)
-    py_files = sorted(skill_root.rglob("*.py")) if skill_root.is_dir() else []
+    py_files = [p for p in walked_files if p.suffix.lower() == ".py"]
     syntax_errors: list[str] = []
     for py in py_files:
         try:
@@ -184,7 +205,7 @@ def run_sandbox(
         {
             "step": 7,
             "id": "script_smoke",
-            "label": "脚本语法干装载检查（不执行代码）",
+            "label": "静态语法检查（AST 解析，不执行第三方代码）",
             "status": "fail" if syntax_errors else "pass",
             "owner": "author",
             "detail": (
@@ -205,7 +226,7 @@ def run_sandbox(
         "target_hosts": target_hosts,
         "steps": steps,
         "failed_count": len(failed_steps),
-        "needs_confirmation": bool(capabilities),
+        "needs_confirmation": safety_status == "needs_confirm",
         "who_can_fix": sorted({s["owner"] for s in failed_steps}) if failed_steps else [],
         "check_report": check_report,
         "ai_fix_brief": build_ai_fix_brief(check_report),

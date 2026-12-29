@@ -15,14 +15,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from compiler.budgets import BudgetOverflowError, apply_budget, join_sections
+from compiler.budgets import BudgetOverflowError, apply_budget, join_sections, measure_units
 from compiler.canonical import (
     ROOT,
     CanonicalSources,
-    block_hash,
-    extract_invariants_inner,
     load_canonical,
     sha256_bytes,
+    verify_invariants_intact,
 )
 from compiler.manifest import (
     build_manifest,
@@ -74,11 +73,7 @@ def _default_budget(host: dict) -> dict:
 
 
 def _verify_invariants_intact(text: str, expected_digest: str) -> None:
-    inner = extract_invariants_inner(text)
-    actual_digest = f"sha256:{block_hash(inner)}"
-    if actual_digest != expected_digest:
-        msg = f"invariants digest mismatch: got {actual_digest}, expected {expected_digest}"
-        raise ValueError(msg)
+    verify_invariants_intact(text, expected_digest)
 
 
 def compile_host(host: dict, sources: CanonicalSources) -> CompiledHost:
@@ -106,20 +101,40 @@ def compile_host(host: dict, sources: CanonicalSources) -> CompiledHost:
         error = str(exc)
         effective_class = "C"
         effective_variant = "chat_prompt"
-        fallback_host = {**host, "class": "C", "variant": "chat_prompt", "lang": "zh"}
+        fallback_field = (
+            "custom_instructions"
+            if budget_cfg["field"] == "description"
+            else budget_cfg["field"]
+        )
+        fallback_host = {
+            **host,
+            "class": "C",
+            "variant": "chat_prompt",
+            "lang": "zh",
+            "budget": {
+                "unit": budget_cfg["unit"],
+                "field": fallback_field,
+                "limit": int(budget_cfg["limit"]),
+            },
+        }
         rendered = chat_prompt.render(fallback_host, sources)
         fallback_text = join_sections(rendered.sections)
+        fallback_used = measure_units(fallback_text, budget_cfg["unit"])
         budget_res = apply_budget(
             slug,
             rendered.sections,
             {
                 "unit": budget_cfg["unit"],
-                "field": budget_cfg["field"],
-                "limit": max(int(budget_cfg["limit"]), len(fallback_text)),
+                "field": fallback_field,
+                "limit": max(int(budget_cfg["limit"]), fallback_used),
             },
         )
 
     _verify_invariants_intact(budget_res.text, rendered.invariants_digest)
+
+    if effective_variant in {"skill_dir", "cursor_mdc"} and rendered.frontmatter_valid is False:
+        fm_err = f"{slug}: invalid {effective_variant} frontmatter"
+        error = f"{error}; {fm_err}" if error else fm_err
 
     primary_rel = f"{slug}/{rendered.primary_relpath}"
     primary_bytes = budget_res.text.encode("utf-8")

@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+import re
+
 from compiler.canonical import CanonicalSources
 from compiler.renderers import RenderedArtifact
 from compiler.renderers._common import standard_en_sections
 
+_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
 
 def _target_relpath(target: str) -> str:
-    cleaned = target.strip().lstrip("/")
-    if not cleaned or cleaned.endswith("/") or "*" in cleaned:
+    raw = target.strip()
+    if (
+        "\0" in raw
+        or "\\" in raw
+        or ":" in raw
+        or raw.startswith("/")
+        or ".." in raw.split("/")
+    ):
+        raise ValueError(f"Unsafe agents_md target path: {target!r}")
+    if not raw or raw.endswith("/") or "*" in raw or "→" in raw or any(c.isspace() for c in raw):
         return "AGENTS.md"
-    return cleaned
+    parts = raw.split("/")
+    if any(not part or part == "." or not _SEGMENT_RE.fullmatch(part) for part in parts):
+        raise ValueError(f"Invalid agents_md target path: {target!r}")
+    return "/".join(parts)
 
 
 def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:

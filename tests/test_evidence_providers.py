@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import shutil
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest.mock import patch
 
 from server.cache import DiskCache
 from server.providers.github import (
@@ -565,6 +568,79 @@ class TestEvidenceProvidersAndScoring(unittest.TestCase):
             f"<!-- RBB:VERDICT:JSON {json.dumps(record, ensure_ascii=False)} -->\n"
         )
         self.assertEqual(extract_verdict_from_markdown(browser_md), record)
+
+    def test_license_expression_and_fail_closed_cases(self):
+        self.assertEqual(assess_license("mit").score, 2)
+        self.assertEqual(assess_license("mit").spdx, "MIT")
+        self.assertEqual(assess_license("MIT OR Apache-2.0").score, 2)
+        self.assertEqual(assess_license("MIT AND AGPL-3.0").score, 0)
+        self.assertEqual(assess_license("Apache-2.0 WITH LLVM-exception").score, 2)
+        self.assertEqual(assess_license("GPL-3.0+").score, 1)
+        self.assertEqual(assess_license("UNLICENSED").score, 0)
+        self.assertEqual(assess_license("   ").score, 0)
+        self.assertEqual(assess_license("SSPL-1.0").score, 0)
+        self.assertEqual(assess_license("BSL-1.1").score, 0)
+        self.assertEqual(assess_license("BUSL-1.1").score, 0)
+        self.assertEqual(assess_license("CC-BY-NC-4.0").score, 0)
+        self.assertNotEqual(
+            assess_license("NONE").obligation,
+            assess_license("NOASSERTION").obligation,
+        )
+
+    def test_packages_validation_http_degradation_and_pypi_classifiers(self):
+        from server.providers.packages import _fetch_json, search_crates
+
+        for bad_name in ("..", ".", "-bad", "foo/bar"):
+            pkg, err = lookup_pypi(bad_name)
+            self.assertIsNone(pkg)
+            self.assertEqual(err, "invalid_package_name")
+
+        with patch("urllib.request.urlopen", side_effect=http.client.RemoteDisconnected("closed")):
+            data, err = _fetch_json("https://pypi.org/pypi/requests/json")
+            self.assertIsNone(data)
+            self.assertEqual(err, "network_error(RemoteDisconnected)")
+
+        http_429 = urllib.error.HTTPError("https://pypi.org/pypi/x/json", 429, "Too Many Requests", {}, None)
+        with patch("urllib.request.urlopen", side_effect=http_429):
+            data429, err429 = _fetch_json("https://pypi.org/pypi/x/json")
+            self.assertIsNone(data429)
+            self.assertEqual(err429, "rate_limited(http 429)")
+
+        pypi_unknown, err_unk = lookup_pypi(
+            "demo-pkg",
+            fetcher=lambda _u: (
+                {
+                    "info": {
+                        "name": "demo-pkg",
+                        "version": "1.2.3",
+                        "license": "UNKNOWN",
+                        "classifiers": ["License :: OSI Approved :: MIT License"],
+                        "project_urls": {"source": "https://github.com/acme/demo-pkg"},
+                    }
+                },
+                None,
+            ),
+        )
+        self.assertIsNone(err_unk)
+        assert pypi_unknown is not None
+        self.assertEqual(pypi_unknown["license"], "MIT")
+        self.assertEqual(pypi_unknown["url"], "https://github.com/acme/demo-pkg")
+
+        pypi_no_cls, _ = lookup_pypi(
+            "no-cls-pkg",
+            fetcher=lambda _u: ({"info": {"name": "no-cls-pkg", "version": "0.1", "license": "UNKNOWN"}}, None),
+        )
+        assert pypi_no_cls is not None
+        self.assertEqual(pypi_no_cls["license"], "unavailable")
+
+        self.assertEqual(search_npm("   "), ([], None))
+        self.assertEqual(search_crates("   "), ([], None))
+
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_ttl0_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        zero_cache = DiskCache(tmp, ttl_seconds=0)
+        zero_cache.set("ns", "k", {"ok": True})
+        self.assertIsNone(zero_cache.get("ns", "k"))
 
 
 if __name__ == "__main__":

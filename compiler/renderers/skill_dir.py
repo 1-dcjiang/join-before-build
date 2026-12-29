@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from compiler.budgets import RenderSection
-from compiler.canonical import CanonicalSources, parse_frontmatter
+from compiler.canonical import CanonicalSources, SKILL_USER_SCRIPTS, parse_frontmatter
 from compiler.renderers import RenderedArtifact
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -28,7 +28,8 @@ def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     for name, content in sources.references.items():
         extra_files[f"skill/references/{name}"] = content
     for name, content in sources.scripts.items():
-        extra_files[f"skill/scripts/{name}"] = content
+        if name in SKILL_USER_SCRIPTS:
+            extra_files[f"skill/scripts/{name}"] = content
 
     return RenderedArtifact(
         primary_relpath="skill/SKILL.md",
