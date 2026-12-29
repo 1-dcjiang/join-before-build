@@ -379,5 +379,74 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
             self.assertFalse((stage_web / "evidence-handoff.md").exists())
 
 
+class TestHostPageDelegationPR72(unittest.TestCase):
+    def test_host_page_click_not_swallowed_by_body_ui_mode(self):
+        script = f"""
+const fs = require('fs'); const vm = require('vm');
+const bodyAttrs = {{}};
+const bodyNode = {{
+  setAttribute(k, v) {{ bodyAttrs[k] = String(v); }},
+  getAttribute(k) {{ return bodyAttrs[k] || ''; }}
+}};
+const els = {{}};
+function getEl(id) {{
+  if (!els[id]) {{
+    const a = {{}};
+    els[id] = {{ id, innerHTML: '', textContent: '', value: '', checked: false, style: {{}},
+      classList: {{ add() {{}}, remove() {{}}, toggle() {{}} }},
+      setAttribute(k, v) {{ a[k] = String(v); }},
+      getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(a, k) ? a[k] : null; }},
+      addEventListener() {{}}, click() {{}} }};
+  }}
+  return els[id];
+}}
+const docLs = {{}};
+let downloadedName = '';
+const ctx = {{
+  URL, TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout: () => {{}}, clearTimeout,
+  location: {{ search: '' }}, navigator: {{}},
+  localStorage: {{ getItem: () => 'detail', setItem() {{}} }},
+  document: {{
+    body: bodyNode,
+    getElementById: getEl,
+    querySelectorAll: () => [],
+    createElement: () => ({{ style: {{}}, setAttribute() {{}}, click() {{}}, classList: {{ add() {{}}, remove() {{}} }} }}),
+    addEventListener: (ev, fn) => {{ docLs[ev] = fn; }}
+  }}
+}};
+ctx.window = ctx; ctx.globalThis = ctx;
+vm.runInNewContext(fs.readFileSync({json.dumps(str(ASSETS / 'studio-core.js'))}, 'utf8'), ctx);
+ctx.RBBStudioCore.createZipBlob = () => ({{}});
+ctx.RBBStudioCore.downloadBlob = (name) => {{ downloadedName = name; }};
+ctx.HOSTS = [
+  {{ slug: 'claude-code', name: 'Claude Code', class: 'A', variant: 'skill_dir', target: 't', paths: {{}}, budget: {{ limit: 500, field: 'description' }} }},
+  {{ slug: 'agents-md', name: 'Agents', class: 'B', variant: 'agents_md', target: 'AGENTS.md', paths: {{ mac: '<repo>/AGENTS.md' }}, budget: {{ limit: 5000, field: 'file' }} }}
+];
+// Provide HOSTS before app.js runs (app.js reads global HOSTS on load)
+vm.runInNewContext(fs.readFileSync({json.dumps(str(ASSETS / 'app.js'))}, 'utf8'), ctx);
+
+function makeChain(attrs) {{
+  return {{
+    closest(sel) {{
+      // Walk ancestors: body matches ONLY unscoped [data-ui-mode] selector
+      if (sel === '[data-ui-mode], [data-switch-ui-mode]') return bodyNode;
+      if (sel === '#ui-mode-switch [data-ui-mode], [data-switch-ui-mode]') return null;
+      if (Object.prototype.hasOwnProperty.call(attrs, 'match-' + sel)) return attrs['match-' + sel];
+      return null;
+    }}
+  }};
+}}
+docLs.click({{ target: makeChain({{ 'match-.host-item': {{ getAttribute: () => 'agents-md' }} }}) }});
+const activeHtml = getEl('install-card').innerHTML;
+const activeAfterSelect = activeHtml.includes('agents-md-rbb-pack.zip') || activeHtml.includes('AGENTS.md');
+const zipTarget = {{ getAttribute: () => null, setAttribute() {{}}, textContent: '下载', classList: {{ add() {{}}, remove() {{}} }} }};
+docLs.click({{ target: makeChain({{ "match-[data-action='download-zip'], #download-host-zip": zipTarget }}) }});
+process.stdout.write(JSON.stringify({{ activeAfterSelect, downloadedName }}));
+"""
+        res = run_node_json(script)
+        self.assertTrue(res["activeAfterSelect"])
+        self.assertEqual(res["downloadedName"], "agents-md-rbb-pack.zip")
+
+
 if __name__ == "__main__":
     unittest.main()

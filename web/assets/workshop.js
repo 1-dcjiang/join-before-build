@@ -1067,7 +1067,10 @@
     var list = drawer.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]");
     var out = [];
     for (var i = 0; i < list.length; i++) {
-      if (!list[i].hidden) out.push(list[i]);
+      var node = list[i];
+      if (node.hidden) continue;
+      if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) continue;
+      out.push(node);
     }
     return out;
   }
