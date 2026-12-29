@@ -749,7 +749,7 @@
       label: "OpenRouter",
       protocol: "openai",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "anthropic/claude-sonnet-5-6",
+      model: "anthropic/claude-sonnet-5.6",
       requiresKey: true,
       note: "原生支持浏览器 CORS，一个 Key 切换 Claude / GPT / DeepSeek / Gemini。"
     },

@@ -1871,7 +1871,7 @@ class TestWebContract(unittest.TestCase):
         self.assertEqual(res["storedMode"], "detail")
         self.assertNotIn("javascript:", res["installHtml"])
         self.assertIn("PowerShell", res["installHtml"])
-        self.assertIn("Copy-Item -Recurse -Force", res["installHtml"])
+        self.assertIn("Copy-Item -Recurse -Confirm", res["installHtml"])
         self.assertIn("超过 180 天待复核", res["installHtml"])
         self.assertIn("chatgpt", res["classCListHtml"])
         self.assertNotIn("claude-code", res["classCListHtml"])

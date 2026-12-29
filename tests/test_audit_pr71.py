@@ -103,7 +103,7 @@ const mockFetch = async (url, opts) => {{
         self.assertEqual(res["presetModels"]["openai"], "gpt-5.4-mini")
         self.assertEqual(res["presetModels"]["anthropic"], "claude-sonnet-5-6")
         self.assertEqual(res["presetModels"]["gemini"], "gemini-3.8-flash")
-        self.assertEqual(res["presetModels"]["openrouter"], "anthropic/claude-sonnet-5-6")
+        self.assertEqual(res["presetModels"]["openrouter"], "anthropic/claude-sonnet-5.6")
         self.assertEqual(res["antModel"], "claude-sonnet-5-6")
         self.assertFalse(res["openaiHasTemp"])
         self.assertFalse(res["antHasTemp"])
@@ -177,7 +177,8 @@ process.stdout.write(JSON.stringify(out));
             elif info["variant"] == "skill_dir":
                 self.assertIn("unzip", info["posix"], slug)
                 self.assertIn("Expand-Archive", info["win"], slug)
-                self.assertIn("Copy-Item -Recurse -Force", info["win"], slug)
+                self.assertIn("Copy-Item -Recurse -Confirm", info["win"], slug)
+                self.assertNotIn("Copy-Item -Recurse -Force", info["win"], slug)
 
         idx_html = (WEB / "index.html").read_text(encoding="utf-8")
         self.assertIn("https://github.com/1-dcjiang/reuse-before-build", idx_html)
@@ -188,18 +189,23 @@ process.stdout.write(JSON.stringify(out));
         cmds = self._get_all_commands()["agents-md"]
         with tempfile.TemporaryDirectory(prefix="rbb_ps_append_") as tmp:
             t = Path(tmp)
-            with zipfile.ZipFile(t / "agents-md-rbb-pack.zip", "w") as zf:
+            downloads = t / "Downloads"
+            downloads.mkdir()
+            with zipfile.ZipFile(downloads / "agents-md-rbb-pack.zip", "w") as zf:
                 zf.writestr("AGENTS.md", "\nNEW_RBB_RULE_LINE\n")
                 zf.writestr("INSTALL.txt", "info\n")
             target = t / "AGENTS.md"
             target.write_text("USER_EXISTING_LINE\n", encoding="utf-8")
+            ps_env = {k: v for k, v in os.environ.items() if k.upper() not in ("PSMODULEPATH", "HOME", "USERPROFILE")}
+            ps_env["USERPROFILE"] = str(t)
+            ps_env["HOME"] = str(t)
             ps = subprocess.run(
                 [
                     "powershell.exe", "-NoProfile", "-NonInteractive",
                     "-ExecutionPolicy", "Bypass", "-Command", cmds["win"],
                 ],
                 cwd=str(t),
-                env={k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'},
+                env=ps_env,
                 capture_output=True,
                 text=True,
                 timeout=30,
