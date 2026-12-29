@@ -967,6 +967,181 @@ class TestWebContract(unittest.TestCase):
         self.assertIn("errors=0", res["checkFallbackHtml"])
         self.assertNotIn("errors=undefined", res["checkFallbackHtml"])
 
+    def test_audit_fixes_studio_core_wb_plugin_and_compare(self):
+        core_path = WEB_DIR / "assets" / "studio-core.js"
+        plug_path = WEB_DIR / "assets" / "wb-plugin.js"
+        hosts_path = WEB_DIR / "assets" / "hosts.js"
+        cmp_path = WEB_DIR / "assets" / "compare.js"
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+
+        script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const ctx = { TextEncoder, Uint8Array, Uint32Array, DataView, Blob };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(core_path))}, 'utf8'), ctx);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(plug_path))}, 'utf8'), ctx);\n"
+            "const C = ctx.RBBStudioCore;\n"
+            "const P = ctx.RBBPluginWorkbench;\n"
+            "\n"
+            "// 1. studio-core.js Zip Slip guard\n"
+            "const unsafeZipBytes = Array.from(C.createZipBytes({\n"
+            "  'demo/../../evil.txt': 'pwn',\n"
+            "  '../outside.txt': 'pwn',\n"
+            "  'C:\\\\Windows\\\\evil.txt': 'pwn',\n"
+            "  'bad\\0name.txt': 'pwn',\n"
+            "  './dot.txt': 'pwn',\n"
+            "  '/leading/ok.txt': 'hello'\n"
+            "}));\n"
+            "\n"
+            "// 2. wb-plugin.js audit fixes\n"
+            "const nullMcp = P.lint({ 'mcp.config.json': 'null', 'server.py': 'print(1)' }, { archetype: 'mcp-plugin', strict: true });\n"
+            "const arrMcp = P.lint({ 'mcp.config.json': JSON.stringify({ mcpServers: ['bad'] }), 'server.py': 'print(1)' }, { archetype: 'mcp-plugin', strict: true });\n"
+            "const nullObs = P.lint({ 'manifest.json': 'false', 'main.js': 'module.exports = {};' }, { archetype: 'obsidian-plugin', strict: true });\n"
+            "const nullMv3 = P.lint({ 'manifest.json': '0' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const nullPkg = P.lint({ 'package.json': '[]', 'extension.js': 'exports.activate = () => {};' }, { archetype: 'vscode-extension', strict: true });\n"
+            "const nullOa = P.lint({ 'openapi.json': 'null' }, { archetype: 'dify-coze-tool', strict: true });\n"
+            "const emptyDshFm = P.lint({ 'SKILL.md': '---\\nname:\\ndescription:\\n---\\n# hi\\n', 'scripts/main.py': 'print(1)' }, { archetype: 'dsh-plugin', strict: true });\n"
+            "const emptyEntryDsh = P.lint({ 'SKILL.md': '---\\nname: ok-skill\\ndescription: valid desc\\n---\\n# ok\\n', 'scripts/main.py': '   \\n' }, { archetype: 'dsh-plugin', strict: true });\n"
+            "const multiGoal = P.scaffold({ name: 'yaml-guard', archetype: 'dsh-plugin', goal: 'Line one: detail #1\\nname: injected-evil\\nsecond line' });\n"
+            "const multiGoalLint = P.lint(multiGoal.files, { strict: true });\n"
+            "const regexExecOk = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'ok', version: '1.0.0' }), 'popup.js': 'const m = /foo/.exec(\"bar\");' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const realExecFail = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'ok', version: '1.0.0' }), 'popup.js': 'exec(\"alert(1)\");' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const jsonSecretFail = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'ok', version: '1.0.0' }), 'config.json': '{\"API_KEY\": \"my_super_secret_token_999\"}' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const skProjFail = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'ok', version: '1.0.0' }), 'popup.js': 'const k = \"sk-proj-abcdefghijklmnopqrstuvwxyz1234\";' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const bomMcp = P.lint({ 'mcp.config.json': '\\uFEFF' + JSON.stringify({ mcpServers: { demo: { command: 'python', args: ['server.py'] } } }), 'server.py': '\\uFEFFprint(1)' }, { archetype: 'mcp-plugin', strict: true });\n"
+            "const arrManifestFix = P.autoFix({ 'manifest.json': '\\uFEFF[1, 2]\\n' }, { archetype: 'chrome-mv3' });\n"
+            "const lfNoCrlfFix = P.autoFix({ 'SKILL.md': '---\\nname: demo\\ndescription: ok\\n---\\n# hi' }, { archetype: 'dsh-plugin' });\n"
+            "const vscodeSc = P.scaffold({ name: 'My Ext', archetype: 'vscode-extension', goal: 'Test ext' });\n"
+            "const mcpSc = P.scaffold({ name: 'Safe Mcp', archetype: 'mcp-plugin', goal: 'Safe stdio' });\n"
+            "const sbDsh = P.runSandbox(multiGoal.files, { strict: true });\n"
+            "const inlineScriptMv3 = P.lint({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'ok', version: '1.0.0' }), 'popup.html': '<html><body><script>alert(1)</script></body></html>' }, { archetype: 'chrome-mv3', strict: true });\n"
+            "const plugZipKeys = Object.keys(P.buildZipFiles('safe-plug', { '../evil.txt': 'x', 'SKILL.md': 'ok' }));\n"
+            "\n"
+            "// 3. compare.js audit fixes\n"
+            "function runCompare(hostsOverride, previewsOverride, selectInit) {\n"
+            "  const els = {};\n"
+            "  const makeEl = (id) => {\n"
+            "    if (!els[id]) {\n"
+            "      const listeners = {};\n"
+            "      els[id] = {\n"
+            "        id, value: '', innerHTML: '', textContent: '', className: '',\n"
+            "        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },\n"
+            "        trigger: (ev) => (listeners[ev] || []).forEach(fn => fn())\n"
+            "      };\n"
+            "    }\n"
+            "    return els[id];\n"
+            "  };\n"
+            "  const cCtx = { document: { getElementById: makeEl } };\n"
+            "  cCtx.window = cCtx; cCtx.globalThis = cCtx;\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(hosts_path))}, 'utf8'), cCtx);\n"
+            "  if (hostsOverride !== undefined) cCtx.HOSTS = hostsOverride;\n"
+            "  if (previewsOverride !== undefined) cCtx.PREVIEWS = previewsOverride;\n"
+            f"  vm.runInNewContext(fs.readFileSync({json.dumps(str(cmp_path))}, 'utf8'), cCtx);\n"
+            "  if (selectInit) {\n"
+            "    els['select-left'].value = selectInit[0];\n"
+            "    els['select-right'].value = selectInit[1];\n"
+            "    els['select-left'].trigger('change');\n"
+            "  }\n"
+            "  return els;\n"
+            "}\n"
+            "const cmpBilingual = runCompare(undefined, undefined, ['claude-code', 'chatgpt']);\n"
+            "const cmpEmptyPreviews = runCompare(undefined, {}, ['claude-code', 'chatgpt']);\n"
+            "const cmpEmptyHosts = runCompare([], {}, null);\n"
+            "const xssHost = [{ slug: 'x\" onclick=\"alert(1)', name: \"a'\\\"<b>\", class: 'A\"', variant: 'v', target: 't', invariants_digest: 'sha256:bad' }];\n"
+            "const cmpXss = runCompare(xssHost, { 'x\" onclick=\"alert(1)': { wrap: ['w1', 'w2'], rules: ['r1'], tail: [] } }, null);\n"
+            "const padHosts = [\n"
+            "  { slug: 'h1', name: 'H1', class: 'A', variant: 'v', target: 't', invariants_digest: 'sha256:a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4' },\n"
+            "  { slug: 'h2', name: 'H2', class: 'B', variant: 'v', target: 't', invariants_digest: 'sha256:a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4' }\n"
+            "];\n"
+            "const cmpPad = runCompare(padHosts, {\n"
+            "  h1: { wrap: ['w1'], rules: ['r1'], tail: ['t1'] },\n"
+            "  h2: { wrap: ['w1', 'w2'], rules: ['r1'], tail: ['t1'] }\n"
+            "}, ['h1', 'h2']);\n"
+            "\n"
+            "process.stdout.write(JSON.stringify({\n"
+            "  unsafeZipBytes,\n"
+            "  nullMcpOk: nullMcp.ok,\n"
+            "  arrMcpOk: arrMcp.ok,\n"
+            "  nullObsOk: nullObs.ok,\n"
+            "  nullMv3Ok: nullMv3.ok,\n"
+            "  nullPkgOk: nullPkg.ok,\n"
+            "  nullOaOk: nullOa.ok,\n"
+            "  emptyDshFmCodes: emptyDshFm.issues.map(i => i.code),\n"
+            "  emptyEntryDshOk: emptyEntryDsh.ok,\n"
+            "  dshTargetPath: multiGoal.targetPath,\n"
+            "  multiGoalSkill: multiGoal.files['SKILL.md'],\n"
+            "  multiGoalLintOk: multiGoalLint.ok,\n"
+            "  regexExecOk: regexExecOk.ok,\n"
+            "  realExecCodes: realExecFail.issues.map(i => i.code),\n"
+            "  jsonSecretCodes: jsonSecretFail.issues.map(i => i.code),\n"
+            "  skProjCodes: skProjFail.issues.map(i => i.code),\n"
+            "  bomMcpOk: bomMcp.ok,\n"
+            "  arrManifestFixed: arrManifestFix.files['manifest.json'],\n"
+            "  lfNoCrlfActions: lfNoCrlfFix.actions,\n"
+            "  vscodePublisher: JSON.parse(vscodeSc.files['package.json']).publisher,\n"
+            "  mcpServerPy: mcpSc.files['server.py'],\n"
+            "  sbDshTargetPath: sbDsh.targetPath,\n"
+            "  inlineScriptCodes: inlineScriptMv3.issues.map(i => i.code),\n"
+            "  plugZipKeys,\n"
+            "  cmpBilingualText: cmpBilingual['diff-summary'].textContent,\n"
+            "  cmpBilingualClass: cmpBilingual['diff-summary'].className,\n"
+            "  cmpEmptyPreviewsClass: cmpEmptyPreviews['diff-summary'].className,\n"
+            "  cmpEmptyHostsText: cmpEmptyHosts['diff-summary'].textContent,\n"
+            "  cmpXssSelectHtml: cmpXss['select-left'].innerHTML,\n"
+            "  cmpXssHeadHtml: cmpXss['head-left'].innerHTML,\n"
+            "  cmpPadLeftHtml: cmpPad['body-left'].innerHTML\n"
+            "}));\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
+        res = json.loads(proc.stdout)
+
+        with zipfile.ZipFile(io.BytesIO(bytes(res["unsafeZipBytes"])), "r") as zf:
+            self.assertIsNone(zf.testzip())
+            self.assertEqual(zf.namelist(), ["leading/ok.txt"])
+
+        self.assertFalse(res["nullMcpOk"])
+        self.assertFalse(res["arrMcpOk"])
+        self.assertFalse(res["nullObsOk"])
+        self.assertFalse(res["nullMv3Ok"])
+        self.assertFalse(res["nullPkgOk"])
+        self.assertFalse(res["nullOaOk"])
+        self.assertIn("MISSING_SKILL_NAME", res["emptyDshFmCodes"])
+        self.assertIn("MISSING_SKILL_DESCRIPTION", res["emptyDshFmCodes"])
+        self.assertFalse(res["emptyEntryDshOk"])
+        self.assertEqual(res["dshTargetPath"], "~/.dsh/skills/yaml-guard/")
+        self.assertNotIn("\nname: injected-evil", res["multiGoalSkill"])
+        self.assertTrue(res["multiGoalLintOk"])
+        self.assertTrue(res["regexExecOk"])
+        self.assertIn("UNSAFE_EVAL", res["realExecCodes"])
+        self.assertIn("HARDCODED_SECRET", res["jsonSecretCodes"])
+        self.assertIn("HARDCODED_SECRET", res["skProjCodes"])
+        self.assertTrue(res["bomMcpOk"])
+        self.assertEqual(json.loads(res["arrManifestFixed"]), [1, 2])
+        self.assertEqual(res["lfNoCrlfActions"], [])
+        self.assertEqual(res["vscodePublisher"], "rbb-studio")
+        self.assertIn("-32700", res["mcpServerPy"])
+        self.assertIn("-32600", res["mcpServerPy"])
+        self.assertIn("-32603", res["mcpServerPy"])
+        self.assertIn('params.get("name") != TOOL_NAME', res["mcpServerPy"])
+        compile(res["mcpServerPy"], "server.py", "exec")
+        self.assertEqual(res["sbDshTargetPath"], "~/.dsh/skills/yaml-guard/")
+        self.assertIn("INLINE_SCRIPT_CSP", res["inlineScriptCodes"])
+        self.assertEqual(res["plugZipKeys"], ["safe-plug/SKILL.md"])
+
+        self.assertEqual(res["cmpBilingualText"], "规则语义一致（中 / 英权威双语版）")
+        self.assertEqual(res["cmpBilingualClass"], "tag ok")
+        self.assertNotIn("越界", res["cmpBilingualText"])
+        self.assertEqual(res["cmpEmptyPreviewsClass"], "tag warn")
+        self.assertEqual(res["cmpEmptyHostsText"], "暂无宿主数据")
+        self.assertIn("x&quot; onclick=&quot;alert(1)", res["cmpXssSelectHtml"])
+        self.assertIn("&#39;&quot;&lt;b&gt;", res["cmpXssHeadHtml"])
+        self.assertIn('class="ln diff pad"><span class="no"></span>', res["cmpPadLeftHtml"])
+        self.assertIn('<span class="no">2</span><span>r1</span>', res["cmpPadLeftHtml"])
+
 
 if __name__ == "__main__":
     unittest.main()
