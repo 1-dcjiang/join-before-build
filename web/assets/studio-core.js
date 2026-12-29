@@ -131,8 +131,29 @@
     return (c ^ 0xffffffff) >>> 0;
   }
 
+  function sanitizeZipPath(rawName) {
+    var raw = String(rawName == null ? "" : rawName);
+    if (!raw || raw.indexOf("\0") !== -1) return "";
+    var normalized = raw.replace(/\\/g, "/");
+    if (/^[A-Za-z]:/.test(normalized)) return "";
+    normalized = normalized.replace(/^\/+/, "");
+    if (!normalized) return "";
+    var parts = normalized.split("/");
+    var safe = [];
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i];
+      if (!seg) continue;
+      if (seg === "." || seg === ".." || seg.trim() === "." || seg.trim() === "..") {
+        return "";
+      }
+      safe.push(seg);
+    }
+    return safe.join("/");
+  }
+
   function createZipBytes(fileMap) {
     var keys = Object.keys(fileMap || {}).sort();
+    var seen = {};
     var localParts = [];
     var centralParts = [];
     var offset = 0;
@@ -141,8 +162,9 @@
     var utf8Flag = 0x0800;
 
     for (var i = 0; i < keys.length; i++) {
-      var rawName = keys[i].replace(/\\/g, "/").replace(/^\/+/, "");
-      if (!rawName) continue;
+      var rawName = sanitizeZipPath(keys[i]);
+      if (!rawName || Object.prototype.hasOwnProperty.call(seen, rawName)) continue;
+      seen[rawName] = true;
       var nameBytes = utf8Bytes(rawName);
       var dataBytes = utf8Bytes(fileMap[keys[i]]);
       var crc = crc32(dataBytes);
@@ -532,6 +554,7 @@
     utf8Bytes: utf8Bytes,
     sha256Hex: sha256Hex,
     crc32: crc32,
+    sanitizeZipPath: sanitizeZipPath,
     createZipBytes: createZipBytes,
     createZipBlob: createZipBlob,
     downloadBlob: downloadBlob,
