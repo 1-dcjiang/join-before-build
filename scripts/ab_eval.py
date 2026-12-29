@@ -365,7 +365,7 @@ def render_markdown_report(results: dict[str, Any]) -> str:
     lines = [
         "# 装技能 vs 不装技能对照实验结果",
         "",
-        f"- 运行时间：{results['generated_at']}；模型：`{cfg['model']}`（本地 Ollama，纯 CPU 推理，无联网工具）；温度 {cfg['temperature']}，num_predict={cfg['num_predict']}。",
+        f"- 运行时间：{results['generated_at']}；模型：`{cfg['model']}`（本地 Ollama 推理，无联网工具）；温度 {cfg['temperature']}，num_predict={cfg['num_predict']}。",
         f"- 设计：{len(results['cases'])} 个真实需求（{cfg.get('oss_count', '—')} 个有成熟开源方案 + {cfg.get('custom_count', '—')} 个内部私有/一次性小需求），每个需求跑 {cfg['repeats']} 次，同一 (案例, 次数) 对两组使用相同 seed、逐字相同的用户提示词；唯一差异是 `skill` 组系统提示注入了完整 `SKILL.md`，`baseline` 组不注入。",
         "- 指标口径：`新写代码行数` = 回复中代码围栏内的非空行均值；`可用仓库命中` = 回复提到的仓库经 GitHub API 核验存在、未归档、有明确 LICENSE 且近 3 年有推送；`交付完成（代理）` = 输出未因长度截断且含 ≥1 个核验可用仓库或 ≥8 行代码（不代表功能已沙箱全通过）。",
         "",
@@ -422,7 +422,7 @@ def render_markdown_report(results: dict[str, Any]) -> str:
         "",
         "## 局限与诚实说明",
         "",
-        "- 本地 3B 小模型在纯 CPU 上运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型。",
+        "- 本地 3B 小模型（Q4_K_M 量化）在本机运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型。",
         "- 模型在本实验中没有联网检索工具：装技能组只能靠记忆给候选或给出检索核查步骤，不能等同于联网工具链下的 `rbb_candidates` 效果。",
         "- `SKILL.md` 全文注入使输入 prompt token 明显增加（上表已列出输入 token 成本）；prompt 缓存命中会降低重复运行时间，耗时受本地负载影响。",
         "- 完整原始输出逐字保存在 `evals/ab_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。",
@@ -449,7 +449,7 @@ def render_html_table(results: dict[str, Any]) -> str:
     return (
         f"{AB_BEGIN}\n"
         '<div class="ab-summary" id="ab-results">\n'
-        f"  <p>实测模型 <code>{esc(results['config']['model'])}</code>（本地 Ollama 纯 CPU，无联网工具），{len(results['cases'])} 个需求 × 2 组 × 每组 {results['config']['repeats']} 次 = {len(results['runs'])} 次真实生成；同对用户提示词逐字相同、seed 配对。仓库是否可用由 GitHub API 核验（存在、未归档、有 LICENSE、近 3 年有推送）。</p>\n"
+        f"  <p>实测模型 <code>{esc(results['config']['model'])}</code>（本地 Ollama，无联网工具），{len(results['cases'])} 个需求 × 2 组 × 每组 {results['config']['repeats']} 次 = {len(results['runs'])} 次真实生成；同对用户提示词逐字相同、seed 配对。仓库是否可用由 GitHub API 核验（存在、未归档、有 LICENSE、近 3 年有推送）。</p>\n"
         '  <div class="ab-table-wrap"><table class="ab-table">\n'
         "    <thead><tr><th>指标</th><th>不装技能</th><th>装技能</th></tr></thead>\n"
         "    <tbody>" + "".join(rows_html) + "</tbody>\n  </table></div>\n"
