@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.6 — 2026-12-29
+
+首页主张与安装路径对齐「先别急着造」，并首次发布装技能与不装技能的真实对照实验数据（PR #78–#79）：
+
+- **首页与 README 改版（PR #78）**：首页标题、导语与主按钮对齐「先别急着造」，主按钮改为「🔍 先查一下有没有现成的」（指向 `web/evidence.html`），次按钮「📦 装到我的 AI 工具里」指向 `web/index.html`，注明在线版只给候选与核对清单；卡片顺序调整为 证据台 → 54 个 AI 工具安装 → 多工作台 Studio（明确标为附加工具）→ 不同 AI 工具规则对比；文案改用直白说法。补充「长视频切短视频」真实例子并附可点击、经 GitHub API 核验的 3 个维护中仓库（`mifi/lossless-cut`、`Breakthrough/PySceneDetect`、`WyattBlue/auto-editor`）。README 将最短安装法提到 `The problem it fixes` 之后，Studio / 编译器 / 发布包 / 自适配校验长文拆入 `docs/DEVELOPMENT.md`。
+- **真实「装 vs 不装」对照实验（PR #79）**：新增 `scripts/ab_eval.py` 与 `evals/ab_cases.json`（13 个需求：10 个有开源替代 + 3 个私有/一次性），本地 Ollama `qwen2.5:3b`（无联网工具）同提示词同 seed 配对跑 78 次真实生成。推荐仓库经 `gh api` 核验并加人工相关性核对。首页与 README 如实公布结果（含 9 个无改善/变差案例、46.2% 长度截断率与约 62.8 倍输入 token 成本），完整原始输出保存在 `evals/ab_results.json` 与 `evals/ab_report.md`。
+
+- 全仓同步至 `1.3.6` 并刷新证据快照，离线测试总数为 **274 项**。
+
 ## 1.3.5 — 2026-12-29
 
 收口 v1.3.4 复审报告（A3569）全部严重 / 中 / 轻项与测试补强（PR #74–#76）：
