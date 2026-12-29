@@ -12,7 +12,7 @@ from typing import Any
 
 from server.cache import DiskCache
 
-USER_AGENT = "reuse-before-build-evidence/1.3.3 (+https://github.com/1-dcjiang/reuse-before-build)"
+USER_AGENT = "reuse-before-build-evidence/1.3.4 (+https://github.com/1-dcjiang/reuse-before-build)"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
 MAX_PACKAGE_NAME_LEN = 214
 PKG_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?\Z")
