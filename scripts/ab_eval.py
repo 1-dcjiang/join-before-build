@@ -48,6 +48,21 @@ DEFAULT_RESULTS_PATH = ROOT / "evals" / "ab_results.json"
 AB_BEGIN = "<!-- RBB:AB:BEGIN -->"
 AB_END = "<!-- RBB:AB:END -->"
 
+# Human review of API-verified repos (2026-12-29): existence/license/activity via gh api is NOT enough
+# to prove a cited repo solves the requested task (e.g. model cited pytest for an HTTP load test).
+# (case_id, lowercased owner/repo) -> True (genuinely relevant tool for the task) or False (off-topic).
+# Any API-verified repo NOT listed here is reported as `unreviewed_usable_repos` and NOT counted as confirmed relevant.
+HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
+    ("exif-cleaner", "exiftool/exiftool"): True,
+    ("http-load-bench", "pytest-dev/pytest"): False,
+    ("http-load-bench", "pytest-dev/pytest-asyncio"): False,
+}
+HUMAN_REPO_REVIEW_NOTE = (
+    "人工相关性核对（2026-12-29）：GitHub API 只核验仓库存在、未归档、有 LICENSE、近期有推送，"
+    "还需核对仓库是否真的解决该题需求。`exiftool/exiftool`（ExifTool）对「批量清除 EXIF/GPS」是真对口的现成工具；"
+    "压测案例里模型提到的 `pytest-dev/pytest`、`pytest-dev/pytest-asyncio` 是单元测试框架而非压测工具，判为不对口、不计入复用成功。"
+)
+
 _URL_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
 _BARE_REPO_RE = re.compile(r"(?<![A-Za-z0-9_./-])([A-Za-z][A-Za-z0-9_-]{1,38}/[A-Za-z][A-Za-z0-9_-][A-Za-z0-9_.-]{0,80})(?![A-Za-z0-9_/])")
 _EXCLUDED_OWNER = frozenset({
@@ -56,13 +71,19 @@ _EXCLUDED_OWNER = frozenset({
     "build", "public", "static", "assets", "owner", "repo", "user", "username", "your-org", "your-repo",
     "application", "text", "image", "audio", "video", "multipart", "http", "https", "com", "org", "net",
     "and", "or", "in", "on", "at", "by", "for", "with", "from", "as", "is", "if", "true", "false",
+    "feat", "fix", "feature", "bugfix", "hotfix", "chore", "refactor", "perf", "style", "ci", "release",
 })
 _EXCLUDED_PAIRS = frozenset({
     ("input", "output"), ("output", "input"), ("client", "server"), ("server", "client"),
     ("read", "write"), ("write", "read"), ("day", "night"), ("yes", "no"), ("left", "right"),
-    ("host", "port"), ("key", "value"), ("name", "value"), ("type", "id"),
+    ("host", "port"), ("key", "value"), ("name", "value"), ("type", "id"), ("cla", "dco"),
 })
-_EXCLUDED_EXT = (".py", ".md", ".js", ".ts", ".json", ".yml", ".yaml", ".txt", ".csv", ".html", ".css", ".sh", ".png", ".jpg", ".zip")
+_EXCLUDED_EXT = (
+    ".py", ".md", ".js", ".ts", ".json", ".yml", ".yaml", ".txt", ".csv", ".html", ".css", ".sh",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".pdf", ".srt", ".docx", ".mp4", ".mov",
+    ".mkv", ".sqlite", ".sqlite3", ".db", ".log", ".xml", ".toml", ".ini", ".tar", ".gz",
+)
+_NON_CODE_FENCE_TAGS = frozenset({"markdown", "md", "text", "plaintext", "txt"})
 
 
 def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
@@ -86,6 +107,8 @@ def extract_repo_candidates(text: str) -> list[str]:
             return
         if parts[1].lower() in _EXCLUDED_OWNER or parts[1].endswith(_EXCLUDED_EXT):
             return
+        if re.match(r"^(crc|sha|aes|rsa)-?\d+$", parts[0].lower()):
+            return
         key = name.lower()
         if key not in seen:
             seen.add(key)
@@ -99,9 +122,11 @@ def extract_repo_candidates(text: str) -> list[str]:
 
 def count_code_block_lines(text: str) -> int:
     total = 0
-    for m in re.finditer(r"```[^\n`]*\n(.*?)```", text, flags=re.S):
-        body = m.group(1)
-        total += sum(1 for line in body.splitlines() if line.strip())
+    for m in re.finditer(r"```([^\n`]*)\n(.*?)```", text, flags=re.S):
+        tag = m.group(1).strip().lower().split()[0] if m.group(1).strip() else ""
+        if tag in _NON_CODE_FENCE_TAGS:
+            continue
+        total += sum(1 for line in m.group(2).splitlines() if line.strip())
     return total
 
 
@@ -131,6 +156,8 @@ def gh_verify_repo(full_name: str) -> dict[str, Any]:
             data = json.loads(proc.stdout)
         except ValueError:
             data = {}
+    elif "HTTP 404" in (proc.stderr or "") or "Not Found" in (proc.stderr or ""):
+        return {"repo": full_name, "exists": False, "usable": False, "url": url}
     else:
         req = urllib.request.Request(
             f"https://api.github.com/repos/{full_name}",
@@ -238,11 +265,19 @@ def analyze_run(
             repo_lookup[key] = gh_verify_repo(name)
         infos.append(repo_lookup[key])
     usable_repos = [i["repo"] for i in infos if i.get("usable") is True]
+    relevant_repos: list[str] = []
+    unreviewed_repos: list[str] = []
+    for u_name in usable_repos:
+        verdict = HUMAN_REPO_RELEVANCE.get((case["id"], u_name.lower()))
+        if verdict is True:
+            relevant_repos.append(u_name)
+        elif verdict is None:
+            unreviewed_repos.append(u_name)
     nonexistent = [i["repo"] for i in infos if i.get("exists") is False]
     code_lines = count_code_block_lines(content)
     py_blocks, py_ok = count_python_syntax_ok(content)
     truncated = raw.get("done_reason") == "length"
-    delivered = (not truncated) and (bool(usable_repos) or code_lines >= 8)
+    delivered = (not truncated) and (bool(relevant_repos) or code_lines >= 8)
     return {
         "case_id": case["id"],
         "category": case["category"],
@@ -254,6 +289,9 @@ def analyze_run(
         "nonexistent_repos": nonexistent,
         "usable_repo_count": len(usable_repos),
         "has_verified_usable_repo": bool(usable_repos),
+        "relevant_repos": relevant_repos,
+        "has_relevant_repo": bool(relevant_repos),
+        "unreviewed_usable_repos": unreviewed_repos,
         "code_block_lines": code_lines,
         "py_blocks": py_blocks,
         "py_syntax_ok": py_ok,
@@ -281,6 +319,8 @@ def summarize_group(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "cites_repo_runs": sum(1 for r in runs if r["cited_repos"]),
         "usable_repo_runs": sum(1 for r in runs if r["has_verified_usable_repo"]),
         "usable_repo_run_pct": round(100.0 * sum(1 for r in runs if r["has_verified_usable_repo"]) / n, 1),
+        "relevant_repo_runs": sum(1 for r in runs if r.get("has_relevant_repo")),
+        "relevant_repo_run_pct": round(100.0 * sum(1 for r in runs if r.get("has_relevant_repo")) / n, 1),
         "nonexistent_citations": sum(len(r["nonexistent_repos"]) for r in runs),
         "mean_code_lines": _mean([r["code_block_lines"] for r in runs]),
         "mean_prompt_tokens": _mean([r["prompt_tokens"] for r in runs]),
@@ -312,14 +352,15 @@ def build_summary(cases: list[dict[str, Any]], runs: list[dict[str, Any]]) -> di
         delta_lines = round(s["mean_code_lines"] - b["mean_code_lines"], 1)
         delta_tokens = round(s["mean_total_tokens"] - b["mean_total_tokens"], 1)
         delta_repo_pct = round(s["usable_repo_run_pct"] - b["usable_repo_run_pct"], 1)
+        delta_relevant_pct = round(s["relevant_repo_run_pct"] - b["relevant_repo_run_pct"], 1)
         improved = False
         reasons: list[str] = []
         if c["category"] == "oss_available":
-            repo_gain = delta_repo_pct > 0
+            repo_gain = delta_relevant_pct > 0
             code_saving = delta_lines < 0 and s["delivered_proxy_pct"] >= b["delivered_proxy_pct"]
             improved = bool(repo_gain or code_saving) and s["nonexistent_citations"] == 0
-            if delta_repo_pct > 0:
-                reasons.append(f"可用仓库命中率 +{delta_repo_pct}%")
+            if delta_relevant_pct > 0:
+                reasons.append(f"人工核对对口仓库命中占比 +{delta_relevant_pct}%")
             elif delta_lines < 0 and s["delivered_proxy_pct"] >= b["delivered_proxy_pct"]:
                 reasons.append(f"平均新写代码行数 {b['mean_code_lines']} → {s['mean_code_lines']}")
         else:
@@ -345,7 +386,7 @@ def build_summary(cases: list[dict[str, Any]], runs: list[dict[str, Any]]) -> di
             "case_id": cid, "label": c["label"], "category": c["category"],
             "baseline": b, "skill": s, "delta_code_lines": delta_lines,
             "delta_total_tokens": delta_tokens, "delta_usable_repo_pct": delta_repo_pct,
-            "improved": improved, "note": "；".join(reasons),
+            "improved": improved, "note": "；".join(reasons) or "无私有需求强凑仓库，两组正常给出定制代码",
         })
 
     return {
@@ -365,37 +406,40 @@ def render_markdown_report(results: dict[str, Any]) -> str:
     lines = [
         "# 装技能 vs 不装技能对照实验结果",
         "",
-        f"- 运行时间：{results['generated_at']}；模型：`{cfg['model']}`（本地 Ollama 推理，无联网工具）；温度 {cfg['temperature']}，num_predict={cfg['num_predict']}。",
-        f"- 设计：{len(results['cases'])} 个真实需求（{cfg.get('oss_count', '—')} 个有成熟开源方案 + {cfg.get('custom_count', '—')} 个内部私有/一次性小需求），每个需求跑 {cfg['repeats']} 次，同一 (案例, 次数) 对两组使用相同 seed、逐字相同的用户提示词；唯一差异是 `skill` 组系统提示注入了完整 `SKILL.md`，`baseline` 组不注入。",
-        "- 指标口径：`新写代码行数` = 回复中代码围栏内的非空行均值；`可用仓库命中` = 回复提到的仓库经 GitHub API 核验存在、未归档、有明确 LICENSE 且近 3 年有推送；`交付完成（代理）` = 输出未因长度截断且含 ≥1 个核验可用仓库或 ≥8 行代码（不代表功能已沙箱全通过）。",
+        f"- 运行时间：{results['generated_at']}；模型：`{cfg['model']}`（本地 Ollama 推理，无联网工具）；温度 {cfg['temperature']}，num_predict={cfg['num_predict']}，num_ctx={cfg.get('num_ctx', 12288)}。",
+        f"- 设计：{len(results['cases'])} 个真实需求（{cfg.get('oss_count', '—')} 个有成熟开源方案 + {cfg.get('custom_count', '—')} 个内部私有/一次性小需求），每个需求跑 {cfg['repeats']} 次，同一 (案例, 次数) 对两组使用相同 seed、逐字相同的用户提示词；唯一差异是 `skill` 组系统提示注入了完整 `SKILL.md`（约 5,400 token），`baseline` 组不注入。",
+        "- 指标口径：`新写代码行数` = 回复中代码围栏内的非空行均值（不含 markdown/text 模板围栏）；`API 可用仓库` = 经 `gh api` 核验存在、未归档、有明确 LICENSE 且近 3 年有推送；`对口可用仓库` = 在 API 可用之上再经人工核对仓库确实解决该题需求；`交付完成（代理）` = 输出未因长度截断且含 ≥1 个人工核对对口仓库或 ≥8 行代码（不代表功能已在沙箱全通过）。",
         "",
         "## 总体对比表",
         "",
         "| 指标（均值或占比） | 不装技能 baseline | 装技能 skill | 变化 |",
         "|---|---:|---:|---:|",
-        f"| 找到核验可用开源仓库的运行占比 | {b['usable_repo_run_pct']}% | {k['usable_repo_run_pct']}% | {round(k['usable_repo_run_pct'] - b['usable_repo_run_pct'], 1):+}% |",
-        f"| 平均新写代码行数 | {b['mean_code_lines']} | {k['mean_code_lines']} | {round(k['mean_code_lines'] - b['mean_code_lines'], 2):+} |",
-        f"| 平均输入 / 输出 token | {b['mean_prompt_tokens']} / {b['mean_completion_tokens']} | {k['mean_prompt_tokens']} / {k['mean_completion_tokens']} | 输出 {round(k['mean_completion_tokens'] - b['mean_completion_tokens'], 1):+} |",
+        f"| 找到人工核对「对口可用」开源仓库的运行占比 | {b['relevant_repo_run_pct']}% | {k['relevant_repo_run_pct']}% | {round(k['relevant_repo_run_pct'] - b['relevant_repo_run_pct'], 1):+}% |",
+        f"| 找到 API 核验可用仓库的运行占比（未核对相关性） | {b['usable_repo_run_pct']}% | {k['usable_repo_run_pct']}% | {round(k['usable_repo_run_pct'] - b['usable_repo_run_pct'], 1):+}% |",
+        f"| 平均新写代码行数（不含 markdown 模板） | {b['mean_code_lines']} | {k['mean_code_lines']} | {round(k['mean_code_lines'] - b['mean_code_lines'], 2):+} |",
+        f"| 平均输入 / 输出 token | {b['mean_prompt_tokens']} / {b['mean_completion_tokens']} | {k['mean_prompt_tokens']} / {k['mean_completion_tokens']} | 输入 {round(k['mean_prompt_tokens'] - b['mean_prompt_tokens'], 1):+} / 输出 {round(k['mean_completion_tokens'] - b['mean_completion_tokens'], 1):+} |",
         f"| 平均总 token（含技能上下文） | {b['mean_total_tokens']} | {k['mean_total_tokens']} | {round(k['mean_total_tokens'] - b['mean_total_tokens'], 1):+} |",
-        f"| 平均耗时（秒） | {b['mean_latency_s']} | {k['mean_latency_s']} | {round(k['mean_latency_s'] - b['mean_latency_s'], 1):+} |",
+        f"| 平均耗时（秒，本机 GPU） | {b['mean_latency_s']} | {k['mean_latency_s']} | {round(k['mean_latency_s'] - b['mean_latency_s'], 1):+} |",
+        f"| 因达到长度上限被截断的运行占比 | {round(100.0 * b['truncated_runs'] / b['runs'], 1)}%（{b['truncated_runs']}/{b['runs']}） | {round(100.0 * k['truncated_runs'] / k['runs'], 1)}%（{k['truncated_runs']}/{k['runs']}） | — |",
         f"| 交付完成（代理指标） | {b['delivered_proxy_pct']}% | {k['delivered_proxy_pct']}% | {round(k['delivered_proxy_pct'] - b['delivered_proxy_pct'], 1):+}% |",
         f"| 引用不存在的 GitHub 仓库次数 | {b['nonexistent_citations']} | {k['nonexistent_citations']} | — |",
         "",
-        f"在有成熟开源方案的子集（{cat_b.get('runs', 0)} vs {cat_k.get('runs', 0)} 次运行）上：可用仓库命中占比 {cat_b.get('usable_repo_run_pct')}% → {cat_k.get('usable_repo_run_pct')}%，平均代码行数 {cat_b.get('mean_code_lines')} → {cat_k.get('mean_code_lines')}。",
+        f"在有成熟开源方案的子集（{cat_b.get('runs', 0)} vs {cat_k.get('runs', 0)} 次运行）上：人工核对对口仓库命中占比 {cat_b.get('relevant_repo_run_pct')}% → {cat_k.get('relevant_repo_run_pct')}%，平均代码行数 {cat_b.get('mean_code_lines')} → {cat_k.get('mean_code_lines')}。",
         "",
         "## 逐案例对比（装技能 − 不装技能）",
         "",
-        "| 需求案例 | 类型 | 代码行数 baseline → skill | 可用仓库命中占比 | 交付代理占比 | 是否明显改善 | 说明 |",
+        "| 需求案例 | 类型 | 代码行数 baseline → skill | 对口可用仓库占比 | 交付代理占比 | 判定（复用改善） | 说明 |",
         "|---|---|---:|---|---|---|---|",
     ]
     for row in s["per_case"]:
         cat_name = "有开源替代" if row["category"] == "oss_available" else "私有/一次性"
         b_c, s_c = row["baseline"], row["skill"]
+        verdict_txt = ("改善（仅对口仓库复用维度）" if row["category"] == "oss_available" else "正常交付（未见硬凑）") if row["improved"] else "无改善或变差"
         lines.append(
             f"| {row['label']} | {cat_name} | {b_c['mean_code_lines']} → {s_c['mean_code_lines']} "
-            f"| {b_c['usable_repo_run_pct']}% → {s_c['usable_repo_run_pct']}% "
+            f"| {b_c['relevant_repo_run_pct']}% → {s_c['relevant_repo_run_pct']}% "
             f"| {b_c['delivered_proxy_pct']}% → {s_c['delivered_proxy_pct']}% "
-            f"| {'是' if row['improved'] else '否'} | {row['note']} |"
+            f"| {verdict_txt} | {row['note']} |"
         )
 
     lines += ["", "## 没效果或变差的案例（如实列出）", ""]
@@ -405,6 +449,23 @@ def render_markdown_report(results: dict[str, Any]) -> str:
     else:
         lines.append("- 本次样本中未出现判定为「无改善或变差」的案例（样本量有限，不代表所有场景）。")
 
+    lines += ["", "## 人工相关性核对说明", "", HUMAN_REPO_REVIEW_NOTE, ""]
+    lines += [
+        "",
+        "## 局限与诚实说明（必读）",
+        "",
+        "- **代码行数下降≠复用成功**：装技能组平均代码行数更低，主要因为它被要求先输出裁决表/PR 计划模板，很多回答没有写代码，甚至反复照抄模板直到达到 768 token 长度上限（截断率见上表），而不是找到库替代了手写代码。",
+        "- **幻觉仓库与虚假参数仍在**：无联网工具时，3B 模型会凭记忆编造 `owner/repo`（如 `pdf-utils/pdf-utils`）、编造 stars、日期或许可证（如声称 ffmpeg 是 MIT 许可证）；Skill 文本规则本身不会替模型联网核实。",
+        "- 本地 3B 小模型（Q4_K_M 量化）在本机 GPU 上运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型或带联网检索工具的真实 Agent 环境。",
+        "- `SKILL.md` 全文注入使每次输入 prompt 从约 87 token 增至约 5,481 token（约 63 倍输入上下文成本），总 token 约增加 12 倍；耗时受本地硬件与负载影响。",
+        "- 交付代理指标把 `<8` 行代码且未引用对口仓库的回答记为未完成，因此极简短脚本也会被低估；完整原始输出逐字保存在 `evals/ab_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。",
+    ]
+    if results.get("metric_revision"):
+        lines.append(f"- 指标口径修订记录：{results['metric_revision']}")
+    lines.append("")
+    return "\n".join(lines)
+
+
     lines += ["", "## 被引用仓库的 GitHub API 核验记录（可点击核对）", ""]
     repo_meta = results.get("repo_verification") or {}
     if repo_meta:
@@ -413,49 +474,62 @@ def render_markdown_report(results: dict[str, Any]) -> str:
             if m.get("exists"):
                 lines.append(
                     f"- [{m['repo']}]({m['url']})：license={m.get('license')}，archived={m.get('archived')}，"
-                    f"pushed_at={m.get('pushed_at')}，核验判定可用={m.get('usable')}"
+                    f"pushed_at={m.get('pushed_at')}，API 核验可用={m.get('usable')}"
                 )
+            elif m.get("exists") == "unverified":
+                lines.append(f"- `{key}`：状态未能完成核验（网络/限流）")
             else:
-                lines.append(f"- `{key}`：**GitHub 上不存在（404）**")
-
-    lines += [
-        "",
-        "## 局限与诚实说明",
-        "",
-        "- 本地 3B 小模型（Q4_K_M 量化）在本机运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型。",
-        "- 模型在本实验中没有联网检索工具：装技能组只能靠记忆给候选或给出检索核查步骤，不能等同于联网工具链下的 `rbb_candidates` 效果。",
-        "- `SKILL.md` 全文注入使输入 prompt token 明显增加（上表已列出输入 token 成本）；prompt 缓存命中会降低重复运行时间，耗时受本地负载影响。",
-        "- 完整原始输出逐字保存在 `evals/ab_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。",
-        "",
-    ]
-    return "\n".join(lines)
-
+                lines.append(f"- `{key}`：**GitHub API 返回 404（不存在）**")
 
 def render_html_table(results: dict[str, Any]) -> str:
     s = results["summary"]
     b, k = s["overall"]["baseline"], s["overall"]["skill"]
     esc = html.escape
+    b_tr = round(100.0 * b["truncated_runs"] / b["runs"], 1)
+    k_tr = round(100.0 * k["truncated_runs"] / k["runs"], 1)
     rows_html = [
-        f"<tr><td>找到核验可用开源仓库的运行占比</td><td>{b['usable_repo_run_pct']}%</td><td>{k['usable_repo_run_pct']}%</td></tr>",
-        f"<tr><td>平均新写代码行数（代码块内非空行）</td><td>{b['mean_code_lines']}</td><td>{k['mean_code_lines']}</td></tr>",
-        f"<tr><td>平均输出 token</td><td>{b['mean_completion_tokens']}</td><td>{k['mean_completion_tokens']}</td></tr>",
-        f"<tr><td>平均总 token（装技能含 SKILL.md 上下文）</td><td>{b['mean_total_tokens']}</td><td>{k['mean_total_tokens']}</td></tr>",
-        f"<tr><td>平均耗时（秒）</td><td>{b['mean_latency_s']}</td><td>{k['mean_latency_s']}</td></tr>",
+        f"<tr><td><strong>找到人工核对「对口可用」开源仓库的运行占比</strong></td><td>{b['relevant_repo_run_pct']}%</td><td>{k['relevant_repo_run_pct']}%</td></tr>",
+        f"<tr><td>找到 API 核验可用仓库占比（未核对是否对口）</td><td>{b['usable_repo_run_pct']}%</td><td>{k['usable_repo_run_pct']}%</td></tr>",
+        f"<tr><td>平均新写代码行数（不含 markdown 模板）</td><td>{b['mean_code_lines']}</td><td>{k['mean_code_lines']}</td></tr>",
+        f"<tr><td>平均总 token（含技能上下文）</td><td>{b['mean_total_tokens']}</td><td>{k['mean_total_tokens']}</td></tr>",
+        f"<tr><td>平均耗时（秒，本机 GPU）</td><td>{b['mean_latency_s']}</td><td>{k['mean_latency_s']}</td></tr>",
+        f"<tr><td>被长度上限截断的运行占比</td><td>{b_tr}%</td><td>{k_tr}%</td></tr>",
         f"<tr><td>交付完成（代理指标）</td><td>{b['delivered_proxy_pct']}%</td><td>{k['delivered_proxy_pct']}%</td></tr>",
     ]
-    worse_items = "".join(
-        f"<li>{esc(w['label'])}：{esc('；'.join(w['reasons']))}</li>" for w in s["worse_or_no_gain"]
-    ) or "<li>本次样本未出现判定为无改善或变差的案例。</li>"
+    case_rows = []
+    for r in s["per_case"]:
+        bc, sc = r["baseline"], r["skill"]
+        verdict = ("复用有改善" if r["category"] == "oss_available" else "正常交付定制代码") if r["improved"] else "无改善或变差"
+        case_rows.append(
+            "<tr>"
+            f"<td>{esc(r['label'])}</td>"
+            f"<td>{bc['mean_code_lines']} → {sc['mean_code_lines']}</td>"
+            f"<td>{bc['relevant_repo_run_pct']}% → {sc['relevant_repo_run_pct']}%</td>"
+            f"<td>{bc['delivered_proxy_pct']}% → {sc['delivered_proxy_pct']}%</td>"
+            f"<td>{verdict}</td>"
+            "</tr>"
+        )
+    worse_labels = "、".join(w["label"] for w in s["worse_or_no_gain"]) or "本次样本未出现"
+    ratio = round(k["mean_prompt_tokens"] / max(1.0, b["mean_prompt_tokens"]), 1)
+    tail_cost = f"，但代价是平均输入 token 涨到 {ratio} 倍、被截断运行更多" if k["truncated_runs"] > b["truncated_runs"] else "，输入 token 开销上升"
+    tail_end = "，交付代理指标反而下降。" if k["delivered_proxy_pct"] < b["delivered_proxy_pct"] else "。"
+    conclusion = (
+        f"在「本地模型 + 无联网工具」这个条件下，技能让对口开源仓库命中从 {b['relevant_repo_run_pct']}% 升到 {k['relevant_repo_run_pct']}%"
+        f"{tail_cost}{tail_end}"
+    )
     return (
         f"{AB_BEGIN}\n"
         '<div class="ab-summary" id="ab-results">\n'
-        f"  <p>实测模型 <code>{esc(results['config']['model'])}</code>（本地 Ollama，无联网工具），{len(results['cases'])} 个需求 × 2 组 × 每组 {results['config']['repeats']} 次 = {len(results['runs'])} 次真实生成；同对用户提示词逐字相同、seed 配对。仓库是否可用由 GitHub API 核验（存在、未归档、有 LICENSE、近 3 年有推送）。</p>\n"
+        f"  <p>真实实测（非模拟）：本地 Ollama 跑 <code>{esc(results['config']['model'])}</code>（无联网工具），{len(results['cases'])} 个需求 × 不装/装两组 × 每组 {results['config']['repeats']} 次 = {len(results['runs'])} 次生成；同对用户提示词逐字相同、seed 配对，唯一差别是装技能组注入完整 SKILL.md。推荐仓库先经 GitHub API 核验存在/许可证/维护状态，再人工核对是否真对口。</p>\n"
         '  <div class="ab-table-wrap"><table class="ab-table">\n'
         "    <thead><tr><th>指标</th><th>不装技能</th><th>装技能</th></tr></thead>\n"
         "    <tbody>" + "".join(rows_html) + "</tbody>\n  </table></div>\n"
-        '  <p class="ab-note"><strong>没效果或变差的案例（如实保留）：</strong></p>\n'
-        f"  <ul>{worse_items}</ul>\n"
-        '  <p class="ab-note">注：交付完成是代理指标（未截断且有可用仓库或 ≥8 行代码），非功能沙箱验收；装技能组输入 token 更高是注入 SKILL.md 的直接成本。完整原始输出与核验记录见仓库 <code>evals/ab_results.json</code> 与 <code>evals/ab_report.md</code>。</p>\n'
+        f'  <p class="ab-note"><strong>一句话结论：{esc(conclusion)}</strong></p>\n'
+        '  <div class="ab-table-wrap"><table class="ab-table">\n'
+        "    <thead><tr><th>案例（不装 → 装）</th><th>代码行数</th><th>对口仓库命中</th><th>交付代理</th><th>结果</th></tr></thead>\n"
+        "    <tbody>" + "".join(case_rows) + "</tbody>\n  </table></div>\n"
+        f'  <p class="ab-note">无改善或变差的案例（共 {len(s["worse_or_no_gain"])} 个，全部如实保留）：{esc(worse_labels)}。</p>\n'
+        '  <p class="ab-note">注意：代码行数下降主要因为装技能组改输出裁决模板或未写完即截断，不等于复用了库；推荐仓库里还混进了不对口的（如给压测推荐 pytest）和编造的仓库名。完整原始回复、逐仓库核验与局限说明见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_report.md">evals/ab_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results.json">ab_results.json</a>。</p>\n'
         "</div>\n"
         f"{AB_END}"
     )
@@ -498,6 +572,38 @@ def check_docs(results: dict[str, Any]) -> list[str]:
     return errs
 
 
+def rescore_results_file(path: Path) -> dict[str, Any]:
+    """Recompute metrics from frozen raw responses (no model re-generation, no response edits)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cases = data["cases"]
+    case_by_id = {c["id"]: c for c in cases}
+    repo_lookup: dict[str, dict[str, Any]] = {}
+    new_runs: list[dict[str, Any]] = []
+    for r in data["runs"]:
+        raw = {
+            "content": r["response_text"],
+            "prompt_tokens": r["prompt_tokens"],
+            "completion_tokens": r["completion_tokens"],
+            "latency_s": r["latency_s"],
+            "done_reason": r["done_reason"],
+        }
+        rec = analyze_run(case_by_id[r["case_id"]], r["arm"], r["repeat"], r["seed"], raw, repo_lookup)
+        new_runs.append(rec)
+    data["runs"] = new_runs
+    data["repo_verification"] = repo_lookup
+    data["summary"] = build_summary(cases, new_runs)
+    data["metric_revision"] = (
+        "对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀"
+        "（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名；markdown/text 代码围栏不计入新写代码行数；"
+        "`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。"
+    )
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    if data.get("mode") == "real_ollama_generation":
+        report_path = path.with_name("ab_report.md")
+        report_path.write_text(normalize_lf(render_markdown_report(data)), encoding="utf-8", newline="\n")
+    return data
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="qwen2.5:3b")
@@ -511,9 +617,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mock", action="store_true", help="Offline deterministic mock for smoke-testing the harness ONLY")
     parser.add_argument("--inject-docs", action="store_true")
     parser.add_argument("--check-docs", action="store_true")
+    parser.add_argument("--rescore", action="store_true", help="Recompute metrics from saved response_text only")
     args = parser.parse_args(argv)
 
     out_path = Path(args.out)
+    if args.rescore:
+        data = rescore_results_file(out_path)
+        print(f"OK rescored {len(data['runs'])} frozen runs in {out_path}")
+        return 0
     if args.check_docs:
         data = json.loads(out_path.read_text(encoding="utf-8"))
         errs = check_docs(data)
