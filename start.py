@@ -7,6 +7,8 @@ import argparse
 import ipaddress
 import json
 import os
+import shlex
+import signal
 import sys
 import threading
 import webbrowser
@@ -30,7 +32,7 @@ def is_loopback_host(host: str) -> bool:
     if cleaned == "localhost":
         return True
     if cleaned.startswith("[") and cleaned.endswith("]"):
-        cleaned = cleaned[1:-1]
+        cleaned = cleaned[1:-1].strip()
     try:
         return ipaddress.ip_address(cleaned).is_loopback
     except ValueError:
@@ -57,10 +59,10 @@ def build_mcp_snippets(repo_root: Path, python_exe: str) -> str:
     codex_toml = "\n".join(
         [
             "[mcp_servers.reuse-before-build]",
-            f"command = {json.dumps(py_str)}",
+            f"command = {json.dumps(py_str, ensure_ascii=False)}",
             'args = ["-m", "mcp.server"]',
-            f"cwd = {json.dumps(root_str)}",
-            f"env = {{ PYTHONPATH = {json.dumps(root_str)} }}",
+            f"cwd = {json.dumps(root_str, ensure_ascii=False)}",
+            f"env = {{ PYTHONPATH = {json.dumps(root_str, ensure_ascii=False)} }}",
         ]
     )
 
@@ -72,7 +74,7 @@ def build_mcp_snippets(repo_root: Path, python_exe: str) -> str:
         "## 1. Claude Code (.mcp.json or `claude mcp add-json`)",
         mcp_servers_block,
         "",
-        f"# Or register via CLI:\n# claude mcp add-json reuse-before-build '{claude_cli_payload}'",
+        f"# Or register via CLI:\n# claude mcp add-json reuse-before-build {shlex.quote(claude_cli_payload)}",
         "",
         "## 2. Cursor (.cursor/mcp.json or ~/.cursor/mcp.json)",
         mcp_servers_block,
@@ -87,13 +89,22 @@ def build_mcp_snippets(repo_root: Path, python_exe: str) -> str:
 
 
 def _format_url_host(bind_host: str) -> str:
-    if bind_host in {"0.0.0.0", ""}:
+    cleaned = bind_host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1].strip()
+    if not cleaned:
         return "127.0.0.1"
-    if bind_host == "::":
-        return "[::1]"
-    if ":" in bind_host and not bind_host.startswith("["):
-        return f"[{bind_host}]"
-    return bind_host
+    try:
+        ip = ipaddress.ip_address(cleaned)
+    except ValueError:
+        if ":" in cleaned:
+            return f"[{cleaned}]"
+        return cleaned
+    if ip.is_unspecified:
+        return "[::1]" if ip.version == 6 else "127.0.0.1"
+    if ip.version == 6:
+        return f"[{ip.compressed}]"
+    return str(ip)
 
 
 def _print_banner(base_url: str, entry_page: str, bind_host: str) -> None:
@@ -134,8 +145,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--host",
-        default="127.0.0.1",
-        help="Bind host (default: 127.0.0.1; non-loopback requires --allow-lan)",
+        default=None,
+        help="Bind host (default: 127.0.0.1, or 0.0.0.0 when --allow-lan is set without --host; non-loopback requires --allow-lan)",
     )
     parser.add_argument(
         "--port",
@@ -184,6 +195,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            continue
+
     args = parse_args(argv)
 
     if args.print_mcp:
@@ -194,9 +211,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: --port must be between 1 and 65535 (got {args.port})", file=sys.stderr)
         return 2
 
-    if not is_loopback_host(args.host) and not args.allow_lan:
+    if args.host is None:
+        bind_host = "0.0.0.0" if args.allow_lan else "127.0.0.1"
+    else:
+        bind_host = args.host.strip()
+        if bind_host.startswith("[") and bind_host.endswith("]"):
+            bind_host = bind_host[1:-1].strip()
+        if not bind_host:
+            print("ERROR: --host cannot be empty", file=sys.stderr)
+            return 2
+
+    if not is_loopback_host(bind_host) and not args.allow_lan:
         print(
-            f"ERROR: refusing to bind non-loopback host '{args.host}' without --allow-lan",
+            f"ERROR: refusing to bind non-loopback host '{bind_host}' without --allow-lan",
             file=sys.stderr,
         )
         return 2
@@ -209,7 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
 
-    bind_host = "0.0.0.0" if (args.allow_lan and args.host == "127.0.0.1") else args.host
+    workspace = args.workspace.strip() or None
 
     repo_str = str(REPO_ROOT)
     if repo_str not in sys.path:
@@ -218,7 +245,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     from server.app import EvidenceHTTPServer, EvidenceService
 
     try:
-        service = EvidenceService(workspace_root=args.workspace or None)
+        service = EvidenceService(workspace_root=workspace)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: failed to initialize service: {exc}", file=sys.stderr)
+        return 1
+
+    try:
         httpd = EvidenceHTTPServer(
             (bind_host, args.port),
             service,
@@ -241,11 +273,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         timer.daemon = True
         timer.start()
 
+    prev_sigterm = None
+    sigterm_registered = False
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        shutdown_triggered = threading.Event()
+
+        def _handle_sigterm(_signum: int, _frame: object) -> None:
+            if not shutdown_triggered.is_set():
+                shutdown_triggered.set()
+                threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+        try:
+            prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+            sigterm_registered = True
+        except (OSError, ValueError):
+            sigterm_registered = False
+
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if sigterm_registered and hasattr(signal, "SIGTERM"):
+            try:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            except (OSError, ValueError):
+                pass
         if timer is not None:
             timer.cancel()
         httpd.server_close()

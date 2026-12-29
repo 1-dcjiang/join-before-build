@@ -41,6 +41,12 @@ _SECRET_RX = re.compile(
     r"(?:access[_-]?token|api[_-]?key|token|password|secret)\s*[:=]\s*\S+)"
 )
 _SHA256_RX = re.compile(r"^[0-9a-f]{64}$")
+_SHA256SUM_LINE_RX = re.compile(r"^([0-9a-fA-F]{64}) [ *](.+)$")
+_FRONTMATTER_RX = re.compile(r"\A(?:\ufeff)?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+_SKILL_VERSION_RX = re.compile(
+    r"""^version:[ \t]*(?:(["'])([0-9][0-9A-Za-z._-]*)\1|([0-9][0-9A-Za-z._-]*))[ \t]*$""",
+    re.MULTILINE,
+)
 
 
 def _utf8_streams() -> None:
@@ -51,29 +57,58 @@ def _utf8_streams() -> None:
             continue
 
 
+def _utf8_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    if extra:
+        env.update(extra)
+    return env
+
+
 def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _redact(text: str, limit: int = 240) -> str:
-    cleaned = text.replace(os.path.expanduser("~"), "~")
+    cleaned = text
+    home = os.path.expanduser("~")
+    home_norm = home.rstrip("/\\")
+    if (
+        home_norm
+        and home_norm != "~"
+        and not re.fullmatch(r"[A-Za-z]:", home_norm)
+        and Path(home).parent != Path(home)
+    ):
+        if os.name == "nt" or "\\" in home_norm:
+            prefix = r"[/\\]+" if home_norm.startswith(("/", "\\")) else ""
+            parts = [re.escape(p) for p in re.split(r"[/\\]+", home_norm) if p]
+            if parts:
+                home_rx = re.compile(prefix + r"[/\\]+".join(parts), re.IGNORECASE)
+                cleaned = home_rx.sub("~", cleaned)
+        else:
+            cleaned = cleaned.replace(home_norm, "~")
     cleaned = _SECRET_RX.sub("[redacted]", cleaned)
     lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
     joined = " | ".join(lines)
     return joined[:limit]
 
 
-def _run_cmd(args: list[str], timeout: int = 120) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        args,
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=timeout,
-    )
+def _run_cmd(args: list[str], timeout: int = 120, *, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.run(
+            args,
+            cwd=str(ROOT),
+            env=_utf8_env(env),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, "", f"timed out after {timeout}s"
+    except OSError as exc:
+        return 1, "", str(exc)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -82,17 +117,25 @@ def _git_head_commit() -> str:
         rc, out, _ = _run_cmd(["git", "rev-parse", "HEAD"], timeout=10)
         if rc == 0 and out.strip():
             return out.strip()
-    except OSError:
+    except (subprocess.TimeoutExpired, OSError):
         pass
     return "unknown"
 
 
+def read_version(root: Path = ROOT) -> str | None:
+    skill_text = (root / "SKILL.md").read_text(encoding="utf-8")
+    fm = _FRONTMATTER_RX.match(skill_text)
+    if not fm:
+        return None
+    m = _SKILL_VERSION_RX.search(fm.group(1))
+    if not m:
+        return None
+    return m.group(2) or m.group(3)
+
+
 def collect_versions(root: Path = ROOT) -> dict[str, str]:
     sources: dict[str, str] = {}
-
-    skill_text = (root / "SKILL.md").read_text(encoding="utf-8")
-    m = re.search(r"^version:\s*([0-9][0-9A-Za-z._-]*)\s*$", skill_text, re.MULTILINE)
-    sources["skill"] = m.group(1) if m else "unverified"
+    sources["skill"] = read_version(root) or "unverified"
 
     script_versions: set[str] = set()
     for py in sorted((root / "scripts").glob("*.py")):
@@ -179,7 +222,7 @@ def check_prompt_digests() -> tuple[dict, list[dict]]:
             continue
         cur = versions[0]
         pid = item["id"]
-        is_match = bool(re.search(rf"^PASS\s+{re.escape(pid)}\b", out, re.MULTILINE))
+        is_match = bool(re.search(rf"^PASS\s+{re.escape(pid)}(?:\s|$)", out, re.MULTILINE))
         if is_match:
             matched += 1
         prompts.append(
@@ -219,19 +262,41 @@ def check_offline_tests(*, skip_tests: bool) -> dict:
             "ran_at": None,
             "details": {"skipped_execution": True},
         }
-    env = dict(os.environ)
-    env["RBB_BUILDING_EVIDENCE"] = "1"
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "tests"],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=180,
-        env=env,
-    )
+    env = _utf8_env({"RBB_BUILDING_EVIDENCE": "1"})
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "tests"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=180,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "id": "offline-tests",
+            "label": "离线测试",
+            "command": cmd,
+            "status": "fail",
+            "exit_code": 124,
+            "summary": "timed out after 180s",
+            "ran_at": _now_iso(),
+            "details": {"python": sys.version.split()[0], "os": sys.platform},
+        }
+    except OSError as exc:
+        return {
+            "id": "offline-tests",
+            "label": "离线测试",
+            "command": cmd,
+            "status": "fail",
+            "exit_code": 1,
+            "summary": _redact(str(exc)),
+            "ran_at": _now_iso(),
+            "details": {"python": sys.version.split()[0], "os": sys.platform},
+        }
     if proc.returncode != 0 and "No module named pytest" in (proc.stderr or ""):
         return {
             "id": "offline-tests",
@@ -259,7 +324,7 @@ def check_offline_tests(*, skip_tests: bool) -> dict:
 
 def check_release_bundle(version: str, release_dir: Path | None) -> dict:
     cmd = "sha256sum -c SHA256SUMS"
-    if release_dir is None or not (release_dir / "SHA256SUMS").is_file():
+    if release_dir is None:
         return {
             "id": "release-bundle",
             "label": "发布包校验",
@@ -271,30 +336,96 @@ def check_release_bundle(version: str, release_dir: Path | None) -> dict:
             "details": {"tag": f"v{version}", "sums_match": None},
         }
 
-    sums_path = release_dir / "SHA256SUMS"
+    release_root = Path(release_dir).resolve()
+    sums_path = release_root / "SHA256SUMS"
+    try:
+        sums_resolved = sums_path.resolve()
+    except OSError:
+        sums_resolved = None
+    if sums_resolved is None or not sums_resolved.is_relative_to(release_root) or not sums_resolved.is_file():
+        return {
+            "id": "release-bundle",
+            "label": "发布包校验",
+            "command": cmd,
+            "status": "fail",
+            "exit_code": 1,
+            "summary": f"校验失败：缺少 SHA256SUMS（{_redact(str(release_dir))}）",
+            "ran_at": _now_iso(),
+            "details": {"tag": f"v{version}", "sums_match": False, "checked": 0},
+        }
+
+    try:
+        sums_lines = sums_resolved.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        return {
+            "id": "release-bundle",
+            "label": "发布包校验",
+            "command": cmd,
+            "status": "fail",
+            "exit_code": 1,
+            "summary": f"校验失败：无法读取 SHA256SUMS（{_redact(str(exc))}）",
+            "ran_at": _now_iso(),
+            "details": {"tag": f"v{version}", "sums_match": False, "checked": 0},
+        }
+
+    expected_zip = f"reuse-before-build-v{version}.zip"
+    expected_zip_path = release_root / expected_zip
     mismatches: list[str] = []
     checked = 0
     zip_sha = ""
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
+    saw_expected_zip = False
+    for line in sums_lines:
         if not line.strip():
             continue
-        parts = line.split("  ", 1)
-        if len(parts) != 2:
+        match = _SHA256SUM_LINE_RX.match(line)
+        if not match:
             mismatches.append(f"malformed:{line[:40]}")
             continue
-        expected, name = parts
-        target = release_dir / name
-        if not target.is_file():
+        expected, name = match.group(1), match.group(2)
+        raw_path = Path(name)
+        if (
+            not name.strip()
+            or "\x00" in name
+            or name.startswith(("/", "\\"))
+            or ":" in name
+            or raw_path.is_absolute()
+            or ".." in raw_path.parts
+            or ".." in name.replace("\\", "/").split("/")
+        ):
+            mismatches.append(f"invalid-path:{name[:40]}")
+            continue
+        target = release_root / name
+        try:
+            resolved_target = target.resolve()
+        except OSError:
+            mismatches.append(f"invalid-path:{name[:40]}")
+            continue
+        if not resolved_target.is_relative_to(release_root):
+            mismatches.append(f"outside-dir:{name[:40]}")
+            continue
+        if not resolved_target.is_file():
             mismatches.append(f"missing:{name}")
             continue
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        try:
+            digest = hashlib.sha256()
+            with resolved_target.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            actual = digest.hexdigest()
+        except OSError:
+            mismatches.append(f"unreadable:{name}")
+            continue
         checked += 1
-        if name.endswith(".zip") and not zip_sha:
+        if resolved_target == expected_zip_path:
+            saw_expected_zip = True
             zip_sha = actual
-        if actual != expected:
+        if actual.lower() != expected.lower():
             mismatches.append(f"mismatch:{name}")
 
-    ok = checked > 0 and not mismatches
+    if not saw_expected_zip:
+        mismatches.append(f"missing:{expected_zip}")
+
+    ok = checked > 0 and saw_expected_zip and not mismatches
     return {
         "id": "release-bundle",
         "label": "发布包校验",
@@ -326,7 +457,8 @@ def validate_evidence_payload(payload: dict, schema: dict | None = None) -> list
     for key in sorted(set(payload.keys()) - allowed_top):
         errors.append(f"unexpected top-level key: {key}")
 
-    if payload.get("version") != 1:
+    ver = payload.get("version")
+    if isinstance(ver, bool) or not isinstance(ver, int) or ver != 1:
         errors.append("version must be 1")
     if not isinstance(payload.get("sample"), bool):
         errors.append("sample must be boolean")

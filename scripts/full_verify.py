@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,17 +38,37 @@ def _utf8_streams() -> None:
             continue
 
 
+def _utf8_env() -> dict[str, str]:
+    return {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+
 def _run_step(name: str, cmd: list[str], timeout: int = 120) -> dict[str, Any]:
-    proc = subprocess.run(
-        cmd,
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=timeout,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(ROOT),
+            env=_utf8_env(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "name": name,
+            "ok": False,
+            "exit_code": 124,
+            "summary": f"timed out after {timeout}s",
+        }
+    except OSError as exc:
+        return {
+            "name": name,
+            "ok": False,
+            "exit_code": 1,
+            "summary": str(exc)[:200],
+        }
     output_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
     summary = output_lines[-1][:200] if output_lines else f"exit {proc.returncode}"
     return {
@@ -73,27 +94,71 @@ def _check_mcp_handshake() -> dict[str, Any]:
             ),
         ]
     ) + "\n"
-    proc = subprocess.run(
-        [sys.executable, "-m", "mcp.server"],
-        cwd=str(ROOT),
-        input=payload,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=30,
-    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "mcp.server"],
+            cwd=str(ROOT),
+            env=_utf8_env(),
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return {"name": "mcp_stdio_handshake", "ok": False, "exit_code": 124, "summary": "timed out after 30s"}
+    except OSError as exc:
+        return {"name": "mcp_stdio_handshake", "ok": False, "exit_code": 1, "summary": str(exc)[:200]}
+
     if proc.returncode != 0:
-        return {"name": "mcp_stdio_handshake", "ok": False, "exit_code": proc.returncode, "summary": proc.stderr[:200]}
+        return {
+            "name": "mcp_stdio_handshake",
+            "ok": False,
+            "exit_code": proc.returncode,
+            "summary": (proc.stderr or proc.stdout or f"exit {proc.returncode}")[:200],
+        }
     try:
         responses = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
-        tools = [t["name"] for t in responses[1]["result"]["tools"]]
-        pack_ok = bool(responses[2]["result"]["structuredContent"]["entry"]["sha256"])
-        ok = len(responses) == 3 and len(tools) == 8 and pack_ok
-        summary = f"8 MCP tools ({', '.join(tools)}), rbb_pack ok={pack_ok}"
-    except (IndexError, KeyError, ValueError) as exc:
-        return {"name": "mcp_stdio_handshake", "ok": False, "exit_code": 1, "summary": str(exc)}
+        if len(responses) != 3 or not all(isinstance(r, dict) for r in responses):
+            raise ValueError(f"expected 3 JSON-RPC response objects, got {len(responses)}")
+
+        init_resp, list_resp, call_resp = responses
+        init_ok = (
+            not isinstance(init_resp.get("id"), bool)
+            and init_resp.get("id") == 1
+            and "result" in init_resp
+            and isinstance(init_resp["result"], dict)
+            and "error" not in init_resp
+        )
+        list_ok = (
+            not isinstance(list_resp.get("id"), bool)
+            and list_resp.get("id") == 2
+            and "error" not in list_resp
+        )
+        call_id_ok = (
+            not isinstance(call_resp.get("id"), bool)
+            and call_resp.get("id") == 3
+            and "error" not in call_resp
+        )
+        tools = [t["name"] for t in list_resp["result"]["tools"]]
+        call_result = call_resp["result"]
+        if not isinstance(call_result, dict):
+            raise TypeError("tools/call result is not an object")
+        pack_ok = (
+            call_id_ok
+            and not call_result.get("isError")
+            and bool(call_result["structuredContent"]["entry"]["sha256"])
+        )
+        ok = init_ok and list_ok and len(tools) == 8 and pack_ok
+        summary = f"{len(tools)} MCP tools ({', '.join(tools)}), rbb_pack ok={pack_ok}"
+        if not init_ok:
+            summary += ", init ok=False"
+        if not list_ok:
+            summary += ", tools/list invalid"
+    except (IndexError, KeyError, TypeError, ValueError) as exc:
+        return {"name": "mcp_stdio_handshake", "ok": False, "exit_code": 1, "summary": str(exc)[:200]}
     return {"name": "mcp_stdio_handshake", "ok": ok, "exit_code": 0 if ok else 1, "summary": summary}
 
 

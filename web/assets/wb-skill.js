@@ -44,7 +44,7 @@
       id: "guardrail-skill",
       label: "护栏 / 审计技能",
       badge: "不可变约束 + 门禁",
-      summary: "带 <!-- RBB:INVARIANTS --> 保护段的审查与合规范式技能。"
+      summary: "自带核心规则保护段的审查与合规范式技能，压缩预算也不会丢底线。"
     },
     {
       id: "gpt-instruction",

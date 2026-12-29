@@ -8,6 +8,7 @@ Security rules (v1.3.0 §8):
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -19,8 +20,86 @@ from typing import Any
 from server.cache import DiskCache
 
 API_BASE = "https://api.github.com"
-REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REPO_NAME_RE = re.compile(r"^(?!\.\.?/)[A-Za-z0-9_.-]+/(?!\.\.?\Z)[A-Za-z0-9_.-]+\Z")
 USER_AGENT = "reuse-before-build-evidence/1.3.2"
+_CONTROL_AND_QUOTE_RE = re.compile(r"[\x00-\x1f\x7f\"']+")
+_LANG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+#.-]{0,31}\Z")
+
+
+def _effective_port(parsed: urllib.parse.ParseResult) -> int | None:
+    if parsed.port is not None:
+        return parsed.port
+    scheme = parsed.scheme.lower()
+    if scheme == "https":
+        return 443
+    if scheme == "http":
+        return 80
+    return None
+
+
+class _AuthSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization header when a redirect changes host, port, or scheme."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        old_parsed = urllib.parse.urlparse(req.full_url)
+        new_parsed = urllib.parse.urlparse(urllib.parse.urljoin(req.full_url, new_req.full_url))
+        same_origin = (
+            old_parsed.scheme.lower() == new_parsed.scheme.lower()
+            and (old_parsed.hostname or "").lower() == (new_parsed.hostname or "").lower()
+            and _effective_port(old_parsed) == _effective_port(new_parsed)
+        )
+        if not same_origin:
+            for header_name in list(new_req.headers.keys()):
+                if header_name.lower() == "authorization":
+                    del new_req.headers[header_name]
+            for header_name in list(new_req.unredirected_hdrs.keys()):
+                if header_name.lower() == "authorization":
+                    del new_req.unredirected_hdrs[header_name]
+        return new_req
+
+
+_OPENER = urllib.request.build_opener(_AuthSafeRedirectHandler)
+
+
+def _sanitize_lang(lang: Any) -> str:
+    if not isinstance(lang, str):
+        return ""
+    cleaned = _CONTROL_AND_QUOTE_RE.sub(" ", lang).strip()
+    if not cleaned:
+        return ""
+    candidate = cleaned.split()[0]
+    if _LANG_RE.match(candidate):
+        return candidate
+    if ":" in candidate:
+        return ""
+    safe = re.sub(r"[^A-Za-z0-9_+#.-]", "", candidate).lstrip("-.")[:32]
+    return safe if _LANG_RE.match(safe) else ""
+
+
+def _sanitize_query(query: Any, *, max_len: int = 256, max_tokens: int = 24) -> str:
+    if not isinstance(query, str):
+        return ""
+    cleaned = _CONTROL_AND_QUOTE_RE.sub(" ", query)
+    tokens: list[str] = []
+    for tok in cleaned.split():
+        stripped = tok.lstrip("-")
+        if not stripped:
+            continue
+        tokens.append(stripped)
+        if len(tokens) >= max_tokens:
+            break
+    joined = " ".join(tokens)
+    if len(joined) > max_len:
+        truncated = joined[:max_len].rstrip()
+        if " " in truncated and joined[max_len] != " ":
+            candidate = truncated.rsplit(" ", 1)[0].rstrip()
+            if candidate:
+                truncated = candidate
+        joined = truncated
+    return joined.strip()
 
 
 def _auth_headers() -> dict[str, str]:
@@ -38,32 +117,46 @@ def _auth_headers() -> dict[str, str]:
 def _http_get_json(url: str, timeout: float = 12.0) -> tuple[Any | None, str | None]:
     req = urllib.request.Request(url, headers=_auth_headers(), method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with _OPENER.open(req, timeout=timeout) as resp:  # noqa: S310
             return json.loads(resp.read().decode("utf-8")), None
     except urllib.error.HTTPError as exc:
-        if exc.code in {403, 429}:
-            return None, f"rate_limited(http {exc.code})"
-        return None, f"http_{exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        try:
+            code = exc.code
+        finally:
+            exc.close()
+        if code in {403, 429}:
+            return None, f"rate_limited(http {code})"
+        return None, f"http_{code}"
+    except (
+        http.client.HTTPException,
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        ValueError,
+    ) as exc:
         return None, f"network_error({type(exc).__name__})"
 
 
 def build_queries(need: str, lang: str = "") -> list[str]:
     """Generate three discovery-round search queries from a raw user need."""
-    cleaned = " ".join(need.strip().split())
+    cleaned = _sanitize_query(need, max_len=256, max_tokens=32)
     if not cleaned:
         return []
-    lang_clause = f" language:{lang.strip()}" if lang.strip() else ""
-    tokens = [t for t in re.findall(r"[A-Za-z0-9_-]{2,}", cleaned)]
-    core = " ".join(tokens[:5]) if tokens else cleaned[:80]
+    safe_lang = _sanitize_lang(lang)
+    lang_clause = f" language:{safe_lang}" if safe_lang else ""
+    tokens = [t.lstrip("-") for t in re.findall(r"[A-Za-z0-9_-]{2,}", cleaned) if t.lstrip("-")]
+    core_raw = " ".join(tokens[:5]) if tokens else cleaned
+    core = _sanitize_query(core_raw, max_len=120, max_tokens=8)
+    if not core:
+        return []
     queries = [
-        f"{core}{lang_clause} archived:false",
-        f"{core} awesome OR plugin OR cli{lang_clause}",
-        f"{core} alternative OR tool{lang_clause}",
+        _sanitize_query(f"{core}{lang_clause} archived:false", max_len=256),
+        _sanitize_query(f"{core} awesome OR plugin OR cli{lang_clause}", max_len=256),
+        _sanitize_query(f"{core} alternative OR tool{lang_clause}", max_len=256),
     ]
     deduped: list[str] = []
     for q in queries:
-        if q not in deduped:
+        if q and q not in deduped:
             deduped.append(q)
     return deduped
 
@@ -75,23 +168,33 @@ def search_repositories(
     cache: DiskCache | None = None,
     fetcher=_http_get_json,
 ) -> tuple[list[dict], str | None]:
+    cleaned_query = _sanitize_query(query, max_len=256, max_tokens=24)
+    if not cleaned_query:
+        return [], "empty_query"
     per_page = max(1, min(10, int(limit)))
-    cache_key = f"{query}|{per_page}"
+    cache_key = f"{cleaned_query}|{per_page}"
     if cache is not None:
         cached = cache.get("gh_search", cache_key)
         if isinstance(cached, list):
             return cached, None
 
-    params = urllib.parse.urlencode({"q": query, "sort": "stars", "order": "desc", "per_page": per_page})
+    params = urllib.parse.urlencode({"q": cleaned_query, "sort": "stars", "order": "desc", "per_page": per_page})
     data, err = fetcher(f"{API_BASE}/search/repositories?{params}")
     if err or not isinstance(data, dict):
         return [], err or "unavailable"
 
+    raw_items = data.get("items")
+    if raw_items is not None and not isinstance(raw_items, list):
+        return [], "unavailable"
+
     items: list[dict] = []
-    for raw in data.get("items") or []:
+    for raw in raw_items or []:
         if not isinstance(raw, dict) or not raw.get("full_name"):
             continue
-        lic = raw.get("license") or {}
+        raw_lic = raw.get("license")
+        lic = raw_lic if isinstance(raw_lic, dict) else {}
+        raw_topics = raw.get("topics")
+        topics = [str(t) for t in raw_topics if isinstance(t, str)] if isinstance(raw_topics, list) else []
         items.append(
             {
                 "repo": raw["full_name"],
@@ -102,7 +205,7 @@ def search_repositories(
                 "license": lic.get("spdx_id") or lic.get("key") or "NOASSERTION",
                 "open_issues": raw.get("open_issues_count", "unavailable"),
                 "archived": bool(raw.get("archived", False)),
-                "topics": list(raw.get("topics") or []),
+                "topics": topics,
                 "default_branch": raw.get("default_branch") or "main",
             }
         )
@@ -118,9 +221,11 @@ def _has_welcome_open_issue(issues_data: Any) -> bool | str:
     for issue in issues_data:
         if not isinstance(issue, dict) or issue.get("pull_request"):
             continue
+        raw_labels = issue.get("labels")
+        labels_list = raw_labels if isinstance(raw_labels, list) else []
         label_names = {
             str(lb.get("name", "")).lower()
-            for lb in (issue.get("labels") or [])
+            for lb in labels_list
             if isinstance(lb, dict)
         }
         if any(
@@ -139,7 +244,7 @@ def fetch_repository(
     fetcher=_http_get_json,
 ) -> tuple[dict, str | None]:
     """Fetch metadata + contributing/PR-welcome signals for `owner/name`."""
-    cleaned = repo.strip()
+    cleaned = repo.strip(" \t") if isinstance(repo, str) else ""
     if not REPO_NAME_RE.match(cleaned):
         msg = f"Invalid repository format (expected owner/name): {repo!r}"
         raise ValueError(msg)
@@ -160,22 +265,32 @@ def fetch_repository(
             "open_issues": "unavailable",
             "prs_welcome": "unavailable",
             "has_contributing": "unavailable",
-            "archived": False,
+            "archived": "unavailable",
             "topics": [],
             "description": "",
             "error": err or "unavailable",
         }, err or "unavailable"
 
-    community, _ = fetcher(f"{API_BASE}/repos/{cleaned}/community/profile")
+    community, comm_err = fetcher(f"{API_BASE}/repos/{cleaned}/community/profile")
     has_contributing: bool | str = "unavailable"
-    if isinstance(community, dict):
-        files = community.get("files") or {}
-        has_contributing = bool(files.get("contributing"))
+    if not comm_err and isinstance(community, dict):
+        files = community.get("files")
+        if isinstance(files, dict):
+            has_contributing = bool(files.get("contributing"))
 
-    issues_data, _ = fetcher(f"{API_BASE}/repos/{cleaned}/issues?state=open&per_page=30")
-    prs_welcome: bool | str = True if has_contributing is True else _has_welcome_open_issue(issues_data)
+    issues_data, issues_err = fetcher(f"{API_BASE}/repos/{cleaned}/issues?state=open&per_page=30")
+    issue_welcome: bool | str = "unavailable" if issues_err else _has_welcome_open_issue(issues_data)
+    if has_contributing is True or issue_welcome is True:
+        prs_welcome: bool | str = True
+    elif has_contributing == "unavailable" or issue_welcome == "unavailable":
+        prs_welcome = "unavailable"
+    else:
+        prs_welcome = False
 
-    lic = meta.get("license") or {}
+    raw_lic = meta.get("license")
+    lic = raw_lic if isinstance(raw_lic, dict) else {}
+    raw_topics = meta.get("topics")
+    topics = [str(t) for t in raw_topics if isinstance(t, str)] if isinstance(raw_topics, list) else []
     record = {
         "repo": meta.get("full_name") or cleaned,
         "url": meta.get("html_url") or f"https://github.com/{cleaned}",
@@ -187,10 +302,10 @@ def fetch_repository(
         "prs_welcome": prs_welcome,
         "has_contributing": has_contributing,
         "archived": bool(meta.get("archived", False)),
-        "topics": list(meta.get("topics") or []),
+        "topics": topics,
         "has_wiki_or_docs": bool(meta.get("homepage") or meta.get("has_wiki")),
     }
-    if cache is not None:
+    if cache is not None and not comm_err and not issues_err:
         cache.set("gh_repo", cleaned.lower(), record)
     return record, None
 
@@ -205,9 +320,16 @@ def search_issues(
 ) -> tuple[list[dict], str | None]:
     """Round 3 people/issue archaeology via GitHub Search Issues API."""
     per_page = max(1, min(10, int(limit)))
-    q = f"{query.strip()} is:issue"
-    if repo.strip() and REPO_NAME_RE.match(repo.strip()):
-        q = f"repo:{repo.strip()} {q}"
+    raw_repo = repo.strip(" \t") if isinstance(repo, str) else ""
+    if raw_repo and not REPO_NAME_RE.match(raw_repo):
+        return [], "invalid_repo"
+    prefix = f"repo:{raw_repo} " if raw_repo else ""
+    suffix = " is:issue"
+    budget = max(1, 256 - len(prefix) - len(suffix))
+    cleaned_query = _sanitize_query(query, max_len=budget, max_tokens=24)
+    if not cleaned_query:
+        return [], "empty_query"
+    q = f"{prefix}{cleaned_query}{suffix}"
     cache_key = f"{q}|{per_page}"
     if cache is not None:
         cached = cache.get("gh_issues", cache_key)
@@ -219,13 +341,19 @@ def search_issues(
     if err or not isinstance(data, dict):
         return [], err or "unavailable"
 
+    raw_items = data.get("items")
+    if raw_items is not None and not isinstance(raw_items, list):
+        return [], "unavailable"
+
     items: list[dict] = []
-    for raw in data.get("items") or []:
+    for raw in raw_items or []:
         if not isinstance(raw, dict):
             continue
         repo_url = str(raw.get("repository_url") or "")
         repo_name = "/".join(repo_url.rstrip("/").split("/")[-2:]) if "/repos/" in repo_url else ""
-        labels = [str(lb.get("name", "")) for lb in (raw.get("labels") or []) if isinstance(lb, dict)]
+        raw_labels = raw.get("labels")
+        labels_list = raw_labels if isinstance(raw_labels, list) else []
+        labels = [str(lb.get("name", "")) for lb in labels_list if isinstance(lb, dict)]
         pr_welcome = any(
             kw in lb.lower()
             for lb in labels
@@ -256,7 +384,7 @@ def fetch_repository_deep(
 ) -> tuple[dict[str, Any], str | None]:
     """Deep inspection: base metadata + releases + merged PRs + CI runs + root seams + README text."""
     base, err = fetch_repository(repo, cache=cache, fetcher=fetcher)
-    cleaned = repo.strip()
+    cleaned = repo.strip(" \t")
     if err:
         return {
             **base,
@@ -265,7 +393,7 @@ def fetch_repository_deep(
             "recent_merged_prs": "unavailable",
             "ci_status": "unavailable",
             "root_entries": [],
-            "readme_excerpt": "",
+            "readme_text": "",
             "warnings": [err],
         }, err
 
@@ -304,9 +432,11 @@ def fetch_repository_deep(
         wruns = runs["workflow_runs"]
         if not wruns:
             ci_status = "none"
-        else:
+        elif isinstance(wruns[0], dict):
             latest = wruns[0]
             ci_status = str(latest.get("conclusion") or latest.get("status") or "unknown")
+        else:
+            ci_status = "unavailable"
 
     contents, contents_err = fetcher(f"{API_BASE}/repos/{cleaned}/contents")
     if contents_err:

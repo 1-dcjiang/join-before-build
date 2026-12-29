@@ -12,6 +12,7 @@ checklist and mark unavailable sources explicitly.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
@@ -20,11 +21,12 @@ import urllib.request
 from typing import Any
 
 from server.cache import DiskCache
-from server.providers.github import search_issues, search_repositories
+from server.providers.github import _sanitize_lang, _sanitize_query, search_issues, search_repositories
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.scoring import score_candidate
 
 USER_AGENT = "reuse-before-build-evidence/1.3.2"
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 ZH_EN_HINTS: dict[str, list[str]] = {
     "视频": ["video", "ffmpeg", "clip"],
@@ -55,8 +57,20 @@ def _fetch_hn_json(url: str, timeout: float = 8.0) -> tuple[Any | None, str | No
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             return json.loads(resp.read().decode("utf-8")), None
     except urllib.error.HTTPError as exc:
-        return None, f"http_{exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        try:
+            code = exc.code
+        finally:
+            exc.close()
+        if code in {403, 429}:
+            return None, f"rate_limited(http {code})"
+        return None, f"http_{code}"
+    except (
+        http.client.HTTPException,
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        ValueError,
+    ) as exc:
         return None, f"network_error({type(exc).__name__})"
 
 
@@ -68,20 +82,27 @@ def search_hacker_news(
     fetcher=_fetch_hn_json,
 ) -> tuple[list[dict], str | None]:
     """Round 3 community discussions via hn.algolia.com public API."""
+    cleaned_query = _sanitize_query(query, max_len=200, max_tokens=20)
+    if not cleaned_query:
+        return [], "empty_query"
     hits = max(1, min(10, int(limit)))
-    cache_key = f"{query}|{hits}"
+    cache_key = f"{cleaned_query}|{hits}"
     if cache is not None:
         cached = cache.get("hn_search", cache_key)
         if isinstance(cached, list):
             return cached, None
 
-    params = urllib.parse.urlencode({"query": query, "tags": "story", "hitsPerPage": hits})
+    params = urllib.parse.urlencode({"query": cleaned_query, "tags": "story", "hitsPerPage": hits})
     data, err = fetcher(f"https://hn.algolia.com/api/v1/search?{params}")
     if err or not isinstance(data, dict):
         return [], err or "unavailable"
 
+    raw_hits = data.get("hits")
+    if raw_hits is not None and not isinstance(raw_hits, list):
+        return [], "unavailable"
+
     discussions: list[dict] = []
-    for hit in data.get("hits") or []:
+    for hit in raw_hits or []:
         if not isinstance(hit, dict) or not hit.get("title"):
             continue
         obj_id = hit.get("objectID") or ""
@@ -102,8 +123,12 @@ def search_hacker_news(
 
 def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
     """Expand a user need into the 4 discovery-playbook categories + ZH->EN translations."""
-    raw = " ".join(need.strip().split())
-    ascii_tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)]
+    raw = " ".join(_CONTROL_RE.sub(" ", need if isinstance(need, str) else "").split())
+    ascii_tokens = [
+        t.lower().lstrip("-")
+        for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)
+        if t.lstrip("-")
+    ]
     translated: list[str] = []
     for zh, en_list in ZH_EN_HINTS.items():
         if zh in raw:
@@ -112,24 +137,32 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
                     translated.append(word)
 
     base_terms = list(dict.fromkeys([*ascii_tokens, *translated]))
-    core = " ".join(base_terms[:4]) if base_terms else raw[:60]
-    first_term = base_terms[0] if base_terms else core
+    core_raw = " ".join(base_terms[:4]) if base_terms else raw
+    core = _sanitize_query(core_raw, max_len=120, max_tokens=8)
+    first_term = _sanitize_query(base_terms[0] if base_terms else core, max_len=60, max_tokens=4)
 
-    lang_part = f" language:{lang.strip()}" if lang.strip() else ""
-    function_terms = [core, f"{core} tool", f"{core} library"]
-    domain_terms = [f"awesome {first_term}", f"{core} self-hosted", f"{core} open-source"]
-    mechanism_terms = [f"{core} cli", f"{core} plugin", f"{core} api"]
-    alternative_terms = [f"{core} alternative", f"{core} alternatives{lang_part}"]
+    safe_lang = _sanitize_lang(lang)
+    lang_part = f" language:{safe_lang}" if safe_lang else ""
+    function_terms = [core, f"{core} tool", f"{core} library"] if core else []
+    domain_terms = [f"awesome {first_term}", f"{core} self-hosted", f"{core} open-source"] if core else []
+    mechanism_terms = [f"{core} cli", f"{core} plugin", f"{core} api"] if core else []
+    alternative_terms = [f"{core} alternative", f"{core} alternatives{lang_part}"] if core else []
 
-    queries = list(
-        dict.fromkeys(
-            [
-                f"{core}{lang_part} archived:false",
-                f"awesome {first_term} archived:false",
-                f"{core} plugin OR extension OR cli{lang_part}",
-                f"{core} alternative{lang_part}",
-            ]
+    queries = (
+        list(
+            dict.fromkeys(
+                q
+                for q in (
+                    _sanitize_query(f"{core}{lang_part} archived:false", max_len=256),
+                    _sanitize_query(f"awesome {first_term} archived:false", max_len=256) if first_term else "",
+                    _sanitize_query(f"{core} plugin OR extension OR cli{lang_part}", max_len=256),
+                    _sanitize_query(f"{core} alternative{lang_part}", max_len=256),
+                )
+                if q
+            )
         )
+        if core
+        else []
     )
     return {
         "raw_need": raw,
@@ -146,9 +179,16 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
 
 def build_manual_checklist(expanded: dict[str, Any], lang: str = "") -> list[dict[str, str]]:
     """Copy-pasteable search links when network/API is unavailable (never invent repos)."""
-    core = " ".join(expanded.get("english_terms") or [])[:80] or expanded.get("raw_need", "")
+    raw_terms = expanded.get("english_terms")
+    terms_str = " ".join(str(t) for t in raw_terms) if isinstance(raw_terms, list) else ""
+    raw_need = str(expanded.get("raw_need") or "")
+    core = (
+        _sanitize_query(terms_str, max_len=80, max_tokens=10)
+        or _sanitize_query(raw_need[:80], max_len=80, max_tokens=10)
+    )
     enc = urllib.parse.quote_plus(core)
-    lang_q = f"+language%3A{urllib.parse.quote_plus(lang)}" if lang.strip() else ""
+    safe_lang = _sanitize_lang(lang)
+    lang_q = f"+language%3A{urllib.parse.quote_plus(safe_lang)}" if safe_lang else ""
     return [
         {
             "round": "round1_github_repos",
@@ -202,14 +242,22 @@ def run_three_round_research(
     hn_search=search_hacker_news,
 ) -> dict[str, Any]:
     """Execute full 3-round research dossier with provenance, warnings, and offline checklist."""
-    cleaned = need.strip()
+    cleaned = need.strip() if isinstance(need, str) else ""
     if not cleaned:
         msg = "Field `need` must be a non-empty string"
         raise ValueError(msg)
 
     cap = max(1, min(10, int(limit)))
-    expanded = expand_keywords(cleaned, lang=lang)
-    core_query = " ".join(expanded["english_terms"][:4]) or cleaned
+    safe_lang = _sanitize_lang(lang)
+    expanded = expand_keywords(cleaned, lang=safe_lang)
+    core_query = _sanitize_query(
+        " ".join(expanded["english_terms"][:4]) or cleaned,
+        max_len=120,
+        max_tokens=8,
+    )
+    if not core_query:
+        msg = "Field `need` must contain searchable terms"
+        raise ValueError(msg)
     warnings: list[str] = []
 
     # Round 1: GitHub repositories + awesome-lists
@@ -221,7 +269,9 @@ def run_three_round_research(
         if err:
             total_errors += 1
             warnings.append(f"round1:github({q}): {err}")
-        for row in rows:
+        for row in rows or []:
+            if not isinstance(row, dict) or not isinstance(row.get("repo"), str) or not row["repo"]:
+                continue
             key = row["repo"].lower()
             provenance.setdefault(key, []).append(f"round1:github:{q}")
             if key not in merged_repos:
@@ -258,7 +308,11 @@ def run_three_round_research(
         warnings.append(f"round3:hacker_news: {hn_err}")
 
     # Boost PR-welcome signal if round-3 issue archaeology found an open PR-welcome issue on a candidate.
-    issue_welcome_repos = {i["repo"].lower() for i in issues if i.get("pr_welcome") and i.get("repo")}
+    issue_welcome_repos = {
+        i["repo"].lower()
+        for i in (issues or [])
+        if isinstance(i, dict) and i.get("pr_welcome") and isinstance(i.get("repo"), str) and i["repo"]
+    }
     candidates: list[dict[str, Any]] = []
     for key, raw in list(merged_repos.items())[:cap]:
         enriched = dict(raw)
@@ -268,14 +322,14 @@ def run_three_round_research(
         scored["found_via"] = provenance.get(key, [])
         candidates.append(scored)
 
-    checklist = build_manual_checklist(expanded, lang=lang)
+    checklist = build_manual_checklist(expanded, lang=safe_lang)
     needs_more_breadth = len(candidates) < 3
     search_complete = bool(total_errors == 0)
     search_failed = bool(total_errors > 0)
 
     return {
         "need": cleaned,
-        "lang": lang,
+        "lang": safe_lang,
         "expanded_keywords": expanded,
         "queries": expanded["queries"],
         "rounds": {

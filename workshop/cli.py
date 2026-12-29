@@ -30,6 +30,16 @@ def _utf8_streams() -> None:
             continue
 
 
+def _parse_hosts_arg(raw_hosts: str | None) -> list[str] | None:
+    if raw_hosts is None or raw_hosts == "":
+        return None
+    parsed = list(dict.fromkeys(h.strip() for h in raw_hosts.split(",") if h.strip()))
+    if not parsed:
+        msg = f"--hosts must contain at least one non-empty host slug; got {raw_hosts!r}"
+        raise ValueError(msg)
+    return parsed
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     parser = argparse.ArgumentParser(description="Universal AI Skill Workshop (54+ hosts)")
@@ -107,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["ok"] else 1
 
         if args.command == "sandbox":
-            hosts = [h.strip() for h in args.hosts.split(",") if h.strip()] or None
+            hosts = _parse_hosts_arg(args.hosts)
             report = run_sandbox(args.target, strict=args.strict, hosts=hosts)
             if args.json:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -118,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["ok"] else 1
 
         if args.command == "pack":
-            hosts = [h.strip() for h in args.hosts.split(",") if h.strip()] or None
+            hosts = _parse_hosts_arg(args.hosts)
             out = write_skill_bundle(args.target, args.out_dir, hosts=hosts, make_zip=not args.no_zip)
             bad_entries = [
                 e for e in out["manifest"]["entries"]
@@ -154,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if (args.strict and bad_entries) else 0
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"ERROR: unexpected {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
     return 0
