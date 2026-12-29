@@ -16,10 +16,14 @@ class TestAbEvalMetrics(unittest.TestCase):
         )
         repos = ab.extract_repo_candidates(text)
         self.assertEqual(repos, ["Breakthrough/PySceneDetect", "ffmpeg/ffmpeg", "mifi/lossless-cut", "WyattBlue/auto-editor"])
+        self.assertEqual(ab.extract_repo_candidates("and/or, input/output, read/write, client/server"), [])
+        self.assertEqual(ab.extract_repo_candidates("分支 feat/video-cut 和 fix/exif-cleaner，路径 pdf_files/output.pdf 或 CRC-16/CCITT-FALSE"), [])
 
     def test_code_block_lines_counting(self):
         text = "说明\n```python\nimport os\n\n# comment\nx = 1\n```\n再来一个\n```bash\necho hi\n```\n"
         self.assertEqual(ab.count_code_block_lines(text), 4)
+        md_and_py = "```markdown\n# 标题\n- 条目\n```\n```python\nx = 1\n```"
+        self.assertEqual(ab.count_code_block_lines(md_and_py), 1)
         blocks, ok = ab.count_python_syntax_ok("```python\ndef f(:\n```\n```python\nx = 1\n```")
         self.assertEqual((blocks, ok), (2, 1))
 
@@ -67,21 +71,32 @@ class TestAbEvalMetrics(unittest.TestCase):
     def test_marker_injection_and_check_docs(self):
         html_text = f"<html><body>{ab.AB_BEGIN}\nTODO_AB_RESULTS\n{ab.AB_END}</body></html>"
         md_text = f"# Doc\n{ab.AB_BEGIN}\nTODO_AB_RESULTS\n{ab.AB_END}\n"
+        arm_b = {"usable_repo_run_pct": 0, "relevant_repo_run_pct": 0, "mean_code_lines": 10, "mean_prompt_tokens": 100, "mean_completion_tokens": 50, "mean_total_tokens": 150, "mean_latency_s": 3, "delivered_proxy_pct": 100, "runs": 3, "truncated_runs": 0}
+        arm_s = {"usable_repo_run_pct": 50, "relevant_repo_run_pct": 40, "mean_code_lines": 5, "mean_prompt_tokens": 2500, "mean_completion_tokens": 40, "mean_total_tokens": 800, "mean_latency_s": 4, "delivered_proxy_pct": 100, "runs": 3, "truncated_runs": 1}
         filled_html = ab.replace_markers(html_text, ab.render_html_table({
             "config": {"model": "m", "repeats": 1},
             "cases": [1],
             "runs": [1, 2],
             "summary": {
-                "overall": {
-                    "baseline": {"usable_repo_run_pct": 0, "mean_code_lines": 10, "mean_completion_tokens": 50, "mean_total_tokens": 150, "mean_latency_s": 3, "delivered_proxy_pct": 100},
-                    "skill": {"usable_repo_run_pct": 50, "mean_code_lines": 5, "mean_completion_tokens": 40, "mean_total_tokens": 800, "mean_latency_s": 4, "delivered_proxy_pct": 100},
-                },
+                "overall": {"baseline": arm_b, "skill": arm_s},
+                "per_case": [{"label": "某案例", "category": "oss_available", "baseline": arm_b, "skill": arm_s, "improved": False}],
                 "worse_or_no_gain": [{"label": "某案例", "reasons": ["token 变多"]}],
             },
         }))
-        self.assertIn("没效果或变差的案例", filled_html)
-        self.assertIn("token 变多", filled_html)
+        self.assertIn("无改善或变差的案例", filled_html)
+        self.assertIn("某案例", filled_html)
         self.assertIn("TODO_AB_RESULTS", md_text)  # untouched until injected
+
+    def test_committed_docs_have_real_filled_ab_tables(self):
+        import json
+        res_path = ab.ROOT / "evals" / "ab_results.json"
+        data = json.loads(res_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["mode"], "real_ollama_generation")
+        self.assertTrue(len(data["runs"]) >= 52)
+        self.assertEqual(ab.check_docs(data), [])
+        for name in ("index.html", "README.md"):
+            txt = (ab.ROOT / name).read_text(encoding="utf-8")
+            self.assertIn(str(data["summary"]["overall"]["skill"]["relevant_repo_run_pct"]), txt)
 
 
 if __name__ == "__main__":
