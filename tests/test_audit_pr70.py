@@ -256,6 +256,7 @@ function makeStudio(sharedMem, opts) {
     getItem: k => Object.prototype.hasOwnProperty.call(sharedMem, k) ? sharedMem[k] : null,
     setItem: (k, v) => {
       if (opts.failWrites) throw new Error('QuotaExceededError');
+      if (opts.failProjectWrites && k === 'rbb_studio_projects_v1') throw new Error('QuotaExceededError');
       sharedMem[k] = String(v);
     },
     removeItem: k => { delete sharedMem[k]; }
@@ -397,18 +398,23 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   await sleep(30);
   const truncWarnShown = s2.getEl('ws-status').textContent.includes('截断') && s2.getEl('ws-status').className.includes('err');
 
-  // 7. Quota failure in UI shows error and preserves old projects.
-  const projCountBeforeQuota = s.ctx.RBBStudioCore.ProjectStore.list().length;
-  const s3 = makeStudio(shared, { failWrites: false });
-  // Fill quota map with a key that fails only for project store key via custom storage wrapper is complex;
-  // test store-level failure surfaced through UI status using a proxy on ProjectStore.getLastMeta/save:
-  const origSave = s3.ctx.RBBStudioCore.ProjectStore.save;
-  s3.ctx.RBBStudioCore.ProjectStore.save = () => null;
-  // Restore original is fine because store-level quota test already verified in pure test above.
+  // 7. Quota failure in UI shows error status and preserves old projects in storage.
+  const rawProjectsBeforeQuota = shared['rbb_studio_projects_v1'];
+  const s3 = makeStudio(shared, { failProjectWrites: true });
+  await sleep(10);
+  s3.getEl('ws-name').value = '配额写入失败项目';
+  await s3.getEl('ws-name').trigger('input');
+  await s3.getEl('ws-project-save').click();
+  await sleep(10);
+  const quotaStatusText = s3.getEl('ws-status').textContent;
+  const quotaErrShown = quotaStatusText.includes('保存失败') && s3.getEl('ws-status').className.includes('err');
+  const quotaOldProjectsIntact = Boolean(rawProjectsBeforeQuota) &&
+    shared['rbb_studio_projects_v1'] === rawProjectsBeforeQuota &&
+    s.ctx.RBBStudioCore.ProjectStore.list().length >= 2;
 
   process.stdout.write(JSON.stringify({
     chineseIdsDistinct, dirtyBlockedShowcase, auxMergedKeepsFiles, draftRestored,
-    staleBlocked, truncWarnShown, projCountBeforeQuota: typeof projCountBeforeQuota
+    staleBlocked, truncWarnShown, quotaErrShown, quotaOldProjectsIntact, quotaStatusText
   }));
 })().catch(err => { console.error(err); process.exit(1); });
 """.replace("WEBDIR", str(WEB).replace("\\", "/"))
@@ -427,6 +433,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         self.assertTrue(res["draftRestored"])
         self.assertTrue(res["staleBlocked"])
         self.assertTrue(res["truncWarnShown"])
+        self.assertTrue(res["quotaErrShown"], res["quotaStatusText"])
+        self.assertTrue(res["quotaOldProjectsIntact"])
 
 
 if __name__ == "__main__":
