@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-__version__ = "1.3.5"
+__version__ = "1.3.6"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
