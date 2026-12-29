@@ -167,7 +167,7 @@ body.foundry {
   font-size: 10.5px;
   color: var(--ink-dim);
 }
-@media (max-width: 1480px) {
+@media (max-width: 1520px) {
   .wb-btn .wb-sub { display: none; }
 }
 
@@ -1065,6 +1065,71 @@ body.foundry {
 .verdict-badge.fork { color: var(--amber); border-color: var(--amber); background: rgba(251, 191, 36, 0.12); }
 .verdict-badge.build,
 .verdict-badge.unverified { color: var(--coral); border-color: var(--coral); background: rgba(251, 113, 133, 0.12); }
+
+/* ── Local Project Library Bar ── */
+.project-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  margin-bottom: 14px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.project-bar-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.project-bar .studio-input {
+  flex: 1;
+  min-width: 150px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.project-bar .btn-ghost,
+.project-bar .btn-secondary {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* ── Workflow Topology Stage ── */
+.wf-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-graph-stage {
+  background:
+    linear-gradient(to right, rgba(148, 163, 184, 0.07) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.07) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--editor-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  min-height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-x: auto;
+}
+[data-theme="light"] .wf-graph-stage {
+  background:
+    linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--surface-2);
+}
+.wf-graph-stage svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
 
 /* ── Drag-and-Drop Import Highlight ── */
 .studio-pane.left {
