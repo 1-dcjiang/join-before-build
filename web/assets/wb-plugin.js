@@ -1,6 +1,6 @@
 /* Original zero-dependency browser Plugin Workbench engine for reuse-before-build Studio.
  * Exports window.RBBPluginWorkbench:
- *   - ARCHETYPES: dsh-plugin, mcp-plugin, vscode-extension, obsidian-plugin, chrome-mv3, dify-coze-tool
+ *   - ARCHETYPES: dsh-plugin, mcp-plugin, vscode-extension, obsidian-plugin, chrome-mv3, dify-coze-tool, raycast-extension, claude-desktop-mcpb
  *   - scaffold, lint, autoFix, runSandbox, buildZipFiles
  */
 (function (root) {
@@ -18,7 +18,9 @@
     { id: "vscode-extension", label: "VS Code 扩展", badge: "package.json + JS", targetPath: "~/.vscode/extensions/<slug>-0.1.0/", installHint: "复制到 ~/.vscode/extensions/<slug>-0.1.0/ 后重载 VS Code 窗口。", summary: "无打包依赖的轻量 VS Code 命令扩展，注册命令并触发通知。" },
     { id: "obsidian-plugin", label: "Obsidian 插件", badge: "manifest.json + main.js", targetPath: "<Vault>/.obsidian/plugins/<slug>/", installHint: "放入笔记库 .obsidian/plugins/<slug>/ 并在 Obsidian 第三方插件设置中启用。", summary: "标准 CommonJS 结构的 Obsidian 插件，含命令注册与样式表。" },
     { id: "chrome-mv3", label: "Chrome MV3 扩展", badge: "Manifest V3 Popup", targetPath: "chrome://extensions (<slug>)", installHint: "打开 chrome://extensions 开启开发者模式，点击「加载已解压的扩展程序」。", summary: "最小权限 Chrome / Edge Manifest V3 弹窗扩展，零外链、零构建。" },
-    { id: "dify-coze-tool", label: "Dify / Coze 自定义工具", badge: "OpenAPI 3.0 Schema", targetPath: "Dify / Coze Custom Tool (<slug>)", installHint: "在 Dify 自定义工具或 Coze 插件页面导入 openapi.json 内容即可使用。", summary: "符合 OpenAPI 3.0.3 规范的自定义工具 Schema 与接入指南。" }
+    { id: "dify-coze-tool", label: "Dify / Coze 自定义工具", badge: "OpenAPI 3.0 Schema", targetPath: "Dify / Coze Custom Tool (<slug>)", installHint: "在 Dify 自定义工具或 Coze 插件页面导入 openapi.json 内容即可使用。", summary: "符合 OpenAPI 3.0.3 规范的自定义工具 Schema 与接入指南。" },
+    { id: "raycast-extension", label: "Raycast 效率扩展", badge: "package.json + TSX", targetPath: "raycast-extensions/<slug>/", installHint: "在 raycast-extensions/<slug>/ 目录运行 npm install && npm run dev 导入 Raycast。", summary: "符合 Raycast 扩展清单规范的 React/TSX 命令组件，含 package.json 与 src/index.tsx。" },
+    { id: "claude-desktop-mcpb", label: "Claude Desktop / MCP Bundle (.mcpb)", badge: "DXT / MCPB Python", targetPath: "claude-desktop-extensions/<slug>/", installHint: "打包为 .mcpb 或在 Claude Desktop Extensions 中加载目录，自动启动 UTF-8 Python stdio MCP 服务。", summary: "遵循 Desktop Extension (DXT / .mcpb) 规范的一键安装 MCP 扩展包，含 manifest.json 与 stdlib server.py。" }
   ];
 
   function getMeta(id) {
@@ -191,17 +193,36 @@
     }
     var has = function (k) { return Object.prototype.hasOwnProperty.call(files, k); };
     if (has("SKILL.md")) return "dsh-plugin";
-    if (has("mcp.config.json") || has("server.py")) return "mcp-plugin";
-    if (has("openapi.json")) return "dify-coze-tool";
     if (has("manifest.json")) {
       try {
         var mf = JSON.parse(files["manifest.json"]);
-        if (isPlainObject(mf) && Object.prototype.hasOwnProperty.call(mf, "minAppVersion")) return "obsidian-plugin";
-        if (isPlainObject(mf) && Object.prototype.hasOwnProperty.call(mf, "manifest_version")) return "chrome-mv3";
+        if (isPlainObject(mf)) {
+          if (Object.prototype.hasOwnProperty.call(mf, "dxt_version") || (isPlainObject(mf.server) && Object.prototype.hasOwnProperty.call(mf.server, "mcp_config"))) {
+            return "claude-desktop-mcpb";
+          }
+          if (Object.prototype.hasOwnProperty.call(mf, "minAppVersion")) return "obsidian-plugin";
+          if (Object.prototype.hasOwnProperty.call(mf, "manifest_version")) return "chrome-mv3";
+        }
       } catch (e) { /* fallback */ }
-      return has("main.js") ? "obsidian-plugin" : "chrome-mv3";
+      if (has("server.py") && !has("mcp.config.json") && !has("main.js")) return "claude-desktop-mcpb";
+      if (!has("mcp.config.json") && !has("server.py")) {
+        return has("main.js") ? "obsidian-plugin" : "chrome-mv3";
+      }
     }
-    if (has("package.json") || has("extension.js")) return "vscode-extension";
+    if (has("mcp.config.json") || has("server.py")) return "mcp-plugin";
+    if (has("openapi.json")) return "dify-coze-tool";
+    if (has("package.json")) {
+      try {
+        var pkg = JSON.parse(files["package.json"]);
+        if (isPlainObject(pkg) && Array.isArray(pkg.commands) && (has("src/index.tsx") || !(isPlainObject(pkg.engines) && pkg.engines.vscode))) {
+          return "raycast-extension";
+        }
+      } catch (e) { /* fallback */ }
+      if (has("src/index.tsx") && !has("extension.js")) return "raycast-extension";
+      return "vscode-extension";
+    }
+    if (has("src/index.tsx")) return "raycast-extension";
+    if (has("extension.js")) return "vscode-extension";
     return "dsh-plugin";
   }
 
@@ -253,6 +274,70 @@
     return "my-plugin";
   }
 
+  function buildStdioMcpServerPy(slug, toolName, goal) {
+    return [
+      "#!/usr/bin/env python3", '"""Zero-dependency JSON-RPC 2.0 stdio MCP server for ' + slug + '."""',
+      "import json", "import sys", "",
+      'TOOL_NAME = "' + toolName + '"', "",
+      "def _err(mid, code: int, message: str) -> dict:",
+      '    return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}', "",
+      "def handle(req):",
+      "    if not isinstance(req, dict):",
+      '        return _err(None, -32600, "Invalid Request: expected JSON object")',
+      '    mid = req.get("id")',
+      '    method = req.get("method", "")',
+      "    if not isinstance(method, str) or not method:",
+      '        return _err(mid, -32600, "Invalid Request: missing method")',
+      '    params = req.get("params")',
+      "    if params is None:",
+      "        params = {}",
+      "    if not isinstance(params, dict):",
+      '        return _err(mid, -32600, "Invalid params: expected object")',
+      '    if method == "initialize":',
+      '        return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "' + slug + '", "version": "0.1.0"}}}',
+      '    if method == "tools/list":',
+      '        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [{"name": TOOL_NAME, "description": ' + JSON.stringify(goal) + ', "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}]}}',
+      '    if method == "tools/call":',
+      '        if params.get("name") != TOOL_NAME:',
+      '            return _err(mid, -32602, f"Unknown tool: {params.get(\'name\')}")',
+      '        args = params.get("arguments")',
+      "        if args is None:",
+      "            args = {}",
+      "        if not isinstance(args, dict):",
+      '            return _err(mid, -32602, "Invalid tool arguments: expected object")',
+      '        q = str(args.get("query", ""))',
+      '        return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps({"tool": TOOL_NAME, "query": q}, ensure_ascii=False)}]}}',
+      "    if mid is None:",
+      "        return None",
+      '    return _err(mid, -32601, f"Method not found: {method}")', "",
+      "def main() -> None:",
+      "    for stream in (sys.stdin, sys.stdout):",
+      '        reconf = getattr(stream, "reconfigure", None)',
+      "        if callable(reconf):",
+      '            reconf(encoding="utf-8")',
+      "    for raw in sys.stdin:",
+      "        line = raw.strip()",
+      "        if not line:",
+      "            continue",
+      "        try:",
+      "            msg = json.loads(line)",
+      "        except Exception as exc:",
+      '            resp = _err(None, -32700, f"Parse error: {exc}")',
+      "        else:",
+      "            if not isinstance(msg, dict):",
+      '                resp = _err(None, -32600, "Invalid Request: expected JSON object")',
+      "            else:",
+      "                try:",
+      "                    resp = handle(msg)",
+      "                except Exception as exc:",
+      '                    resp = _err(msg.get("id"), -32603, f"Internal error: {exc}")',
+      "        if resp is not None:",
+      '            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\\n")',
+      "            sys.stdout.flush()", "",
+      'if __name__ == "__main__":', "    main()", ""
+    ].join("\n");
+  }
+
   function scaffold(opts) {
     var o = opts || {};
     var slug = slugify(o.name || "my-plugin");
@@ -291,67 +376,7 @@
       ].join("\n");
     } else if (archetype === "mcp-plugin") {
       var toolName = slug.replace(/-/g, "_") + "_run";
-      files["server.py"] = [
-        "#!/usr/bin/env python3", '"""Zero-dependency JSON-RPC 2.0 stdio MCP server for ' + slug + '."""',
-        "import json", "import sys", "",
-        'TOOL_NAME = "' + toolName + '"', "",
-        "def _err(mid, code: int, message: str) -> dict:",
-        '    return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}', "",
-        "def handle(req):",
-        "    if not isinstance(req, dict):",
-        '        return _err(None, -32600, "Invalid Request: expected JSON object")',
-        '    mid = req.get("id")',
-        '    method = req.get("method", "")',
-        "    if not isinstance(method, str) or not method:",
-        '        return _err(mid, -32600, "Invalid Request: missing method")',
-        '    params = req.get("params")',
-        "    if params is None:",
-        "        params = {}",
-        "    if not isinstance(params, dict):",
-        '        return _err(mid, -32600, "Invalid params: expected object")',
-        '    if method == "initialize":',
-        '        return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "' + slug + '", "version": "0.1.0"}}}',
-        '    if method == "tools/list":',
-        '        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [{"name": TOOL_NAME, "description": ' + JSON.stringify(goal) + ', "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}]}}',
-        '    if method == "tools/call":',
-        '        if params.get("name") != TOOL_NAME:',
-        '            return _err(mid, -32602, f"Unknown tool: {params.get(\'name\')}")',
-        '        args = params.get("arguments")',
-        "        if args is None:",
-        "            args = {}",
-        "        if not isinstance(args, dict):",
-        '            return _err(mid, -32602, "Invalid tool arguments: expected object")',
-        '        q = str(args.get("query", ""))',
-        '        return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps({"tool": TOOL_NAME, "query": q}, ensure_ascii=False)}]}}',
-        "    if mid is None:",
-        "        return None",
-        '    return _err(mid, -32601, f"Method not found: {method}")', "",
-        "def main() -> None:",
-        "    for stream in (sys.stdin, sys.stdout):",
-        '        reconf = getattr(stream, "reconfigure", None)',
-        "        if callable(reconf):",
-        '            reconf(encoding="utf-8")',
-        "    for raw in sys.stdin:",
-        "        line = raw.strip()",
-        "        if not line:",
-        "            continue",
-        "        try:",
-        "            msg = json.loads(line)",
-        "        except Exception as exc:",
-        '            resp = _err(None, -32700, f"Parse error: {exc}")',
-        "        else:",
-        "            if not isinstance(msg, dict):",
-        '                resp = _err(None, -32600, "Invalid Request: expected JSON object")',
-        "            else:",
-        "                try:",
-        "                    resp = handle(msg)",
-        "                except Exception as exc:",
-        '                    resp = _err(msg.get("id"), -32603, f"Internal error: {exc}")',
-        "        if resp is not None:",
-        '            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\\n")',
-        "            sys.stdout.flush()", "",
-        'if __name__ == "__main__":', "    main()", ""
-      ].join("\n");
+      files["server.py"] = buildStdioMcpServerPy(slug, toolName, goal);
       var mcpCfg = { mcpServers: {} };
       mcpCfg.mcpServers[slug] = { command: "python", args: ["server.py"], env: {} };
       files["mcp.config.json"] = JSON.stringify(mcpCfg, null, 2) + "\n";
@@ -409,6 +434,85 @@
         '    if (btn && out) btn.addEventListener("click", function () { out.textContent = "OK: " + new Date().toISOString(); });',
         "  });", "})();", ""
       ].join("\n");
+    } else if (archetype === "raycast-extension") {
+      files["package.json"] = JSON.stringify({
+        $schema: "https://www.raycast.com/schemas/extension.json",
+        name: slug,
+        title: title,
+        description: goal,
+        author: "rbb-studio",
+        license: license,
+        commands: [
+          { name: "index", title: title, description: goal, mode: "view" }
+        ],
+        dependencies: { "@raycast/api": "^1.80.0" }
+      }, null, 2) + "\n";
+      files["src/index.tsx"] = [
+        'import { Action, ActionPanel, Detail, List } from "@raycast/api";',
+        'import { useState } from "react";',
+        "",
+        "interface CommandItem {",
+        "  id: string;",
+        "  title: string;",
+        "  subtitle: string;",
+        "}",
+        "",
+        "export default function Command() {",
+        '  const [query, setQuery] = useState("");',
+        "  const items: CommandItem[] = [",
+        "    {",
+        '      id: "primary",',
+        "      title: " + JSON.stringify(title) + ",",
+        "      subtitle: " + JSON.stringify(goal),
+        "    }",
+        "  ].filter((item) => !query || item.title.toLowerCase().includes(query.toLowerCase()));",
+        "",
+        "  return (",
+        '    <List searchBarPlaceholder="Search commands..." onSearchTextChange={setQuery}>',
+        "      {items.map((item) => (",
+        "        <List.Item",
+        "          key={item.id}",
+        "          title={item.title}",
+        "          subtitle={item.subtitle}",
+        "          actions={",
+        "            <ActionPanel>",
+        "              <Action.Push",
+        '                title="Open Details"',
+        '                target={<Detail markdown={"# " + item.title + "\\n\\n" + item.subtitle} />}',
+        "              />",
+        '              <Action.CopyToClipboard title="Copy Title" content={item.title} />',
+        "            </ActionPanel>",
+        "          }",
+        "        />",
+        "      ))}",
+        "    </List>",
+        "  );",
+        "}",
+        ""
+      ].join("\n");
+    } else if (archetype === "claude-desktop-mcpb") {
+      var mcpbToolName = slug.replace(/-/g, "_") + "_run";
+      files["manifest.json"] = JSON.stringify({
+        dxt_version: "0.1",
+        name: slug,
+        display_name: title,
+        version: "0.1.0",
+        description: goal,
+        author: { name: "RBB Studio" },
+        license: license,
+        server: {
+          type: "python",
+          entry_point: "server.py",
+          mcp_config: {
+            command: "python",
+            args: ["${__dirname}/server.py"]
+          }
+        },
+        tools: [
+          { name: mcpbToolName, description: goal }
+        ]
+      }, null, 2) + "\n";
+      files["server.py"] = buildStdioMcpServerPy(slug, mcpbToolName, goal);
     } else {
       files["openapi.json"] = JSON.stringify({
         openapi: "3.0.3", info: { title: title, version: "0.1.0", description: goal },
@@ -455,7 +559,7 @@
       var lines = files[rel].replace(/\r\n/g, "\n").split("\n");
       for (var i = 0; i < lines.length; i++) {
         var ln = lines[i];
-        if (/\.(js|ts|mjs|cjs|html|py)$/i.test(rel) && UNSAFE_EVAL_RE.test(ln)) {
+        if (/\.(js|jsx|ts|tsx|mjs|cjs|html|py)$/i.test(rel) && UNSAFE_EVAL_RE.test(ln)) {
           add("UNSAFE_EVAL", "error", rel, i + 1, "检测到不安全动态执行（eval / exec / new Function）", "改用安全解析或显式函数调用。", false);
         }
         if (SECRET_RE.test(ln)) {
@@ -597,6 +701,53 @@
           }
           if (!isPlainObject(oa.paths) || !Object.keys(oa.paths).length) add("MISSING_OPENAPI_PATHS", "error", "openapi.json", 1, "openapi.json 缺少非空 paths 对象", "在 paths 下至少定义一个端点。", false);
         }
+      }
+    } else if (archetype === "raycast-extension") {
+      if (!hasFile("package.json")) {
+        add("MISSING_PACKAGE_JSON", "error", "package.json", 1, "缺少 package.json", "创建 Raycast 扩展清单 package.json。", false);
+      } else if (hasParsed("package.json")) {
+        var rayPkg = parsedJson["package.json"];
+        if (!isPlainObject(rayPkg)) {
+          add("INVALID_PACKAGE_JSON", "error", "package.json", 1, "package.json 根节点必须为 JSON 对象", "修正 package.json 为合法对象。", false);
+        } else {
+          if (typeof rayPkg.name !== "string" || !rayPkg.name.trim()) {
+            add("MISSING_PACKAGE_NAME", "error", "package.json", 1, "package.json 缺少非空 name", "添加扩展 name 字段。", false);
+          }
+          if (typeof rayPkg.title !== "string" || !rayPkg.title.trim()) {
+            add("MISSING_RAYCAST_TITLE", "error", "package.json", 1, "package.json 缺少非空 title", "添加 Raycast 扩展 title 字段。", false);
+          }
+          if (!Array.isArray(rayPkg.commands) || !rayPkg.commands.length) {
+            add("MISSING_RAYCAST_COMMANDS", "error", "package.json", 1, "package.json 缺少非空 commands 数组", "至少添加一个 Raycast command 声明。", false);
+          }
+        }
+      }
+      if (!files["src/index.tsx"] || !files["src/index.tsx"].trim()) {
+        add("MISSING_RAYCAST_ENTRY", "error", "src/index.tsx", 1, "缺少或空内容 src/index.tsx", "创建导出 Raycast React 组件的 src/index.tsx。", false);
+      }
+    } else if (archetype === "claude-desktop-mcpb") {
+      if (!hasFile("manifest.json")) {
+        add("MISSING_MCPB_MANIFEST", "error", "manifest.json", 1, "缺少 manifest.json", "创建 MCP Bundle (.mcpb / DXT) 清单 manifest.json。", false);
+      } else if (hasParsed("manifest.json")) {
+        var mcpb = parsedJson["manifest.json"];
+        if (!isPlainObject(mcpb)) {
+          add("INVALID_MCPB_MANIFEST", "error", "manifest.json", 1, "manifest.json 根节点必须为 JSON 对象", "修正 manifest.json 为合法对象。", false);
+        } else {
+          if (typeof mcpb.dxt_version !== "string" || !mcpb.dxt_version.trim()) {
+            add("MISSING_MCPB_DXT_VERSION", "error", "manifest.json", 1, "manifest.json 缺少非空 dxt_version", "设置 dxt_version: \"0.1\"。", false);
+          }
+          if (typeof mcpb.name !== "string" || !mcpb.name.trim()) {
+            add("MISSING_MCPB_NAME", "error", "manifest.json", 1, "manifest.json 缺少非空 name", "添加扩展 name 字段。", false);
+          }
+          if (typeof mcpb.version !== "string" || !mcpb.version.trim()) {
+            add("MISSING_MCPB_VERSION", "error", "manifest.json", 1, "manifest.json 缺少非空 version", "添加语义化 version 字段。", false);
+          }
+          if (!isPlainObject(mcpb.server)) {
+            add("MISSING_MCPB_SERVER", "error", "manifest.json", 1, "manifest.json 缺少 server 对象", "添加 server 配置对象（含 type、entry_point 与 mcp_config）。", false);
+          }
+        }
+      }
+      if (!files["server.py"] || !files["server.py"].trim()) {
+        add("MISSING_MCPB_SERVER_PY", "error", "server.py", 1, "缺少或空内容 server.py", "创建非空 JSON-RPC 2.0 stdio server.py。", false);
       }
     }
 

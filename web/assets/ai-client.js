@@ -3,7 +3,7 @@
  *   - buildRequest(cfg, messages, opts): pure multi-protocol request builder (openai / anthropic / gemini)
  *   - extractResponseText(protocol, json): pure assistant text extractor across all 3 protocols
  *   - parseMultiFileResponse(rawText, fallbackFile): ===FILE: path=== parser with fence unwrapping & traversal guard
- *   - buildSystemPrompt(workbenchId, archetypeId): concise multi-file system prompt builder (skill / ui / plugin)
+ *   - buildSystemPrompt(workbenchId, archetypeId): concise multi-file system prompt builder (skill / ui / plugin / workflow)
  *   - callChat(cfg, messages, opts): async fetch transport with sanitized error diagnostics & CORS hints
  *   - testConnection(cfg, opts): lightweight connectivity probe returning { ok, latencyMs, preview, error, corsHint }
  *   - generateArtifact(cfg, params): generate + optional lint + max 1 auto-repair round
@@ -412,6 +412,10 @@
     if (wb === "ui") {
       return /<(?:!doctype\s+html|html)\b/i.test(trimmed);
     }
+    if (wb === "workflow") {
+      if (REFUSAL_RE.test(trimmed)) return false;
+      return /^(?:[a-z_][a-z0-9_-]*\s*:|#|\{|\[|---)/i.test(trimmed);
+    }
     if (REFUSAL_RE.test(trimmed)) return false;
     return /^(?:#|---|\{|\[|<[a-z])/i.test(trimmed);
   }
@@ -503,6 +507,17 @@
         "Workbench: Multi-ecosystem Plugin (" + arch + ").",
         "- Emit a complete, minimal, manifest-compliant plugin package for target ecosystem `" + arch + "` (manifest/config, entry point, and `README.md`).",
         "- Enforce least-privilege permissions, zero or standard-library-only dependencies, and read any credentials from environment variables or user settings—never hardcode keys."
+      ]).join("\n");
+    }
+
+    if (wb === "workflow") {
+      return common.concat([
+        "",
+        "Workbench: AI Agent & Automation Workflow (" + arch + ").",
+        "- Emit valid, directly importable workflow files for `" + arch + "` (`workflow.yml` + `prompt.md` for `dify-dsl`; `workflow.json` with `active: false` for `n8n-workflow`; `bot-config.json` + `system-prompt.md` + `workflow-spec.md` for `coze-bot`; `.github/workflows/ai-assistant.yml` + `scripts/run_task.py` for `github-action-ai`; `agent.py` + `tools.py` + `tests/test_agent.py` for `python-agent`), plus `README.md`.",
+        "- Never hardcode API keys or secrets: use empty `environment_variables: []` placeholders, `${{ secrets.LLM_API_KEY }}`, or `os.environ` lookups.",
+        "- For `github-action-ai`, declare least-privilege `permissions:`, bind `${{ github.event.* }}` via `env:` instead of interpolating inside `run:`, and never pipe `curl`/`wget` into `sh`.",
+        "- For `python-agent`, use pure Python stdlib (`urllib.request`) with an explicit tool allowlist and zero `eval`/`exec`/`shell=True`."
       ]).join("\n");
     }
 
@@ -677,6 +692,7 @@
     var wb = String(workbenchId || "skill").trim().toLowerCase();
     if (wb === "ui") return "index.html";
     if (wb === "plugin") return "README.md";
+    if (wb === "workflow") return "workflow.yml";
     return "SKILL.md";
   }
 

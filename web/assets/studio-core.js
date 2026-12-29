@@ -3,6 +3,7 @@
  *   - Pure-JS UTF-8 + FIPS 180-4 SHA-256 (works under file:// without crypto.subtle)
  *   - Pure-JS IEEE CRC-32 + standards-compliant deterministic PKZIP builder
  *   - Local-only BYOK AI provider config store (localStorage / sessionStorage)
+ *   - Local multi-project library store (ProjectStore)
  *   - AI Bridge integration config generator (DSH / Claude / Codex / Cursor / HTTP / Chat)
  * Zero external network calls on load; safe in both browsers and Node.js test harnesses.
  */
@@ -874,6 +875,280 @@
     }
   };
 
+  /* ── Local Multi-Project Library Store ── */
+  var PROJECTS_STORAGE_KEY = "rbb_studio_projects_v1";
+  var MAX_PROJECTS = 30;
+  var MAX_STORE_CHARS = 1500000;
+  var MAX_PROJECT_BYTES = 500 * 1024;
+  var memoryProjectsJson = "";
+
+  function isPlainObject(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+  }
+
+  function stripBom(str) {
+    var s = String(str == null ? "" : str);
+    return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
+  }
+
+  function readProjectsRaw() {
+    var storage = safeStorage("local");
+    if (storage) {
+      try {
+        var raw = storage.getItem(PROJECTS_STORAGE_KEY);
+        return raw == null ? "" : String(raw);
+      } catch (e) { /* fallback to in-memory */ }
+    }
+    return memoryProjectsJson;
+  }
+
+  function writeProjectsRaw(jsonStr) {
+    memoryProjectsJson = jsonStr;
+    var storage = safeStorage("local");
+    if (storage) {
+      try {
+        storage.setItem(PROJECTS_STORAGE_KEY, jsonStr);
+      } catch (e) { /* fallback to in-memory */ }
+    }
+  }
+
+  function sanitizeProjectFiles(rawFiles) {
+    var clean = {};
+    var inputCount = 0;
+    var skippedCount = 0;
+    if (isPlainObject(rawFiles)) {
+      Object.keys(rawFiles).forEach(function (rawPath) {
+        inputCount += 1;
+        var cls = classifyZipEntryPath(rawPath);
+        if (!cls.cleanPath) {
+          skippedCount += 1;
+          return;
+        }
+        clean[cls.cleanPath] = stripBom(rawFiles[rawPath]);
+      });
+    }
+    return { files: clean, inputCount: inputCount, skippedCount: skippedCount };
+  }
+
+  function normalizeTimestamp(raw) {
+    if (typeof raw === "number" && isFinite(raw)) {
+      return new Date(raw).toISOString();
+    }
+    if (typeof raw === "string" && raw.trim() && isFinite(Date.parse(raw))) {
+      return new Date(Date.parse(raw)).toISOString();
+    }
+    return new Date().toISOString();
+  }
+
+  function sanitizeProjectId(rawId, workbench, slug) {
+    if (typeof rawId === "string" && rawId.trim()) {
+      var cleaned = rawId.trim().replace(/[^a-zA-Z0-9._:-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 96);
+      if (cleaned) return cleaned;
+    }
+    var wb = String(workbench || "skill").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "") || "skill";
+    var s = slugify(slug || "project", "project").slice(0, 48);
+    return wb + "-" + s + "-" + sha256Hex(wb + ":" + s).slice(0, 8);
+  }
+
+  function normalizeProjectRecord(project, fileRes) {
+    var name = String(project.name || project.slug || "Untitled Project").replace(/[\r\n]+/g, " ").trim().slice(0, 120) || "Untitled Project";
+    var slug = slugify(project.slug || name, "my-project");
+    var workbench = String(project.workbench || "skill").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "") || "skill";
+    var archetype = String(project.archetype || "").trim().replace(/[\r\n]+/g, " ").slice(0, 80);
+    var goal = String(project.goal == null ? "" : project.goal).slice(0, 2000);
+    var license = String(project.license || "MIT").replace(/[\r\n]+/g, " ").trim().slice(0, 64) || "MIT";
+    var files = fileRes.files;
+    var fileKeys = Object.keys(files).sort();
+    var activeFile = "";
+    if (typeof project.activeFile === "string" && project.activeFile.trim()) {
+      var activeCls = classifyZipEntryPath(project.activeFile);
+      if (activeCls.cleanPath && Object.prototype.hasOwnProperty.call(files, activeCls.cleanPath)) {
+        activeFile = activeCls.cleanPath;
+      }
+    }
+    if (!activeFile && fileKeys.length) activeFile = fileKeys[0];
+    return {
+      id: sanitizeProjectId(project.id, workbench, slug),
+      name: name,
+      slug: slug,
+      workbench: workbench,
+      archetype: archetype,
+      goal: goal,
+      license: license,
+      activeFile: activeFile,
+      files: files,
+      updatedAt: normalizeTimestamp(project.updatedAt)
+    };
+  }
+
+  function cloneProject(proj) {
+    var filesCopy = {};
+    if (isPlainObject(proj.files)) {
+      Object.keys(proj.files).forEach(function (k) {
+        filesCopy[k] = proj.files[k];
+      });
+    }
+    return {
+      id: proj.id,
+      name: proj.name,
+      slug: proj.slug,
+      workbench: proj.workbench,
+      archetype: proj.archetype,
+      goal: proj.goal,
+      license: proj.license,
+      activeFile: proj.activeFile,
+      files: filesCopy,
+      updatedAt: proj.updatedAt
+    };
+  }
+
+  function loadAllProjectsRaw() {
+    var raw = readProjectsRaw();
+    if (!raw) return [];
+    try {
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      var out = [];
+      for (var i = 0; i < parsed.length; i++) {
+        if (!isPlainObject(parsed[i])) continue;
+        var fileRes = sanitizeProjectFiles(parsed[i].files);
+        out.push(normalizeProjectRecord(parsed[i], fileRes));
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function sortNewestFirst(projects) {
+    return projects
+      .map(function (p, idx) { return { p: p, idx: idx, ts: Date.parse(p.updatedAt) || 0 }; })
+      .sort(function (a, b) {
+        if (b.ts !== a.ts) return b.ts - a.ts;
+        return a.idx - b.idx;
+      })
+      .map(function (item) { return item.p; });
+  }
+
+  function enforceBudgetAndPersist(projects) {
+    var sorted = sortNewestFirst(projects);
+    if (sorted.length > MAX_PROJECTS) {
+      sorted = sorted.slice(0, MAX_PROJECTS);
+    }
+    var serialized = JSON.stringify(sorted);
+    while (serialized.length > MAX_STORE_CHARS && sorted.length > 1) {
+      sorted.pop();
+      serialized = JSON.stringify(sorted);
+    }
+    if (serialized.length > MAX_STORE_CHARS) {
+      return false;
+    }
+    writeProjectsRaw(serialized);
+    return true;
+  }
+
+  var ProjectStore = {
+    STORAGE_KEY: PROJECTS_STORAGE_KEY,
+    MAX_PROJECTS: MAX_PROJECTS,
+    MAX_STORE_CHARS: MAX_STORE_CHARS,
+    MAX_PROJECT_BYTES: MAX_PROJECT_BYTES,
+    list: function () {
+      var sorted = sortNewestFirst(loadAllProjectsRaw());
+      return sorted.map(function (p) {
+        return {
+          id: p.id,
+          name: p.name,
+          slug: p.slug,
+          workbench: p.workbench,
+          archetype: p.archetype,
+          updatedAt: p.updatedAt,
+          fileCount: Object.keys(p.files || {}).length
+        };
+      });
+    },
+    get: function (id) {
+      if (typeof id !== "string" || !id) return null;
+      var all = loadAllProjectsRaw();
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].id === id) return cloneProject(all[i]);
+      }
+      return null;
+    },
+    save: function (project) {
+      if (!isPlainObject(project)) return null;
+      var fileRes = sanitizeProjectFiles(project.files);
+      var record = normalizeProjectRecord(project, fileRes);
+      if (utf8Bytes(JSON.stringify(record)).length > MAX_PROJECT_BYTES) {
+        return null;
+      }
+      var all = loadAllProjectsRaw().filter(function (p) { return p.id !== record.id; });
+      all.unshift(record);
+      if (!enforceBudgetAndPersist(all)) {
+        return null;
+      }
+      return cloneProject(record);
+    },
+    remove: function (id) {
+      if (typeof id !== "string" || !id) return false;
+      var all = loadAllProjectsRaw();
+      var next = all.filter(function (p) { return p.id !== id; });
+      if (next.length === all.length) return false;
+      writeProjectsRaw(JSON.stringify(sortNewestFirst(next)));
+      return true;
+    },
+    exportAllJson: function () {
+      var projects = sortNewestFirst(loadAllProjectsRaw()).map(cloneProject);
+      return JSON.stringify({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        projects: projects
+      }, null, 2);
+    },
+    importAllJson: function (jsonText) {
+      if (typeof jsonText !== "string" || !jsonText.trim()) {
+        return { ok: false, imported: 0, skipped: 0, error: "Empty JSON input" };
+      }
+      var parsed;
+      try {
+        parsed = JSON.parse(stripBom(jsonText));
+      } catch (e) {
+        return { ok: false, imported: 0, skipped: 0, error: "Invalid JSON: " + e.message };
+      }
+      if (!isPlainObject(parsed) || !Array.isArray(parsed.projects)) {
+        return { ok: false, imported: 0, skipped: 0, error: "Invalid project bundle: expected object with projects array" };
+      }
+      if (parsed.version !== undefined && parsed.version !== 1) {
+        return { ok: false, imported: 0, skipped: 0, error: "Unsupported export version: " + parsed.version };
+      }
+      var imported = 0;
+      var skipped = 0;
+      for (var i = 0; i < parsed.projects.length; i++) {
+        var rawProj = parsed.projects[i];
+        if (!isPlainObject(rawProj)) {
+          skipped += 1;
+          continue;
+        }
+        var fileRes = sanitizeProjectFiles(rawProj.files);
+        if (fileRes.inputCount > 0 && Object.keys(fileRes.files).length === 0) {
+          skipped += 1;
+          continue;
+        }
+        var rec = normalizeProjectRecord(rawProj, fileRes);
+        if (utf8Bytes(JSON.stringify(rec)).length > MAX_PROJECT_BYTES) {
+          skipped += 1;
+          continue;
+        }
+        var saved = ProjectStore.save(rec);
+        if (saved) {
+          imported += 1;
+        } else {
+          skipped += 1;
+        }
+      }
+      return { ok: true, imported: imported, skipped: skipped, error: "" };
+    }
+  };
+
   /* ── AI Bridge Integration Snippets (Let the user's OWN AI drive this tool) ── */
   function buildAiIntegrationSnippets(opts) {
     var o = opts || {};
@@ -994,6 +1269,7 @@
     getPreset: getPreset,
     defaultConfig: defaultConfig,
     ConfigStore: ConfigStore,
+    ProjectStore: ProjectStore,
     buildAiIntegrationSnippets: buildAiIntegrationSnippets
   };
 })(typeof window !== "undefined" ? window : globalThis);
