@@ -42,6 +42,23 @@ ZH_EN_HINTS: dict[str, list[str]] = {
     "翻译": ["translate", "i18n", "localization"],
     "压缩": ["compress", "archive", "optimizer"],
     "自动化": ["automation", "workflow", "scheduler"],
+    "番茄钟": ["pomodoro", "timer"],
+    "喝水": ["water", "reminder"],
+    "提醒": ["reminder", "notification"],
+    "周报": ["weekly", "report"],
+    "日报": ["daily", "report"],
+    "记账": ["budget", "finance", "expense"],
+    "待办": ["todo", "task"],
+    "日程": ["calendar", "schedule"],
+    "表格": ["table", "spreadsheet"],
+    "图表": ["chart", "dashboard"],
+    "表单": ["form", "builder"],
+    "审计": ["audit", "review"],
+    "安全": ["security", "scanner"],
+    "许可": ["license", "spdx"],
+    "工作流": ["workflow", "pipeline"],
+    "倒计时": ["countdown", "timer"],
+    "聊天": ["chat", "bot"],
     "工具": ["cli", "tool", "utility"],
     "服务": ["server", "service", "daemon"],
     "调度": ["scheduler", "cron", "queue"],
@@ -49,6 +66,86 @@ ZH_EN_HINTS: dict[str, list[str]] = {
     "权限": ["auth", "rbac", "oauth"],
     "测试": ["testing", "benchmark", "linter"],
 }
+
+_EN_PROSE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "to",
+        "a",
+        "an",
+        "of",
+        "in",
+        "on",
+        "is",
+        "are",
+        "be",
+        "by",
+        "as",
+        "or",
+        "my",
+        "me",
+        "make",
+        "build",
+        "create",
+        "write",
+        "want",
+        "need",
+        "help",
+        "verify",
+        "existing",
+        "solutions",
+        "run",
+        "structured",
+        "checks",
+        "before",
+        "generating",
+        "new",
+        "code",
+        "interactive",
+        "zero",
+        "dependency",
+        "opens",
+        "directly",
+        "minimal",
+        "ready",
+        "instant",
+        "local",
+        "installation",
+        "automate",
+        "multi",
+        "step",
+        "clear",
+        "first",
+        "second",
+        "third",
+        "open",
+        "source",
+        "opensource",
+        "easy",
+        "lightweight",
+        "fast",
+        "powerful",
+        "friendly",
+        "user",
+        "based",
+        "program",
+        "application",
+    }
+)
+
+
+def _is_prose_stopword(token: str) -> bool:
+    if token in _EN_PROSE_STOPWORDS:
+        return True
+    parts = [p for p in re.split(r"[-_]+", token) if p]
+    return bool(parts) and all(p in _EN_PROSE_STOPWORDS for p in parts)
 
 
 def _fetch_hn_json(url: str, timeout: float = 8.0) -> tuple[Any | None, str | None]:
@@ -129,14 +226,19 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
         for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)
         if t.lstrip("-")
     ]
+    if len(raw.split()) > 6:
+        filtered_ascii = [t for t in ascii_tokens if not _is_prose_stopword(t)]
+        selected_ascii = filtered_ascii or ascii_tokens
+    else:
+        selected_ascii = ascii_tokens
     translated: list[str] = []
     for zh, en_list in ZH_EN_HINTS.items():
         if zh in raw:
             for word in en_list:
-                if word not in translated and word not in ascii_tokens:
+                if word not in translated and word not in selected_ascii:
                     translated.append(word)
 
-    base_terms = list(dict.fromkeys([*ascii_tokens, *translated]))
+    base_terms = list(dict.fromkeys([*selected_ascii, *translated]))
     core_raw = " ".join(base_terms[:4]) if base_terms else raw
     core = _sanitize_query(core_raw, max_len=120, max_tokens=8)
     first_term = _sanitize_query(base_terms[0] if base_terms else core, max_len=60, max_tokens=4)

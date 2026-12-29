@@ -524,19 +524,30 @@
       var latestResearch = null;
       postJson("/api/research", { need: need, limit: 6 }).then(function (disc) {
         if (myReq !== discoverReqId) return null;
+        disc = disc || {};
         latestResearch = disc;
         var discWarnings = Array.isArray(disc.warnings) ? disc.warnings : [];
         var discFailed = Boolean(disc.search_failed);
         var discComplete = disc.search_complete != null
           ? Boolean(disc.search_complete)
           : (!discFailed && discWarnings.length === 0);
+        var r2 = (disc.rounds && disc.rounds.round2_ecosystem) || {};
+        var r3 = (disc.rounds && disc.rounds.round3_people) || {};
+        var ecoCount = (Array.isArray(disc.packages) ? disc.packages.length : 0) +
+          (Array.isArray(disc.discussions) ? disc.discussions.length : 0) +
+          (Array.isArray(r2.npm) ? r2.npm.length : 0) +
+          (Array.isArray(r2.crates) ? r2.crates.length : 0) +
+          (Array.isArray(r2.pypi) ? r2.pypi.length : 0) +
+          (Array.isArray(r3.discussions) ? r3.discussions.length : 0) +
+          (Array.isArray(r3.github_issues) ? r3.github_issues.length : 0);
         return postJson("/api/verdict", {
           candidates: disc.candidates || [],
           need: need,
           queries: disc.queries || [],
           search_complete: discComplete,
           search_failed: discFailed,
-          warnings: discWarnings
+          warnings: discWarnings,
+          has_ecosystem_hits: ecoCount > 0
         });
       }).then(function (res) {
         if (!res || myReq !== discoverReqId) return;

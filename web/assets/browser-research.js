@@ -1,7 +1,7 @@
 /* Zero-dependency browser research, scoring, verdict & recheck engine for reuse-before-build.
  * Exports window.RBBBrowserResearch (zero network calls on load):
- *   buildManualChecklist, scoreCandidate, decideVerdict, buildVerdictMarkdown,
- *   parseVerdictMarkdown, runResearch, recheckVerdictMarkdown
+ *   expandNeedKeywords, buildSearchQuery, buildManualChecklist, scoreCandidate,
+ *   decideVerdict, buildVerdictMarkdown, parseVerdictMarkdown, runResearch, recheckVerdictMarkdown
  */
 (function (root) {
   "use strict";
@@ -27,6 +27,55 @@
     "as", "or", "my", "me", "make", "build", "create", "write",
     "tool", "app", "want", "need", "help"
   ].forEach(function (w) { STOPWORDS[w] = 1; });
+  var QUERY_STOPWORDS = Object.create(null);
+  [
+    "verify", "existing", "solutions", "structured", "checks", "before",
+    "generating", "new", "interactive", "zero", "dependency", "opens",
+    "directly", "minimal", "ready", "instant", "local", "installation",
+    "automate", "multi", "step", "clear", "please", "using", "simple",
+    "quick", "super", "long", "run", "use", "without"
+  ].forEach(function (w) { QUERY_STOPWORDS[w] = 1; });
+  var ZH_EN_HINTS = Object.create(null);
+  [
+    ["番茄钟", ["pomodoro", "timer"]],
+    ["喝水", ["water", "reminder"]],
+    ["提醒", ["reminder", "notification"]],
+    ["周报", ["weekly", "report"]],
+    ["日报", ["daily", "report"]],
+    ["记账", ["budget", "finance", "expense"]],
+    ["笔记", ["notes", "markdown", "obsidian"]],
+    ["视频", ["video", "ffmpeg"]],
+    ["剪辑", ["clip", "editor"]],
+    ["同步", ["sync", "backup"]],
+    ["插件", ["plugin", "extension"]],
+    ["爬虫", ["crawler", "scraper"]],
+    ["翻译", ["translate", "i18n"]],
+    ["搜索", ["search", "index"]],
+    ["日程", ["calendar", "schedule"]],
+    ["待办", ["todo", "task"]],
+    ["表格", ["table", "spreadsheet"]],
+    ["图表", ["chart", "dashboard"]],
+    ["表单", ["form", "builder"]],
+    ["聊天", ["chat", "bot"]],
+    ["监控", ["monitor", "metrics"]],
+    ["代理", ["proxy", "gateway"]],
+    ["压缩", ["compress", "optimizer"]],
+    ["自动化", ["automation", "workflow"]],
+    ["审计", ["audit", "review"]],
+    ["安全", ["security", "scanner"]],
+    ["许可", ["license", "spdx"]],
+    ["工作流", ["workflow", "pipeline"]],
+    ["密码", ["password", "vault"]],
+    ["天气", ["weather"]],
+    ["计算器", ["calculator"]],
+    ["倒计时", ["countdown", "timer"]],
+    ["时钟", ["clock", "timer"]],
+    ["文档", ["docs", "documentation"]],
+    ["图片", ["image", "photo"]],
+    ["音频", ["audio", "music"]],
+    ["下载", ["downloader"]],
+    ["书签", ["bookmark"]]
+  ].forEach(function (pair) { ZH_EN_HINTS[pair[0]] = pair[1]; });
   var GITHUB_REPO_RE = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/((?!\.{1,2}$)[A-Za-z0-9._-]+)$/;
 
   function cleanStr(v, fallback) {
@@ -57,21 +106,109 @@
     return sanitizeMdText(v).replace(/\|/g, "/");
   }
 
-  function buildSearchQuery(need, maxLen) {
-    var limit = maxLen || 64;
-    var cleaned = cleanStr(need)
+  function cleanQueryText(need) {
+    return cleanStr(need)
       .replace(/[\r\n\t]+/g, " ")
       .replace(/[:'"()[\]{}<>/\\;,!?|&*~^=+`@#$%]+/g, " ")
       .replace(/[\u3000-\u303f\uff00-\uffef]+/g, " ")
+      .replace(/(?:^|\s)[.-]+|[.-]+(?=\s|$)/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    if (!cleaned) return "reuse";
-    if (cleaned.length <= limit) return cleaned;
+  }
 
-    var parts = cleaned.split(" ").filter(Boolean);
+  function isQueryStopToken(tok, useQueryStopwords) {
+    var lc = cleanStr(tok).toLowerCase();
+    if (!lc) return true;
+    if (STOPWORDS[lc] || (useQueryStopwords && QUERY_STOPWORDS[lc])) return true;
+    if (lc.indexOf("-") !== -1 || lc.indexOf("_") !== -1) {
+      var parts = lc.split(/[_-]+/).filter(Boolean);
+      if (parts.length > 1 && parts.every(function (p) {
+        return Boolean(STOPWORDS[p] || (useQueryStopwords && QUERY_STOPWORDS[p]));
+      })) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function expandNeedKeywords(need) {
+    var rawNeed = cleanStr(need);
+    var cleaned = cleanQueryText(rawNeed);
+    var hasCjk = CJK_CHAR_RE.test(cleaned);
+    var words = cleaned ? cleaned.split(" ").filter(Boolean) : [];
+    var wordCount = words.length;
+    var isLongSentence = wordCount > 6 || cleaned.length > 60;
+    var useQueryStop = isLongSentence;
+
+    var positioned = [];
+    var asciiRe = /[A-Za-z0-9][A-Za-z0-9_+-]*/g;
+    var m;
+    while ((m = asciiRe.exec(cleaned)) !== null) {
+      positioned.push({ index: m.index, priority: 0, terms: [m[0]], isAscii: true });
+    }
+    if (hasCjk) {
+      var zhKeys = Object.keys(ZH_EN_HINTS);
+      for (var i = 0; i < zhKeys.length; i += 1) {
+        var zk = zhKeys[i];
+        var pos = cleaned.indexOf(zk);
+        if (pos !== -1) {
+          positioned.push({ index: pos, priority: -zk.length, terms: ZH_EN_HINTS[zk], isAscii: false });
+        }
+      }
+    }
+    positioned.sort(function (a, b) {
+      if (a.index !== b.index) return a.index - b.index;
+      return a.priority - b.priority;
+    });
+
+    var seen = Object.create(null);
+    var englishTerms = [];
+    for (var j = 0; j < positioned.length; j += 1) {
+      var entry = positioned[j];
+      for (var k = 0; k < entry.terms.length; k += 1) {
+        var term = entry.terms[k];
+        var lc = term.toLowerCase();
+        if (entry.isAscii) {
+          if (term.length < 2 || isQueryStopToken(term, useQueryStop)) continue;
+        }
+        if (seen[lc]) continue;
+        seen[lc] = 1;
+        englishTerms.push(term);
+      }
+    }
+
+    var MAX_CORE_TERMS = 5;
+    var coreQuery = cleaned;
+    if ((hasCjk && englishTerms.length > 0) || isLongSentence) {
+      if (englishTerms.length > 0) {
+        coreQuery = englishTerms.slice(0, MAX_CORE_TERMS).join(" ");
+      } else if (isLongSentence) {
+        var fallbackParts = words.filter(function (w) { return !isQueryStopToken(w, false); });
+        if (!fallbackParts.length) fallbackParts = words;
+        coreQuery = fallbackParts.slice(0, MAX_CORE_TERMS).join(" ");
+      }
+    }
+
+    return {
+      rawNeed: rawNeed,
+      coreQuery: coreQuery,
+      englishTerms: englishTerms,
+      hasCjk: hasCjk,
+      isLongSentence: isLongSentence,
+      wordCount: wordCount
+    };
+  }
+
+  function buildSearchQuery(need, maxLen) {
+    var limit = maxLen || 64;
+    var info = expandNeedKeywords(need);
+    var base = info.coreQuery;
+    if (!base) return "reuse";
+    if (base.length <= limit) return base;
+
+    var parts = base.split(" ").filter(Boolean);
     var filtered = parts.filter(function (tok) {
-      var lc = tok.toLowerCase();
-      return !STOPWORDS[lc];
+      return !isQueryStopToken(tok, info.isLongSentence);
     });
     var chosen = filtered.length ? filtered : parts;
     var acc = [];
@@ -86,7 +223,7 @@
       acc.push(piece);
       len += addLen;
     }
-    return acc.join(" ").trim() || cleaned.slice(0, limit).trim() || "reuse";
+    return acc.join(" ").trim() || base.slice(0, limit).trim() || "reuse";
   }
 
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
@@ -385,7 +522,8 @@
 
   function decideVerdict(candidates, need, opts) {
     var ranked = rankCandidates(candidates);
-    var label = cleanStr(need, "the requested capability");
+    var cleanedNeed = cleanStr(need);
+    var label = cleanedNeed || "the requested capability";
     var o = opts || {};
     var rounds = o.rounds || {};
     var hasRoundError = Object.keys(rounds).some(function (k) {
@@ -396,6 +534,18 @@
       (rounds.github && rounds.github.status !== "ok") ||
       (rounds.round1_github_repos && rounds.round1_github_repos.status !== "ok");
     var searchPartialOrFailed = Boolean(o.searchFailed) || hasWarnings || r1Failed || hasRoundError || (o.searchComplete === false);
+    var isCjkNeed = CJK_CHAR_RE.test(cleanedNeed);
+    var isLongSentenceNeed = cleanedNeed.split(/\s+/).filter(Boolean).length > 6;
+    var hasEcosystemHits =
+      Number(o.ecosystemHits || 0) > 0 ||
+      Number(o.packageCount || 0) > 0 ||
+      Number(o.discussionCount || 0) > 0 ||
+      (Array.isArray(o.packages) && o.packages.length > 0) ||
+      (Array.isArray(o.discussions) && o.discussions.length > 0) ||
+      Boolean(rounds.round2_npm && Number(rounds.round2_npm.count || 0) > 0) ||
+      Boolean(rounds.round3_hn && Number(rounds.round3_hn.count || 0) > 0) ||
+      Boolean(rounds.round3_github_issues && Number(rounds.round3_github_issues.count || 0) > 0);
+    var isBrowserMode = Boolean(o.browserMode);
 
     if (!ranked.length) {
       var canConcludeBuild = Boolean(o.searchComplete === true && !o.searchFailed && !r1Failed && !hasRoundError && !hasWarnings);
@@ -408,6 +558,24 @@
           verdict: "Unverified",
           reason: "Search incomplete or failed (" + r1Err + "); cannot conclude Build without verified complete search results.",
           next_action: { kind: "manual_search", text: "Run the manual 3-round checklist (GitHub / npm / PyPI / HN) or configure a GitHub Token and retry before writing new code." }
+        };
+      }
+      if (hasEcosystemHits) {
+        return {
+          verdict: "Unverified",
+          reason: "GitHub repository search returned 0 candidates, but Round 2/3 ecosystem search (npm / Hacker News / GitHub Issues) returned hits for \"" + label + "\"; cannot conclude Build without inspecting those leads.",
+          next_action: { kind: "manual_search", text: "Inspect the Round 2/3 npm/HN/Issues hits or retry with 2-4 concise English keywords before concluding Build." }
+        };
+      }
+      if (isCjkNeed || isLongSentenceNeed || isBrowserMode) {
+        var zeroReasons = [];
+        if (isBrowserMode) zeroReasons.push("browser-only single-query search cannot prove exhaustiveness");
+        if (isCjkNeed) zeroReasons.push("Chinese/CJK prompt may miss English open-source repositories");
+        if (isLongSentenceNeed) zeroReasons.push("long prose description (>6 words) narrows GitHub search too aggressively");
+        return {
+          verdict: "Unverified",
+          reason: "0 GitHub repository candidates matched \"" + label + "\", but cannot certify Build because " + zeroReasons.join("; ") + ".",
+          next_action: { kind: "manual_search", text: "Retry with 2-4 concise English keywords, run the manual 3-round checklist, or run the local server before writing new code." }
         };
       }
       return {
@@ -426,11 +594,17 @@
     var gate = cleanStr(top.gate, "unavailable");
 
     if (lic < 1) {
-      if (searchPartialOrFailed) {
+      if (searchPartialOrFailed || hasEcosystemHits || isCjkNeed || isLongSentenceNeed || isBrowserMode) {
+        var licFactors = [];
+        if (searchPartialOrFailed) licFactors.push("search reported errors/warnings or was incomplete");
+        if (hasEcosystemHits) licFactors.push("Round 2/3 ecosystem search (npm / HN / Issues) returned hits");
+        if (isBrowserMode) licFactors.push("browser-only mode cannot inspect code or prove search exhaustiveness");
+        if (isCjkNeed) licFactors.push("Chinese/CJK prompt may miss licensed English repositories");
+        if (isLongSentenceNeed) licFactors.push("long prose description (>6 words) may miss licensed repositories");
         return {
           verdict: "Unverified",
-          reason: "Top candidate " + top.repo + " has license=" + top.license + ", and search reported errors/warnings; cannot conclude Build without complete verified search.",
-          next_action: { kind: "manual_search", text: "Resolve search warnings and run the manual checklist before concluding Build." }
+          reason: "Top candidate " + top.repo + " has license=" + top.license + ", and cannot conclude Build because " + licFactors.join("; ") + ".",
+          next_action: { kind: "manual_search", text: "Retry with 2-4 concise English keywords and inspect the manual checklist or Round 2/3 ecosystem leads before concluding Build." }
         };
       }
       return {
@@ -449,11 +623,17 @@
     }
 
     if (fit < 1) {
-      if (searchPartialOrFailed) {
+      if (searchPartialOrFailed || hasEcosystemHits || isCjkNeed || isLongSentenceNeed || isBrowserMode) {
+        var fitFactors = [];
+        if (searchPartialOrFailed) fitFactors.push("search reported errors/warnings or was incomplete");
+        if (hasEcosystemHits) fitFactors.push("Round 2/3 ecosystem search (npm / HN / Issues) returned hits");
+        if (isBrowserMode) fitFactors.push("browser-only mode cannot inspect code or prove search exhaustiveness");
+        if (isCjkNeed) fitFactors.push("Chinese/CJK prompt may miss matching English repositories");
+        if (isLongSentenceNeed) fitFactors.push("long prose description (>6 words) may miss matching repositories");
         return {
           verdict: "Unverified",
-          reason: "Top candidate " + top.repo + " scored fit=" + fit + "/2 for \"" + label + "\", and search reported errors/warnings; cannot conclude Build without complete verified search.",
-          next_action: { kind: "manual_search", text: "Resolve search warnings and run the manual checklist before concluding Build." }
+          reason: "Top candidate " + top.repo + " scored fit=" + fit + "/2 for \"" + label + "\", and cannot conclude Build because " + fitFactors.join("; ") + ".",
+          next_action: { kind: "manual_search", text: "Retry with 2-4 concise English keywords and run the manual checklist before concluding Build." }
         };
       }
       return {
@@ -607,9 +787,10 @@
     var limit = clamp(parseInt(o.limit, 10) || 5, 1, 20);
     var fetchFn = resolveFetch(o);
     var headers = ghHeaders(o.githubToken);
-    var ghQuery = buildSearchQuery(cleanNeed, 200);
-    var npmQuery = buildSearchQuery(cleanNeed, 64);
-    var hnQuery = buildSearchQuery(cleanNeed, 200);
+    var searchQuery = buildSearchQuery(cleanNeed, 64);
+    var ghQuery = searchQuery;
+    var npmQuery = searchQuery;
+    var hnQuery = searchQuery;
     var queries = [ghQuery];
     if (npmQuery && npmQuery !== ghQuery) queries.push(npmQuery);
     var qGh = encodeURIComponent(ghQuery);
@@ -666,7 +847,11 @@
       rounds: rounds,
       searchComplete: searchComplete,
       searchFailed: searchFailed,
-      warnings: warnings
+      warnings: warnings,
+      browserMode: true,
+      packageCount: packages.length,
+      discussionCount: discussions.length,
+      ecosystemHits: packages.length + discussions.length
     });
     var out = {
       version: 1, need: cleanNeed, queries: queries, generated_at: new Date().toISOString(),
@@ -728,6 +913,7 @@
   }
 
   root.RBBBrowserResearch = {
+    expandNeedKeywords: expandNeedKeywords,
     buildSearchQuery: buildSearchQuery,
     buildManualChecklist: buildManualChecklist,
     scoreCandidate: scoreCandidate,

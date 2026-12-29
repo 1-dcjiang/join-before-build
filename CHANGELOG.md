@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **深度审核修复批次 1（PR #70 · #1/#2/#3/#10）**：
+  - 检索关键词提炼与 fail-closed：新增中英文概念词表与长句停用词过滤（`expandNeedKeywords` / `expand_keywords`），中文需求、超 6 词长句、npm/crates/PyPI/HN/Issues 生态命中（`has_ecosystem_hits`）或浏览器直连单轮模式下，0 命中、无许可或低匹配一律输出 `Unverified` 而非 `Build`。
+  - 本机项目库与数据防丢：新建项目改用加密随机唯一 ID（纯中文项目名不再互相覆盖）；保存时区分覆盖更新与另存为新项目；`ProjectStore.getLastMeta()` 暴露持久化/淘汰/配额状态，单条写不进存储时返回 `null` 并保留旧库；`importAllJson` 冲突 ID 自动改名且只统计最终留存条目；单个辅助文件拖入合并进当前工作区而非清空替换；删除/加载示例/重新生成/覆盖导入增加脏改动确认；新增 `DraftStore` 防抖草稿自动保存与刷新恢复；小白版恢复精简项目栏。
+  - AI 请求安全：新增 `extractFinishInfo` 检测 OpenAI `length`、Anthropic `max_tokens`、Gemini `MAX_TOKENS` 截断并给出强警告；工坊引入 `workspaceEpoch` 拦截跨项目/工作台的在途过时 AI 回调。
+  - 工程结构：将静态示例数据抽离为 `workshop-showcases.js`，保持 `workshop.js` 低于 3000 行自审红线。
+
 ## 1.3.3 — 2026-12-29
 
 完成「**小白版 / 详细版**」双模式 UI 减负重塑与 3 轮全栈（前端引擎、静态页、后端服务、MCP、工坊 Python、编译器、脚本与 CI）深度检修（PR #66–#68）：

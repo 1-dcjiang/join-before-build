@@ -93,15 +93,15 @@
   <main class="studio-grid">
     <!-- 左栏：原型选择 + 元信息 + 多文件编辑器 + 校验/修复/导出 -->
     <section class="studio-pane left">
-      <div id="ws-project-bar" class="project-bar pro-only" role="region" aria-label="本机项目库">
+      <div id="ws-project-bar" class="project-bar" role="region" aria-label="本机项目库">
         <span class="project-bar-label">项目库</span>
         <select id="ws-project-select" class="studio-input" aria-label="选择已保存项目">
           <option value="">未保存草稿</option>
         </select>
         <button id="ws-project-save" class="btn-secondary" type="button">保存项目</button>
         <button id="ws-project-delete" class="btn-ghost" type="button" disabled>删除</button>
-        <button id="ws-project-export" class="btn-ghost" type="button">导出库</button>
-        <button id="ws-project-import" class="btn-ghost" type="button">导入库</button>
+        <button id="ws-project-export" class="btn-ghost pro-only" type="button">导出库</button>
+        <button id="ws-project-import" class="btn-ghost pro-only" type="button">导入库</button>
         <input id="ws-project-import-input" type="file" hidden accept=".json">
       </div>
 
@@ -368,6 +368,7 @@
 <script src="assets/wb-workflow.js"></script>
 <script src="assets/ai-client.js"></script>
 <script src="assets/browser-research.js"></script>
+<script src="assets/workshop-showcases.js"></script>
 <script src="assets/workshop.js"></script>
 </body>
 </html>
