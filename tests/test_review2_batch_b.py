@@ -261,7 +261,7 @@ const skillHost = ctx.HOSTS.find(h => h.variant === 'skill_dir');
 (async () => {{
   ctx._docL.click({{ target: {{ closest: (sel) => sel === '.host-item' ? {{ getAttribute: () => skillHost.slug }} : null }} }});
   // Trigger the exact selector branch used by app.js for zip button.
-  const fakeZipBtn = {{ setAttribute() {{}}, textContent: '下载 .zip 安装包', classList: {{ add() {{}} }}, getAttribute: (k) => k === 'data-label' ? '' : '' }};
+  const fakeZipBtn = {{ setAttribute() {{}}, textContent: '下载 .zip 安装包', classList: {{ add() {{}}, remove() {{}} }}, getAttribute: (k) => '' }};
   ctx._docL.click({{ target: {{ closest: (sel) => (sel.indexOf("download-zip") >= 0 || sel.indexOf("#download-host-zip") >= 0) ? fakeZipBtn : null }} }});
   if (!captured) throw new Error('download-zip click did not produce a blob');
   const bytes = new Uint8Array(await captured.blob.arrayBuffer());
