@@ -14,7 +14,8 @@ from compiler.canonical import ROOT, normalize_lf, parse_frontmatter, sha256_byt
 REGISTRY_PATH = ROOT / "hosts.registry.json"
 ZIP_FIXED_TIME = (2026, 12, 25, 0, 0, 0)
 NAME_RE = re.compile(r"\A[a-z0-9]+(?:-[a-z0-9]+)*\Z")
-SKIP_DIRS = frozenset({".git", ".ssh", ".env", "__pycache__", "dist", "node_modules", ".venv"})
+# Keep aligned with workshop/checker.py SKIP_DIRS (plus secret dirs) so skipped files are never shipped unscanned.
+SKIP_DIRS = frozenset({".git", ".ssh", ".env", "__pycache__", "dist", "node_modules", ".venv", "tests"})
 SENSITIVE_EXTENSIONS = frozenset({".pem", ".key", ".p12", ".pfx", ".kubeconfig"})
 SENSITIVE_FILENAMES = frozenset(
     {

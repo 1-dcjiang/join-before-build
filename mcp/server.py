@@ -32,7 +32,7 @@ SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "rbb_candidates",
-        "description": "Search GitHub & package ecosystems for existing projects matching a need and return scored candidates with evidence.",
+        "description": "Search GitHub & package ecosystems and return scored candidates plus has_ecosystem_hits, search_complete and search_failed (pass these flags into rbb_verdict).",
         "inputSchema": {
             "type": "object",
             "required": ["need"],
@@ -53,10 +53,10 @@ TOOLS: list[dict[str, Any]] = [
                 "candidates": {"type": "array", "items": {"type": "object"}},
                 "need": {"type": "string"},
                 "queries": {"type": "array", "items": {"type": "string"}},
-                "search_complete": {"type": "boolean"},
+                "search_complete": {"type": "boolean", "description": "Must be explicitly true for Build; omit/false fails closed"},
                 "search_failed": {"type": "boolean", "default": False},
                 "warnings": {"type": "array", "items": {"type": "string"}},
-                "has_ecosystem_hits": {"type": "boolean", "default": False},
+                "has_ecosystem_hits": {"type": "boolean", "description": "Pass rbb_candidates.has_ecosystem_hits; derived from candidates when omitted"},
             },
         },
     },
@@ -268,7 +268,7 @@ class RbbMcpServer:
                 search_complete=search_complete,
                 search_failed=search_failed,
                 warnings=warnings,
-                has_ecosystem_hits=bool(arguments.get("has_ecosystem_hits", False)),
+                has_ecosystem_hits=(arguments["has_ecosystem_hits"] if isinstance(arguments.get("has_ecosystem_hits"), bool) else None),
             )
 
         if name == "rbb_pack":

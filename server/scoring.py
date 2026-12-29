@@ -427,7 +427,7 @@ def decide_verdict(
     search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
-    has_ecosystem_hits: bool = False,
+    has_ecosystem_hits: bool | None = None,
 ) -> dict[str, Any]:
     """Apply SKILL.md verdict table strictly: Join (green only) → Extend → Fork → Build / Unverified."""
     has_failure_warnings = _warnings_indicate_failure(warnings)
@@ -435,7 +435,16 @@ def decide_verdict(
     need_str = need.strip() if isinstance(need, str) else ""
     _is_cjk_need = bool(_CJK_CHAR_RE.search(need_str))
     _is_long_sentence = len(need_str.split()) > 6
-    _has_ecosystem = bool(has_ecosystem_hits)
+    if has_ecosystem_hits is None:
+        _has_ecosystem = any(
+            isinstance(c, dict) and (
+                c.get("has_ecosystem_hits") is True
+                or str(c.get("source") or c.get("origin") or "").strip().lower() in {"npm", "pypi", "crates", "crates.io"}
+            )
+            for c in candidates
+        )
+    else:
+        _has_ecosystem = bool(has_ecosystem_hits)
     _needs_manual_verification = _has_ecosystem or _is_cjk_need or _is_long_sentence
 
     unverified_causes: list[str] = []
@@ -486,7 +495,7 @@ def decide_verdict(
             },
         }
 
-    if search_complete is False:
+    if search_complete is not True:
         has_failure = True
 
     ranked = sorted(candidates, key=_candidate_rank_key, reverse=True)
@@ -689,7 +698,7 @@ def build_verdict_record(
     search_complete: bool | None = None,
     search_failed: bool = False,
     warnings: list[str] | None = None,
-    has_ecosystem_hits: bool = False,
+    has_ecosystem_hits: bool | None = None,
 ) -> dict[str, Any]:
     need_str = need.strip() if isinstance(need, str) else ""
     safe_queries = (

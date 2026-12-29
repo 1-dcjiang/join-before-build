@@ -415,6 +415,7 @@ def run_three_round_research(
         for i in (issues or [])
         if isinstance(i, dict) and i.get("pr_welcome") and isinstance(i.get("repo"), str) and i["repo"]
     }
+    round2_has_hits = bool(npm_pkgs or crates_pkgs or pypi_pkgs)
     candidates: list[dict[str, Any]] = []
     for key, raw in list(merged_repos.items())[:cap]:
         enriched = dict(raw)
@@ -422,6 +423,7 @@ def run_three_round_research(
             enriched["prs_welcome"] = True
         scored = score_candidate(enriched, need=cleaned)
         scored["found_via"] = provenance.get(key, [])
+        scored["has_ecosystem_hits"] = round2_has_hits
         candidates.append(scored)
 
     checklist = build_manual_checklist(expanded, lang=safe_lang)
@@ -448,6 +450,7 @@ def run_three_round_research(
         },
         "candidates": candidates,
         "packages": [*npm_pkgs, *crates_pkgs, *pypi_pkgs],
+        "has_ecosystem_hits": round2_has_hits,
         "manual_checklist": checklist,
         "needs_wider_search": needs_more_breadth,
         "search_complete": search_complete,
