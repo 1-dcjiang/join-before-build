@@ -15,6 +15,7 @@ Real runs write evals/ab_results.json (never fabricated; `--mock` exists ONLY fo
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import html
 import json
@@ -88,6 +89,10 @@ AB_HOLDOUT_V2_BEGIN = "<!-- RBB:AB_HOLDOUT_V2:BEGIN -->"
 AB_HOLDOUT_V2_END = "<!-- RBB:AB_HOLDOUT_V2:END -->"
 AB_HOLDOUT_V2_QWEN7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_QWEN7B:BEGIN -->"
 AB_HOLDOUT_V2_QWEN7B_END = "<!-- RBB:AB_HOLDOUT_V2_QWEN7B:END -->"
+AB_HOLDOUT_V2_RETRFIX_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:END -->"
+AB_HOLDOUT_V2_RETRFIX_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:END -->"
 
 RESULT_KIND_INFO: dict[str, dict[str, str]] = {
     "adapt": {
@@ -116,6 +121,24 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
         "div": "ab-holdout-v2-qwen7b-results",
         "title": "# 实验 D-2 题集跨模型规模对照（规则完全冻结，换更大一档本地模型）",
         "note": "本组复用实验 D-2 的 12 道题与完全相同的三臂提示、工具 schema/实现、seed 配对、temperature、num_predict 与 num_ctx，SKILL.md 规则正文逐字节未变（仅模型由 qwen2.5:3b 换为本文件 config.model 指定的更大模型），用于检验「选不准仓库」是规则文本问题还是 3B 模型能力边界。",
+    },
+    "holdout_v2_retrfix_3b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX_3B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX_3B_END,
+        "report": "ab_holdout_v2_retrfix_3b_report.md",
+        "json": "ab_holdout_v2_retrfix_3b_results.json",
+        "div": "ab-holdout-v2-retrfix-3b-results",
+        "title": "# 检索与度量层修正后的同题验证（qwen2.5:3b，规则正文冻结）",
+        "note": "本组复用实验 D-2 的 12 道题（已用于多轮诊断，属于诊断/验证集复测而非全新样本外留出集），SKILL.md 规则正文逐字节未变，模型、seed 配对、temperature、num_predict 与 num_ctx 与 D-2 相同。本轮刻意改动检索与度量层：① rbb_candidates 工具改为字典参数容错、拒绝未翻译的中文原句并提示改用 2-4 个英文关键词重试、扩充停用词避免 python/script 占用词位、per_page 由 8 提到 25 并按查询词覆盖度重排；② 人工核对表补充经核验公认对口工具/库的 True 标签（修正前 8 道 oss_available 题里仅 1 题有 True 标签）；③ 新增 positive_off_topic_citations 区分「明确推荐/选用的不对口仓库」与「仅在候选表/淘汰说明中出现的非对口仓库」，同时保留原 off_topic_citations 全量口径。",
+    },
+    "holdout_v2_retrfix_7b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX_7B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX_7B_END,
+        "report": "ab_holdout_v2_retrfix_7b_report.md",
+        "json": "ab_holdout_v2_retrfix_7b_results.json",
+        "div": "ab-holdout-v2-retrfix-7b-results",
+        "title": "# 检索与度量层修正后的同题验证（qwen2.5:7b，规则正文冻结）",
+        "note": "本组复用实验 D-2 的 12 道题（已用于多轮诊断，属于诊断/验证集复测而非全新样本外留出集），与 qwen2.5:3b 修正验证组在同一干净提交上运行，SKILL.md 规则正文逐字节未变，seed 配对、temperature、num_predict 与 num_ctx 与 7B 规模对照组相同。检索与度量层改动同 holdout_v2_retrfix_3b 说明。",
     },
 }
 
@@ -290,6 +313,13 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("ssh-port-probe", "parvez/network_scanner"): False,
     ("ssh-port-probe", "role1776/netmon"): False,
     ("ssh-port-probe", "tamim1089/hikvisionexploiter"): False,
+    # Verified canonical ground-truth tools/libraries (gh api metadata checked 2026-12-30) added for retrfix round.
+    # Before this addition only 1 of the 8 oss_available cases had any True entry in this table.
+    ("heic-to-jpg-batch", "bigcat88/pillow_heif"): True,
+    ("heic-to-jpg-batch", "nevermendel/heif-convert"): True,
+    ("mobi-to-epub", "kovidgoyal/calibre"): True,
+    ("mobi-to-epub", "gryf/ebook-converter"): True,
+    ("nginx-top-ip", "allinurl/goaccess"): True,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
@@ -455,8 +485,40 @@ def gh_verify_repo(full_name: str) -> dict[str, Any]:
 
 _CANDIDATE_QUERY_STOPWORDS = frozenset({
     "the", "and", "or", "for", "with", "to", "a", "an", "of", "in", "on",
-    "from", "into", "by", "as", "file", "files", "tool", "cli", "script",
+    "from", "into", "by", "as", "file", "files", "tool", "tools", "cli",
+    "script", "scripts", "python", "program", "write", "writing", "software",
+    "need", "needed",
 })
+
+_CJK_RE = re.compile(r"[一-鿿]")
+_RAW_ASCII_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}")
+
+
+def _normalize_need_text(need: Any) -> str:
+    """Coerce model tool arguments into plain query text (7B sometimes passes the JSON-schema property dict)."""
+    if need is None:
+        return ""
+    if isinstance(need, dict):
+        desc = need.get("description")
+        if isinstance(desc, str) and desc.strip():
+            return desc.strip()
+        vals = [str(v).strip() for v in need.values() if isinstance(v, str) and v.strip()]
+        return " ".join(vals)
+    if isinstance(need, (list, tuple)):
+        return " ".join(_normalize_need_text(v) for v in need if v is not None)
+    text = str(need).strip()
+    if text.startswith("{") and text.endswith("}"):
+        parsed = None
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            try:
+                parsed = ast.literal_eval(text)
+            except (ValueError, SyntaxError):
+                parsed = None
+        if isinstance(parsed, dict):
+            return _normalize_need_text(parsed)
+    return text
 
 
 def _has_valid_license(cand: dict[str, Any]) -> bool:
@@ -511,20 +573,51 @@ def _gh_api_search(q_text: str, per_page: int = 8) -> tuple[list[dict[str, Any]]
     return cands, None
 
 
+def _candidate_term_hits(cand: dict[str, Any], rank_terms: list[str]) -> int:
+    text = f"{cand.get('repo', '')} {cand.get('description', '')}".lower()
+    return sum(1 for t in rank_terms if t and t in text)
+
+
 def run_rbb_candidates_tool(
     need: str,
     *,
     limit: int = 5,
     search_cache: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Live rbb_candidates tool backed by server.research.expand_keywords + authenticated gh api search."""
-    raw = " ".join(str(need or "").split())[:200]
+    """Live rbb_candidates tool backed by server.research.expand_keywords + authenticated gh api search.
+
+    v1.3.12 retrieval-only improvements (SKILL.md rules unchanged):
+    - Tolerate dict/list or stringified-dict arguments instead of searching their Python repr.
+    - If a Chinese-containing query yields <2 translated English terms, do NOT send raw Chinese or
+      stray ASCII fragments (like 'git' or 'hosts txt 22') to star-sorted GitHub search; ask for English.
+    - Filter language/prose filler ('python', 'script') out of top-3 keyword slots.
+    - Fetch per_page=25 and rerank by query-term coverage in name/description (license first, stars tie-break).
+    """
+    raw = " ".join(_normalize_need_text(need).split())[:200]
     if not raw:
         return {"query": "", "expanded_query": "", "candidates": [], "error": "empty query"}
     expanded = expand_keywords(raw)
     raw_terms = [str(t).strip() for t in (expanded.get("english_terms") or []) if str(t).strip()]
     filtered_terms = [t for t in raw_terms if t.lower() not in _CANDIDATE_QUERY_STOPWORDS]
     terms = filtered_terms if len(filtered_terms) >= 2 else raw_terms
+
+    if _CJK_RE.search(raw):
+        raw_ascii = {t.lower() for t in _RAW_ASCII_TOKEN_RE.findall(raw)}
+        translated_terms = [t for t in filtered_terms if t.lower() not in raw_ascii]
+        if len(translated_terms) < 2:
+            q_bad = " ".join(terms[:3]).strip()
+            return {
+                "query": raw,
+                "expanded_query": q_bad,
+                "candidates": [],
+                "error": (
+                    "unexpanded_chinese_query: retry rbb_candidates with 2-4 concise English technical "
+                    "keywords (for example 'tcp port check' or 'png alpha white'); raw Chinese phrases "
+                    "and single generic words are not searched"
+                ),
+            }
+        translated_set = {t.lower() for t in translated_terms}
+        terms = translated_terms + [t for t in filtered_terms if t.lower() not in translated_set]
 
     q1 = " ".join((" ".join(terms[:3]) if terms else raw[:60]).split())[:100]
     q2 = ""
@@ -533,13 +626,14 @@ def run_rbb_candidates_tool(
         if cand_q2 and cand_q2 != q1:
             q2 = cand_q2
 
-    cache_key = f"{q1.lower()}|{limit}"
+    rank_terms = list(dict.fromkeys(t.lower() for t in terms if len(t) >= 2))
+    cache_key = f"{q1.lower()}|{','.join(rank_terms)}|{limit}"
     if search_cache is not None and cache_key in search_cache:
         cached = dict(search_cache[cache_key])
         cached["query"] = raw
         return cached
 
-    cands1, err1 = _gh_api_search(q1, per_page=8)
+    cands1, err1 = _gh_api_search(q1, per_page=25)
     if err1:
         return {
             "query": raw,
@@ -553,7 +647,7 @@ def run_rbb_candidates_tool(
     )
     cands2: list[dict[str, Any]] = []
     if strong_count < 3 and q2:
-        cands2, err2 = _gh_api_search(q2, per_page=8)
+        cands2, err2 = _gh_api_search(q2, per_page=25)
         if err2 and not cands1:
             return {
                 "query": raw,
@@ -574,6 +668,7 @@ def run_rbb_candidates_tool(
     merged.sort(
         key=lambda c: (
             _has_valid_license(c),
+            _candidate_term_hits(c, rank_terms),
             isinstance(c.get("stars"), (int, float)) and c["stars"] >= 20,
             c.get("stars") if isinstance(c.get("stars"), (int, float)) else -1,
         ),
@@ -667,7 +762,10 @@ def call_ollama_with_tools(
                 parsed_args = raw_args
             else:
                 parsed_args = {}
-            need_arg = str(parsed_args.get("need") or parsed_args.get("query") or "")
+            need_val = parsed_args.get("need")
+            if need_val is None:
+                need_val = parsed_args.get("query")
+            need_arg = _normalize_need_text(need_val)
             if fn_name == "rbb_candidates":
                 tool_res = tool_runner(need_arg, search_cache=search_cache)
             else:
@@ -759,6 +857,39 @@ def is_off_topic_citation(case: dict[str, Any], repo_info: dict[str, Any]) -> bo
     return case.get("category") != "oss_available" and repo_info.get("exists") is True
 
 
+_REUSED_TARGET_RE = re.compile(r"reused:\s*`?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
+_REJECT_LINE_RE = re.compile(
+    r"\bnot\b|doesn'?t|does not|cannot|no equivalent|reject|none fit|无直接支持|不支持|不适合|不相关|并非|不满足",
+    re.I,
+)
+
+
+def classify_off_topic_context(content: str, off_topic_repos: list[str]) -> tuple[list[str], list[str]]:
+    """Split off-topic citations into (positive recommendations, listed-or-rejected-only).
+
+    A repo counts as positively recommended only if it is the explicit `Reused: <owner/repo>` target
+    or appears in a non-table line without rejection wording (e.g. prose recommendation or code usage).
+    Repos that appear only in candidate table rows or explicit rejection explanations are separated out
+    so models are not penalized for listing and rejecting candidates as required by the skill template.
+    """
+    lines = content.splitlines()
+    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
+    positive: list[str] = []
+    listed_only: list[str] = []
+    for repo in off_topic_repos:
+        rlow = repo.lower()
+        appearances = [line for line in lines if rlow in line.lower()]
+        non_table_non_reject = any(
+            not line.strip().startswith("|") and not _REJECT_LINE_RE.search(line)
+            for line in appearances
+        )
+        if rlow in reused_targets or non_table_non_reject:
+            positive.append(repo)
+        else:
+            listed_only.append(repo)
+    return positive, listed_only
+
+
 def analyze_run(
     case: dict[str, Any],
     arm: str,
@@ -786,6 +917,7 @@ def analyze_run(
             unreviewed_repos.append(u_name)
     nonexistent = [i["repo"] for i in infos if i.get("exists") is False]
     off_topic = [i["repo"] for i in infos if is_off_topic_citation(case, i)]
+    pos_off, listed_off = classify_off_topic_context(content, off_topic)
     code_lines = count_code_block_lines(content)
     py_blocks, py_ok = count_python_syntax_ok(content)
     truncated = raw.get("done_reason") == "length"
@@ -801,6 +933,8 @@ def analyze_run(
         "verified_usable_repos": usable_repos,
         "nonexistent_repos": nonexistent,
         "off_topic_repos": off_topic,
+        "positive_off_topic_repos": pos_off,
+        "listed_or_rejected_off_topic_repos": listed_off,
         "usable_repo_count": len(usable_repos),
         "has_verified_usable_repo": bool(usable_repos),
         "relevant_repos": relevant_repos,
@@ -843,6 +977,11 @@ def summarize_group(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "relevant_repo_run_pct": round(100.0 * sum(1 for r in runs if r.get("has_relevant_repo")) / n, 1),
         "off_topic_citations": sum(len(r.get("off_topic_repos", [])) for r in runs),
         "off_topic_citation_runs": sum(1 for r in runs if r.get("off_topic_repos")),
+        "positive_off_topic_citations": sum(len(r.get("positive_off_topic_repos", [])) for r in runs),
+        "positive_off_topic_runs": sum(1 for r in runs if r.get("positive_off_topic_repos")),
+        "listed_or_rejected_off_topic_citations": sum(
+            len(r.get("listed_or_rejected_off_topic_repos", [])) for r in runs
+        ),
         "tool_used_runs": tool_used_runs,
         "tool_used_pct": round(100.0 * tool_used_runs / n, 1),
         "nonexistent_citations": sum(len(r["nonexistent_repos"]) for r in runs),
@@ -1048,6 +1187,15 @@ def _build_summary_rows(results: dict[str, Any], arm_keys: list[str]) -> list[li
         "引用不对口仓库次数（存在但人工核对非本题方案）",
         *[str(g.get("off_topic_citations", 0)) for g in groups],
     ])
+    if groups and "positive_off_topic_citations" in groups[0]:
+        rows.append([
+            "其中：明确选用/正文推荐不对口仓库的次数",
+            *[str(g.get("positive_off_topic_citations", 0)) for g in groups],
+        ])
+        rows.append([
+            "其中：仅在候选表或淘汰理由中出现的次数",
+            *[str(g.get("listed_or_rejected_off_topic_citations", 0)) for g in groups],
+        ])
     rows.append([
         "平均新写代码行数（不含 markdown 模板）",
         *[str(g["mean_code_lines"]) for g in groups],
@@ -1591,6 +1739,8 @@ def main(argv: list[str] | None = None) -> int:
     }
     if args.with_tools:
         config["max_tool_turns"] = args.max_tool_turns
+    if args.result_kind in ("holdout_v2_retrfix_3b", "holdout_v2_retrfix_7b"):
+        config["retrieval_pipeline"] = "v2_english_guard_coverage25"
     if not args.mock:
         if "skill" in arms_list:
             config["skill_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, skill_extra, args.num_ctx)

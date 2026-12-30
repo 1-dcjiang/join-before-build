@@ -205,7 +205,7 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertIn("video+ffmpeg+clip", cmd1[2])
         self.assertIn("in%3Aname%2Cdescription%2Ctopics+archived%3Afalse", cmd1[2])
         self.assertIn("sort=stars", cmd1[2])
-        self.assertIn("per_page=8", cmd1[2])
+        self.assertIn("per_page=25", cmd1[2])
 
         self.assertEqual(cmd2[1], "api")
         self.assertTrue(cmd2[2].startswith("search/repositories?"))
