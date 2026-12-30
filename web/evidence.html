@@ -13,7 +13,7 @@
   <header class="topbar">
     <h1>证据台</h1>
     <span class="hint">校验结果与可审计裁决单 · 离线可读</span>
-    <nav aria-label="主导航" class="topnav" style="display:flex;gap:14px">
+    <nav aria-label="主导航" class="topnav-group">
       <a class="topnav" href="index.html">← 宿主选型</a>
       <a class="topnav" href="workshop.html">技能工坊</a>
       <a class="topnav" href="compare.html">产物对比</a>
@@ -41,7 +41,7 @@
 
     <div class="block">
       <h2>离线契约与校验项</h2>
-      <div id="checks" style="display:grid;gap:12px"></div>
+      <div id="checks" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
     </div>
 
     <div class="block">
@@ -55,7 +55,7 @@
       <h2>调研与裁决工作台（支持本机 <code>127.0.0.1:8787</code> 与浏览器直连免后端模式）</h2>
       <div class="card">
         <div class="path-row">
-          <input id="need-input" class="search" type="text" aria-label="调研需求关键词" placeholder="输入需求（例如：video highlight clipper）" style="flex:1">
+          <input id="need-input" class="search" type="text" aria-label="调研需求关键词" placeholder="输入需求（例如：video highlight clipper）" style="flex:1 1 200px;min-width:0">
           <button id="btn-discover" class="btn" type="button">三轮调研并打分</button>
           <button id="btn-copy-md" class="btn" type="button" disabled>复制 verdict.md</button>
           <button id="btn-export-md" class="btn" type="button" disabled>下载 verdict.md</button>
@@ -67,7 +67,7 @@
         <details class="trimmed" style="margin:8px 0">
           <summary>可选：配置本机保存的 GitHub Token（仅存浏览器本地，提升每小时 60 → 5000 次 API 配额）</summary>
           <div class="path-row" style="margin-top:8px;margin-bottom:0">
-            <input id="gh-token-input" class="search" type="password" autocomplete="off" aria-label="GitHub Personal Access Token" placeholder="ghp_...（可选，留空也可匿名直连）" style="flex:1">
+            <input id="gh-token-input" class="search" type="password" autocomplete="off" aria-label="GitHub Personal Access Token" placeholder="ghp_...（可选，留空也可匿名直连）" style="flex:1 1 200px;min-width:0">
             <button id="btn-save-token" class="btn" type="button">保存 Token</button>
             <button id="btn-clear-token" class="btn" type="button">清除</button>
           </div>
@@ -76,7 +76,7 @@
         <details class="trimmed" style="margin-top:12px">
           <summary>深度审计候选仓库（7 项可改性检测 + 红旗/Prompt 注入扫描 + 许可证台账，需本机服务）</summary>
           <div class="path-row" style="margin-top:8px">
-            <input id="audit-repo-input" class="search" type="text" aria-label="待深度审计的 GitHub 仓库或本地路径" placeholder="GitHub 仓库（owner/name）或本地路径" style="flex:1">
+            <input id="audit-repo-input" class="search" type="text" aria-label="待深度审计的 GitHub 仓库或本地路径" placeholder="GitHub 仓库（owner/name）或本地路径" style="flex:1 1 200px;min-width:0">
             <button id="btn-audit" class="btn" type="button">执行深度审计</button>
           </div>
           <div id="audit-output" aria-live="polite" style="margin-top:8px"></div>

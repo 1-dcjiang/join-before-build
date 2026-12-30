@@ -737,6 +737,7 @@ body.foundry {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
   padding: 8px 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -748,6 +749,8 @@ body.foundry {
 .plugin-file-row .pf-name {
   font-family: ui-monospace, Consolas, monospace;
   font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .plugin-file-row .pf-meta {
   font-family: ui-monospace, Consolas, monospace;
@@ -844,6 +847,7 @@ body.foundry {
 .drawer-tabs {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
   margin: 12px 0;
   border-bottom: 1px solid var(--border);
   padding-bottom: 8px;
@@ -1212,6 +1216,11 @@ body.foundry {
 @media (max-width: 640px) {
   .tpl-grid { grid-template-columns: 1fr; }
   .file-tabs { flex: 1 1 100%; }
+  .field-row select.studio-input,
+  #ws-target-host {
+    flex: 1 1 100% !important;
+    min-width: 0;
+  }
 }
 
 /* ── Dual UI Mode Switch (小白版 / 详细版) ── */

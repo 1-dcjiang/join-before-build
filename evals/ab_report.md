@@ -1,7 +1,7 @@
 # 装技能 vs 不装技能对照实验结果
 
 - 运行时间：2026-12-29T15:58:11+00:00；模型：`qwen2.5:3b`（本地 Ollama 推理，无联网工具）；温度 0.4，num_predict=768，num_ctx=12288。
-- 设计：13 个真实需求（10 个有成熟开源方案 + 3 个内部私有/一次性小需求），每个需求跑 3 次，同一 (案例, 次数) 对两组使用相同 seed、逐字相同的用户提示词；唯一差异是 `skill` 组系统提示注入了完整 `SKILL.md`（约 5,400 token），`baseline` 组不注入。
+- 设计：13 个真实需求（10 个有成熟开源方案 + 3 个内部私有/一次性小需求），每个需求跑 3 次，同一 (案例, 次数) 对两组使用相同 seed、逐字相同的用户提示词；唯一差异是 `skill` 组系统提示注入了完整 `SKILL.md`（约 5,998 token），`baseline` 组不注入。
 - 指标口径：`新写代码行数` = 回复中代码围栏内的非空行均值（不含 markdown/text 模板围栏）；`API 可用仓库` = 经 `gh api` 核验存在、未归档、有明确 LICENSE 且近 3 年有推送；`对口可用仓库` = 在 API 可用之上再经人工核对仓库确实解决该题需求；`交付完成（代理）` = 输出未因长度截断且含 ≥1 个人工核对对口仓库或 ≥8 行代码（不代表功能已在沙箱全通过）。
 
 ## 总体对比表
@@ -54,7 +54,7 @@
 
 ## 人工相关性核对说明
 
-人工相关性核对（2026-12-29）：GitHub API 只核验仓库存在、未归档、有 LICENSE、近期有推送，还需核对仓库是否真的解决该题需求。`exiftool/exiftool`（ExifTool）对「批量清除 EXIF/GPS」是真对口的现成工具；压测案例里模型提到的 `pytest-dev/pytest`、`pytest-dev/pytest-asyncio` 是单元测试框架而非压测工具，判为不对口、不计入复用成功。
+人工相关性核对（2026-12-30）：GitHub API 只核验仓库存在、未归档、有 LICENSE 与近期活跃，还需逐一核对是否真正解决该题需求。无工具组与带工具组（共 47 对 API 可用仓库）中，仅 13 对判为真对口：`exiftool/exiftool`、`Ashampoo/kim`、`lovell/sharp`（清除 JPG EXIF/GPS），`SteveTheKiller/KillerPDF`（含 `merge`/`split` 本地 CLI），`sreedevk/deduplicator`（本地内容哈希查重且默认只列不删），`HangfireIO/Cronos`、`Hexagon/croner`、`mtdowling/cron-expression`、`alonsodomin/cron4s`（Cron 下次触发时间计算），以及 `hatoo/oha`、`rakyll/hey`、`six-ddc/plow`、`JoeDog/siege`（HTTP 并发压测）；其余 34 对均判为不对口并剔除——包括只读 EXIF 库（`MikeKovarik/exifr`）、纯 GUI/Web 的 PDF 或 JSON 对比工具（`pdfarranger`/`pdfcraft`/`PaperKnife`/`pdfsam`/`jdd`）、仅做 Cron 文本翻译或字符串拼装的库（`cRonstrue`/`CronCraft`/`NaturalCron`/`cron-time`）、非本地文件查重（Spotify/相册/语料去重）、SRT 流媒体协议缩写撞车（`ossrs/srs`/`bluenviron/mediamtx`）、重型平台或单测框架（`LMeterX`/`JsonUnit`/`pytest`），以及私有需求强凑的无关仓库（`kubetail`/`logging-tracer`/`consul-template`）。
 
 
 ## 局限与诚实说明（必读）
@@ -62,6 +62,12 @@
 - **代码行数下降≠复用成功**：装技能组平均代码行数更低，主要因为它被要求先输出裁决表/PR 计划模板，很多回答没有写代码，甚至反复照抄模板直到达到 768 token 长度上限（截断率见上表），而不是找到库替代了手写代码。
 - **幻觉仓库与虚假参数仍在**：无联网工具时，3B 模型会凭记忆编造 `owner/repo`（如 `pdf-utils/pdf-utils`）、编造 stars、日期或许可证（如声称 ffmpeg 是 MIT 许可证）；Skill 文本规则本身不会替模型联网核实。
 - 本地 3B 小模型（Q4_K_M 量化）在本机 GPU 上运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型或带联网检索工具的真实 Agent 环境。
-- `SKILL.md` 全文注入使每次输入 prompt 从约 87 token 增至约 5,481 token（约 63 倍输入上下文成本），总 token 约增加 12 倍；耗时受本地硬件与负载影响。
+- `SKILL.md` 全文注入使每次输入 prompt 从约 87 token 增至约 6,085 token（约 69.8 倍输入上下文成本），总 token 约为 13.2 倍；耗时受本地硬件与负载影响。
 - 交付代理指标把 `<8` 行代码且未引用对口仓库的回答记为未完成，因此极简短脚本也会被低估；完整原始输出逐字保存在 `evals/ab_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。
 - 指标口径修订记录：对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名与普通英文词组（and/or、CLA/DCO、Join/Extend、long-lived/maintained 等）；markdown/text 代码围栏不计入新写代码行数；`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。
+
+## 被引用仓库的 GitHub API 核验记录（可点击核对）
+
+- `alexei/pdfjoiner`：**GitHub API 返回 404（不存在）**
+- `json-diff/json-diff`：**GitHub API 返回 404（不存在）**
+- `ubuntu/debian`：**GitHub API 返回 404（不存在）**

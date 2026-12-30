@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -14,6 +15,7 @@ from server.scoring import decide_verdict, score_candidate
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web" / "assets"
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
 class TestBackendVerdictGatingPR70(unittest.TestCase):
@@ -158,6 +160,75 @@ class TestBrowserVerdictAndStorePR70(unittest.TestCase):
             self.assertEqual(item["vBrowser"], "Unverified")
             self.assertLessEqual(len(item["q"]), 64)
             self.assertFalse(item["q"].startswith("Verify existing"))
+
+    def test_browser_research_chinese_cli_keyword_expansion(self):
+        cases = [
+            ("视频按场景切片", {"video", "scene", "split"}, {"video", "scene", "split"}),
+            ("批量清除照片 EXIF GPS", {"exif", "gps", "strip", "photo"}, {"strip", "photo", "exif"}),
+            ("按内容哈希找重复文件", {"duplicate", "dedup"}, {"duplicate", "dedup"}),
+            ("HTTP 接口并发压测", {"http", "load", "benchmark", "concurrent"}, {"http", "load", "benchmark"}),
+            ("SRT 字幕时间轴偏移", {"srt", "subtitle"}, {"srt", "subtitle"}),
+            ("Markdown 表格对齐格式化", {"markdown", "table", "format"}, {"markdown", "table", "format"}),
+            ("长视频切分", {"video", "scene", "split"}, {"video", "scene", "split"}),
+            ("图片去重清理", {"image", "dedup", "duplicate", "clean", "strip"}, {"image", "dedup"}),
+            ("PDF 合并拆分", {"pdf", "merge", "split"}, {"pdf", "merge", "split"}),
+            ("JSON 差异对比", {"json", "diff", "compare"}, {"json", "diff", "compare"}),
+            ("CSV 导入并批量重命名", {"csv", "import", "rename"}, {"csv", "import", "rename"}),
+            ("批量改名", {"rename"}, {"rename"}),
+            ("定时同步备份", {"cron", "schedule", "sync"}, {"cron", "schedule", "sync"}),
+        ]
+        br_path = json.dumps(str(WEB / "browser-research.js"))
+        needs_json = json.dumps([need for need, _, _ in cases], ensure_ascii=False)
+        script = (
+            "const fs = require('fs'); const vm = require('vm');\n"
+            "const ctx = { URL, encodeURIComponent, TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({br_path}, 'utf8'), ctx);\n"
+            "const R = ctx.RBBBrowserResearch;\n"
+            f"const needs = {needs_json};\n"
+            "const results = needs.map(n => {\n"
+            "  const exp = R.expandNeedKeywords(n);\n"
+            "  return {\n"
+            "    need: n,\n"
+            "    hasCjk: exp.hasCjk,\n"
+            "    englishTerms: exp.englishTerms,\n"
+            "    coreQuery: exp.coreQuery,\n"
+            "    searchQuery: R.buildSearchQuery(n, 64)\n"
+            "  };\n"
+            "});\n"
+            "process.stdout.write(JSON.stringify({ results }));\n"
+        )
+        res = self.run_node(script)
+        self.assertEqual(len(res["results"]), len(cases))
+        for item, (need, expected_terms, expected_query_terms) in zip(res["results"], cases):
+            with self.subTest(need=need):
+                self.assertTrue(item["hasCjk"])
+                lower_terms = {t.lower() for t in item["englishTerms"]}
+                self.assertTrue(
+                    expected_terms.issubset(lower_terms),
+                    f"{need!r}: expected {expected_terms} in {item['englishTerms']}",
+                )
+                core_tokens = set(item["coreQuery"].lower().split())
+                search_tokens = set(item["searchQuery"].lower().split())
+                self.assertTrue(
+                    expected_query_terms.issubset(core_tokens),
+                    f"{need!r}: expected {expected_query_terms} in coreQuery {item['coreQuery']!r}",
+                )
+                self.assertTrue(
+                    expected_query_terms.issubset(search_tokens),
+                    f"{need!r}: expected {expected_query_terms} in searchQuery {item['searchQuery']!r}",
+                )
+                self.assertIsNone(
+                    _CJK_RE.search(item["coreQuery"]),
+                    f"{need!r}: raw CJK left in coreQuery {item['coreQuery']!r}",
+                )
+                self.assertIsNone(
+                    _CJK_RE.search(item["searchQuery"]),
+                    f"{need!r}: raw CJK left in searchQuery {item['searchQuery']!r}",
+                )
+                self.assertTrue(item["searchQuery"])
+                self.assertLessEqual(len(item["searchQuery"]), 64)
+                self.assertLessEqual(len(item["coreQuery"].split()), 5)
 
     def test_project_store_and_draft_store_core(self):
         core_path = json.dumps(str(WEB / "studio-core.js"))

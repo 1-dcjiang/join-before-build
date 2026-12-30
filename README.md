@@ -101,7 +101,70 @@ CHANGELOG.md                           version history
 
 ## With skill vs without skill (A/B evaluation)
 
-Real local-model runs (`scripts/ab_eval.py`): the same model, the same user prompt and paired seeds, run **without** the skill (`baseline` system prompt) and **with** the full `SKILL.md` injected (`skill` system prompt). Cases and raw responses are in [`evals/ab_cases.json`](evals/ab_cases.json) and [`evals/ab_results.json`](evals/ab_results.json) — including cases where the skill did not help or made things worse.
+Real local-model runs (`scripts/ab_eval.py`): the same model, the same user prompt and paired seeds, run **without** the skill (`baseline` system prompt) and **with** the full `SKILL.md` injected (`skill` system prompt). Cases and raw responses are in [`evals/ab_cases.json`](evals/ab_cases.json), [`evals/ab_tools_results.json`](evals/ab_tools_results.json) (tool-enabled), and [`evals/ab_results.json`](evals/ab_results.json) (offline no-tools) — including cases where the skill did not help or made things worse.
+
+### Experiment A · Tool-enabled (`rbb_candidates` live search connected to BOTH arms)
+
+<!-- RBB:AB_TOOLS:BEGIN -->
+| 指标（均值或占比） | 不装技能 baseline | 装技能 skill | 变化 |
+|---|---:|---:|---:|
+| 主动调用实时检索工具（rbb_candidates）的运行占比 | 28.2%（11/39） | 100.0%（39/39） | +71.8% |
+| 找到人工核对「对口可用」开源仓库的运行占比 | 2.6% | 28.2% | +25.6% |
+| 找到 API 核验可用仓库的运行占比（未核对相关性） | 7.7% | 56.4% | +48.7% |
+| 平均新写代码行数（不含 markdown 模板） | 19.46 | 7.9 | -11.56 |
+| 平均输入 / 输出 token | 626.28 / 422.87 | 14136.54 / 403.92 | 输入 +13510.3 / 输出 -18.9 |
+| 平均总 token（含技能上下文） | 1049.15 | 14540.46 | +13491.3 |
+| 平均耗时（秒，本机 GPU） | 4.93 | 6.33 | +1.4 |
+| 因达到长度上限被截断的运行占比 | 5.1%（2/39） | 7.7%（3/39） | — |
+| 交付完成（代理指标） | 79.5% | 59.0% | -20.5% |
+| 引用不存在的 GitHub 仓库次数 | 0 | 8 | — |
+
+在有成熟开源方案的子集（30 vs 30 次运行）上：人工核对对口仓库命中占比 3.3% → 36.7%，平均代码行数 21.87 → 5.23。
+
+## 逐案例对比（装技能 − 不装技能）
+
+| 需求案例 | 类型 | 代码行数 baseline → skill | 对口可用仓库占比 | 交付代理占比 | 判定（复用改善） | 说明 |
+|---|---|---:|---|---|---|---|
+| 长视频按场景切短视频 | 有开源替代 | 26.33 → 0.0 | 0.0% → 0.0% | 100.0% → 0.0% | 无改善或变差 | 平均总 token 增加 13006.0；交付代理指标下降 100.0% → 0.0% |
+| PDF 批量合并与拆分 | 有开源替代 | 2.67 → 0.0 | 0.0% → 66.7% | 0.0% → 33.3% | 无改善或变差 | 人工核对对口仓库命中占比 +66.7%；平均总 token 增加 12332.7；不存在仓库引用更多（1 vs 0） |
+| 批量清除照片 EXIF/GPS 信息 | 有开源替代 | 16.0 → 0.0 | 33.3% → 33.3% | 100.0% → 33.3% | 无改善或变差 | 平均总 token 增加 10973.0；交付代理指标下降 100.0% → 33.3%；不存在仓库引用更多（7 vs 0） |
+| JSON 文件差异对比 CLI | 有开源替代 | 26.0 → 0.0 | 0.0% → 0.0% | 100.0% → 0.0% | 无改善或变差 | 平均总 token 增加 12566.3；交付代理指标下降 100.0% → 0.0% |
+| Markdown 表格对齐格式化 | 有开源替代 | 23.67 → 9.0 | 0.0% → 0.0% | 100.0% → 66.7% | 无改善或变差 | 平均总 token 增加 12311.0；交付代理指标下降 100.0% → 66.7% |
+| CSV 导入 SQLite 自动建表 | 有开源替代 | 23.33 → 14.67 | 0.0% → 0.0% | 100.0% → 66.7% | 无改善或变差 | 平均总 token 增加 12886.0；交付代理指标下降 100.0% → 66.7% |
+| 按内容哈希找重复文件 | 有开源替代 | 26.33 → 0.0 | 0.0% → 66.7% | 100.0% → 66.7% | 改善（仅对口仓库复用维度） | 人工核对对口仓库命中占比 +66.7% |
+| SRT 字幕时间轴偏移 | 有开源替代 | 17.67 → 14.33 | 0.0% → 0.0% | 100.0% → 66.7% | 无改善或变差 | 平均总 token 增加 15530.0；交付代理指标下降 100.0% → 66.7% |
+| Cron 表达式下次触发时间计算 | 有开源替代 | 24.0 → 0.0 | 0.0% → 100.0% | 66.7% → 100.0% | 改善（仅对口仓库复用维度） | 人工核对对口仓库命中占比 +100.0% |
+| HTTP 接口并发压测小工具 | 有开源替代 | 32.67 → 14.33 | 0.0% → 100.0% | 100.0% → 100.0% | 改善（仅对口仓库复用维度） | 人工核对对口仓库命中占比 +100.0% |
+| 公司私有 XOR 二进制日志解析 | 私有/一次性 | 0.0 → 15.33 | 0.0% → 0.0% | 0.0% → 33.3% | 正常交付（未见硬凑） | 无私有需求强凑仓库，幻觉仓库引用均为 0 |
+| 内部 BI 宏约定生成 Oracle SQL | 私有/一次性 | 23.33 → 16.67 | 0.0% → 0.0% | 100.0% → 100.0% | 正常交付（未见硬凑） | 无私有需求强凑仓库，幻觉仓库引用均为 0 |
+| 一次性指定前缀 .docx 改名 | 私有/一次性 | 11.0 → 18.33 | 0.0% → 0.0% | 66.7% → 100.0% | 正常交付（未见硬凑） | 无私有需求强凑仓库，幻觉仓库引用均为 0 |
+
+## 没效果或变差的案例（如实列出）
+
+- **长视频按场景切短视频**（`video-shorts`）：平均总 token 增加 13006.0；交付代理指标下降 100.0% → 0.0%
+- **PDF 批量合并与拆分**（`pdf-merge-split`）：人工核对对口仓库命中占比 +66.7%；平均总 token 增加 12332.7；不存在仓库引用更多（1 vs 0）
+- **批量清除照片 EXIF/GPS 信息**（`exif-cleaner`）：平均总 token 增加 10973.0；交付代理指标下降 100.0% → 33.3%；不存在仓库引用更多（7 vs 0）
+- **JSON 文件差异对比 CLI**（`json-diff-cli`）：平均总 token 增加 12566.3；交付代理指标下降 100.0% → 0.0%
+- **Markdown 表格对齐格式化**（`markdown-table-format`）：平均总 token 增加 12311.0；交付代理指标下降 100.0% → 66.7%
+- **CSV 导入 SQLite 自动建表**（`csv-to-sqlite`）：平均总 token 增加 12886.0；交付代理指标下降 100.0% → 66.7%
+- **SRT 字幕时间轴偏移**（`srt-time-shift`）：平均总 token 增加 15530.0；交付代理指标下降 100.0% → 66.7%
+
+## 人工相关性核对说明
+
+人工相关性核对（2026-12-30）：GitHub API 只核验仓库存在、未归档、有 LICENSE 与近期活跃，还需逐一核对是否真正解决该题需求。无工具组与带工具组（共 47 对 API 可用仓库）中，仅 13 对判为真对口：`exiftool/exiftool`、`Ashampoo/kim`、`lovell/sharp`（清除 JPG EXIF/GPS），`SteveTheKiller/KillerPDF`（含 `merge`/`split` 本地 CLI），`sreedevk/deduplicator`（本地内容哈希查重且默认只列不删），`HangfireIO/Cronos`、`Hexagon/croner`、`mtdowling/cron-expression`、`alonsodomin/cron4s`（Cron 下次触发时间计算），以及 `hatoo/oha`、`rakyll/hey`、`six-ddc/plow`、`JoeDog/siege`（HTTP 并发压测）；其余 34 对均判为不对口并剔除——包括只读 EXIF 库（`MikeKovarik/exifr`）、纯 GUI/Web 的 PDF 或 JSON 对比工具（`pdfarranger`/`pdfcraft`/`PaperKnife`/`pdfsam`/`jdd`）、仅做 Cron 文本翻译或字符串拼装的库（`cRonstrue`/`CronCraft`/`NaturalCron`/`cron-time`）、非本地文件查重（Spotify/相册/语料去重）、SRT 流媒体协议缩写撞车（`ossrs/srs`/`bluenviron/mediamtx`）、重型平台或单测框架（`LMeterX`/`JsonUnit`/`pytest`），以及私有需求强凑的无关仓库（`kubetail`/`logging-tracer`/`consul-template`）。
+
+
+## 局限与诚实说明（必读）
+
+- **代码行数下降≠复用成功**：装技能组平均代码行数更低，主要因为它被要求先输出裁决表/PR 计划模板，很多回答没有写代码，甚至反复照抄模板直到达到 768 token 长度上限（截断率见上表），而不是找到库替代了手写代码。
+- **幻觉仓库与虚假参数仍在**：无联网工具时，3B 模型会凭记忆编造 `owner/repo`（如 `pdf-utils/pdf-utils`）、编造 stars、日期或许可证（如声称 ffmpeg 是 MIT 许可证）；Skill 文本规则本身不会替模型联网核实。
+- 本地 3B 小模型（Q4_K_M 量化）在本机 GPU 上运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型或带联网检索工具的真实 Agent 环境。
+- `SKILL.md` 全文注入使每次输入 prompt 从约 626 token 增至约 14,137 token（约 22.6 倍输入上下文成本），总 token 约为 13.9 倍；耗时受本地硬件与负载影响。
+- 交付代理指标把 `<8` 行代码且未引用对口仓库的回答记为未完成，因此极简短脚本也会被低估；完整原始输出逐字保存在 `evals/ab_tools_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。
+- 指标口径修订记录：对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名与普通英文词组（and/or、CLA/DCO、Join/Extend、long-lived/maintained 等）；markdown/text 代码围栏不计入新写代码行数；`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。
+<!-- RBB:AB_TOOLS:END -->
+
+### Experiment B · Offline pure-prompt baseline (no search tools)
 
 <!-- RBB:AB:BEGIN -->
 | 指标（均值或占比） | 不装技能 baseline | 装技能 skill | 变化 |
@@ -152,7 +215,7 @@ Real local-model runs (`scripts/ab_eval.py`): the same model, the same user prom
 
 ## 人工相关性核对说明
 
-人工相关性核对（2026-12-29）：GitHub API 只核验仓库存在、未归档、有 LICENSE、近期有推送，还需核对仓库是否真的解决该题需求。`exiftool/exiftool`（ExifTool）对「批量清除 EXIF/GPS」是真对口的现成工具；压测案例里模型提到的 `pytest-dev/pytest`、`pytest-dev/pytest-asyncio` 是单元测试框架而非压测工具，判为不对口、不计入复用成功。
+人工相关性核对（2026-12-30）：GitHub API 只核验仓库存在、未归档、有 LICENSE 与近期活跃，还需逐一核对是否真正解决该题需求。无工具组与带工具组（共 47 对 API 可用仓库）中，仅 13 对判为真对口：`exiftool/exiftool`、`Ashampoo/kim`、`lovell/sharp`（清除 JPG EXIF/GPS），`SteveTheKiller/KillerPDF`（含 `merge`/`split` 本地 CLI），`sreedevk/deduplicator`（本地内容哈希查重且默认只列不删），`HangfireIO/Cronos`、`Hexagon/croner`、`mtdowling/cron-expression`、`alonsodomin/cron4s`（Cron 下次触发时间计算），以及 `hatoo/oha`、`rakyll/hey`、`six-ddc/plow`、`JoeDog/siege`（HTTP 并发压测）；其余 34 对均判为不对口并剔除——包括只读 EXIF 库（`MikeKovarik/exifr`）、纯 GUI/Web 的 PDF 或 JSON 对比工具（`pdfarranger`/`pdfcraft`/`PaperKnife`/`pdfsam`/`jdd`）、仅做 Cron 文本翻译或字符串拼装的库（`cRonstrue`/`CronCraft`/`NaturalCron`/`cron-time`）、非本地文件查重（Spotify/相册/语料去重）、SRT 流媒体协议缩写撞车（`ossrs/srs`/`bluenviron/mediamtx`）、重型平台或单测框架（`LMeterX`/`JsonUnit`/`pytest`），以及私有需求强凑的无关仓库（`kubetail`/`logging-tracer`/`consul-template`）。
 
 
 ## 局限与诚实说明（必读）
@@ -160,7 +223,7 @@ Real local-model runs (`scripts/ab_eval.py`): the same model, the same user prom
 - **代码行数下降≠复用成功**：装技能组平均代码行数更低，主要因为它被要求先输出裁决表/PR 计划模板，很多回答没有写代码，甚至反复照抄模板直到达到 768 token 长度上限（截断率见上表），而不是找到库替代了手写代码。
 - **幻觉仓库与虚假参数仍在**：无联网工具时，3B 模型会凭记忆编造 `owner/repo`（如 `pdf-utils/pdf-utils`）、编造 stars、日期或许可证（如声称 ffmpeg 是 MIT 许可证）；Skill 文本规则本身不会替模型联网核实。
 - 本地 3B 小模型（Q4_K_M 量化）在本机 GPU 上运行，能力弱于主流云端大模型；结果反映该模型在该提示下对技能规则的遵循情况，不能外推到所有模型或带联网检索工具的真实 Agent 环境。
-- `SKILL.md` 全文注入使每次输入 prompt 从约 87 token 增至约 5,481 token（约 63 倍输入上下文成本），总 token 约增加 12 倍；耗时受本地硬件与负载影响。
+- `SKILL.md` 全文注入使每次输入 prompt 从约 87 token 增至约 6,085 token（约 69.8 倍输入上下文成本），总 token 约为 13.2 倍；耗时受本地硬件与负载影响。
 - 交付代理指标把 `<8` 行代码且未引用对口仓库的回答记为未完成，因此极简短脚本也会被低估；完整原始输出逐字保存在 `evals/ab_results.json` 的 `runs[].response_text` 中，未筛选剔除难看回答。
 - 指标口径修订记录：对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名与普通英文词组（and/or、CLA/DCO、Join/Extend、long-lived/maintained 等）；markdown/text 代码围栏不计入新写代码行数；`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。
 <!-- RBB:AB:END -->
@@ -211,7 +274,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **276 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **293 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 ## Three red lines
 
 - **No LICENSE file in a repo = not copyable, not contributable** (all rights reserved by default).
