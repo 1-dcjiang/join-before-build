@@ -59,6 +59,29 @@ ZH_EN_HINTS: dict[str, list[str]] = {
     "工作流": ["workflow", "pipeline"],
     "倒计时": ["countdown", "timer"],
     "聊天": ["chat", "bot"],
+    "切片": ["scene", "split"],
+    "切分": ["scene", "split"],
+    "场景": ["scene", "detect"],
+    "字幕": ["subtitle", "srt"],
+    "去重": ["dedup", "duplicate"],
+    "重复": ["duplicate", "dedup"],
+    "压测": ["load", "benchmark", "http"],
+    "并发": ["concurrent", "benchmark"],
+    "照片": ["photo", "image"],
+    "图片": ["image", "photo"],
+    "清除": ["strip", "remove"],
+    "清理": ["clean", "strip"],
+    "合并": ["merge"],
+    "拆分": ["split"],
+    "对比": ["diff", "compare"],
+    "差异": ["diff", "compare"],
+    "导入": ["import", "loader"],
+    "对齐": ["format", "align"],
+    "格式化": ["format", "formatter"],
+    "重命名": ["rename"],
+    "改名": ["rename"],
+    "定时": ["cron", "schedule"],
+    "触发": ["cron", "schedule"],
     "工具": ["cli", "tool", "utility"],
     "服务": ["server", "service", "daemon"],
     "调度": ["scheduler", "cron", "queue"],
@@ -66,6 +89,32 @@ ZH_EN_HINTS: dict[str, list[str]] = {
     "权限": ["auth", "rbac", "oauth"],
     "测试": ["testing", "benchmark", "linter"],
 }
+
+_CONNECTOR_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "or",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "to",
+        "a",
+        "an",
+        "of",
+        "in",
+        "on",
+        "is",
+        "are",
+        "be",
+        "by",
+        "as",
+        "at",
+    }
+)
 
 _EN_PROSE_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -226,11 +275,11 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
         for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)
         if t.lstrip("-")
     ]
+    connector_filtered = [t for t in ascii_tokens if t not in _CONNECTOR_STOPWORDS]
+    selected_ascii = connector_filtered or ascii_tokens
     if len(raw.split()) > 6:
-        filtered_ascii = [t for t in ascii_tokens if not _is_prose_stopword(t)]
-        selected_ascii = filtered_ascii or ascii_tokens
-    else:
-        selected_ascii = ascii_tokens
+        filtered_ascii = [t for t in selected_ascii if not _is_prose_stopword(t)]
+        selected_ascii = filtered_ascii or selected_ascii
     translated: list[str] = []
     for zh, en_list in ZH_EN_HINTS.items():
         if zh in raw:
@@ -239,8 +288,14 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
                     translated.append(word)
 
     base_terms = list(dict.fromkeys([*selected_ascii, *translated]))
-    core_raw = " ".join(base_terms[:4]) if base_terms else raw
+    core_terms = base_terms[:3]
+    core_raw = " ".join(core_terms) if core_terms else raw
     core = _sanitize_query(core_raw, max_len=120, max_tokens=8)
+    narrow_core = (
+        _sanitize_query(" ".join(base_terms[:2]), max_len=80, max_tokens=4)
+        if len(base_terms) >= 2
+        else ""
+    )
     first_term = _sanitize_query(base_terms[0] if base_terms else core, max_len=60, max_tokens=4)
 
     safe_lang = _sanitize_lang(lang)
@@ -250,22 +305,17 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
     mechanism_terms = [f"{core} cli", f"{core} plugin", f"{core} api"] if core else []
     alternative_terms = [f"{core} alternative", f"{core} alternatives{lang_part}"] if core else []
 
-    queries = (
-        list(
-            dict.fromkeys(
-                q
-                for q in (
-                    _sanitize_query(f"{core}{lang_part} archived:false", max_len=256),
-                    _sanitize_query(f"awesome {first_term} archived:false", max_len=256) if first_term else "",
-                    _sanitize_query(f"{core} plugin OR extension OR cli{lang_part}", max_len=256),
-                    _sanitize_query(f"{core} alternative{lang_part}", max_len=256),
-                )
-                if q
-            )
-        )
-        if core
-        else []
+    raw_queries = (
+        _sanitize_query(f"{core}{lang_part} in:name,description,topics archived:false", max_len=256),
+        (
+            _sanitize_query(f"{narrow_core}{lang_part} in:name,description,topics archived:false", max_len=256)
+            if narrow_core and narrow_core != core
+            else ""
+        ),
+        _sanitize_query(f"awesome {first_term} archived:false", max_len=256) if first_term else "",
+        _sanitize_query(f"{core} plugin OR extension OR cli{lang_part}", max_len=256),
     )
+    queries = list(dict.fromkeys(q for q in raw_queries if q)) if core else []
     return {
         "raw_need": raw,
         "english_terms": base_terms,

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
 import unittest
 
 from server.research import expand_keywords, run_three_round_research
 from server.scoring import decide_verdict
+
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
 class TestThreeRoundResearch(unittest.TestCase):
@@ -16,6 +19,60 @@ class TestThreeRoundResearch(unittest.TestCase):
             {"function", "domain", "mechanism", "alternative"},
         )
         self.assertGreaterEqual(len(exp["queries"]), 3)
+
+    def test_chinese_cli_needs_expand_into_searchable_english_keywords(self):
+        cases = [
+            ("视频按场景切片", {"video", "scene", "split"}),
+            ("批量清除照片 EXIF GPS", {"exif", "gps", "strip", "photo"}),
+            ("按内容哈希找重复文件", {"duplicate", "dedup"}),
+            ("HTTP 接口并发压测", {"http", "load", "benchmark", "concurrent"}),
+            ("SRT 字幕时间轴偏移", {"srt", "subtitle"}),
+            ("Markdown 表格对齐格式化", {"markdown", "table", "format"}),
+        ]
+        for need, expected_terms in cases:
+            with self.subTest(need=need):
+                exp = expand_keywords(need)
+                terms = set(exp["english_terms"])
+                self.assertTrue(
+                    expected_terms.issubset(terms),
+                    f"{need!r}: expected {expected_terms} in {exp['english_terms']}",
+                )
+                self.assertEqual(
+                    set(exp["categories"].keys()),
+                    {"function", "domain", "mechanism", "alternative"},
+                )
+                self.assertGreaterEqual(len(exp["queries"]), 3)
+                for q in exp["queries"]:
+                    self.assertIsNone(
+                        _CJK_RE.search(q),
+                        f"{need!r}: unexpected CJK left in query {q!r}",
+                    )
+
+    def test_chinese_dev_utility_hints_strip_raw_cjk_from_queries(self):
+        cases = [
+            ("长视频按静音切分", {"video", "scene", "split"}),
+            ("图片目录去重清理", {"image", "dedup", "duplicate", "clean", "strip"}),
+            ("PDF 合并与拆分", {"pdf", "merge", "split"}),
+            ("JSON 差异对比", {"json", "diff", "compare"}),
+            ("CSV 导入并批量重命名", {"csv", "import", "rename"}),
+            ("批量改名", {"rename"}),
+            ("定时触发同步任务", {"cron", "schedule", "sync"}),
+            ("文件变更触发器", {"cron", "schedule"}),
+        ]
+        for need, expected_terms in cases:
+            with self.subTest(need=need):
+                exp = expand_keywords(need)
+                terms = set(exp["english_terms"])
+                self.assertTrue(
+                    expected_terms.issubset(terms),
+                    f"{need!r}: expected {expected_terms} in {exp['english_terms']}",
+                )
+                self.assertTrue(exp["queries"])
+                for q in exp["queries"]:
+                    self.assertIsNone(
+                        _CJK_RE.search(q),
+                        f"{need!r}: unexpected CJK left in query {q!r}",
+                    )
 
     def test_three_round_research_collects_provenance_and_pr_welcome_signal(self):
         def fake_gh(query: str, *, limit: int = 6, cache=None):
@@ -204,6 +261,73 @@ class TestThreeRoundResearch(unittest.TestCase):
             warnings=dossier["warnings"],
         )
         self.assertEqual(verdict["verdict"], "Unverified")
+
+    def test_expand_keywords_filters_connector_stopwords_on_short_queries(self):
+        exp = expand_keywords("PDF merge and split")
+        self.assertEqual(exp["english_terms"], ["pdf", "merge", "split"])
+        self.assertNotIn("and", exp["english_terms"])
+        for q in exp["queries"]:
+            self.assertNotIn("and", q.split())
+        self.assertEqual(
+            exp["queries"][0],
+            "pdf merge split in:name,description,topics archived:false",
+        )
+        self.assertEqual(
+            exp["queries"][1],
+            "pdf merge in:name,description,topics archived:false",
+        )
+        self.assertEqual(exp["queries"][2], "awesome pdf archived:false")
+        self.assertEqual(exp["queries"][3], "pdf merge split plugin OR extension OR cli")
+
+        # Only connector stopwords: falls back to unfiltered tokens instead of empty.
+        only_connectors = expand_keywords("the and or")
+        self.assertEqual(only_connectors["english_terms"], ["the", "and", "or"])
+        self.assertTrue(only_connectors["queries"])
+
+    def test_expand_keywords_caps_core_at_three_terms_with_two_term_backoff_and_in_qualifier(self):
+        for need, expected_primary, expected_backoff in (
+            (
+                "video ffmpeg clip scene",
+                "video ffmpeg clip in:name,description,topics archived:false",
+                "video ffmpeg in:name,description,topics archived:false",
+            ),
+            (
+                "jpg exif gps image",
+                "jpg exif gps in:name,description,topics archived:false",
+                "jpg exif in:name,description,topics archived:false",
+            ),
+        ):
+            with self.subTest(need=need):
+                exp = expand_keywords(need)
+                primary_keywords = [
+                    tok for tok in exp["queries"][0].split() if ":" not in tok
+                ]
+                self.assertLessEqual(len(primary_keywords), 3)
+                self.assertEqual(exp["queries"][0], expected_primary)
+                self.assertEqual(exp["queries"][1], expected_backoff)
+                self.assertIn("in:name,description,topics", exp["queries"][0])
+                self.assertIn("in:name,description,topics", exp["queries"][1])
+
+        with_lang = expand_keywords("video ffmpeg clip scene", lang="python")
+        self.assertEqual(
+            with_lang["queries"][0],
+            "video ffmpeg clip language:python in:name,description,topics archived:false",
+        )
+        self.assertEqual(
+            with_lang["queries"][1],
+            "video ffmpeg language:python in:name,description,topics archived:false",
+        )
+
+        # Two-term input deduplicates narrow_core == core so no duplicate backoff query is emitted.
+        two_terms = expand_keywords("pomodoro timer")
+        self.assertEqual(
+            two_terms["queries"],
+            [
+                "pomodoro timer in:name,description,topics archived:false",
+                "awesome pomodoro archived:false",
+                "pomodoro timer plugin OR extension OR cli",
+            ],
+        )
 
 
 if __name__ == "__main__":

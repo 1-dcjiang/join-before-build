@@ -35,6 +35,13 @@
     "automate", "multi", "step", "clear", "please", "using", "simple",
     "quick", "super", "long", "run", "use", "without"
   ].forEach(function (w) { QUERY_STOPWORDS[w] = 1; });
+  var CONNECTOR_STOPWORDS = Object.create(null);
+  [
+    "the", "and", "or", "for", "with", "to", "a", "an",
+    "of", "in", "on", "from", "into", "by", "as"
+  ].forEach(function (w) { CONNECTOR_STOPWORDS[w] = 1; });
+  var SECONDARY_TOOL_HINTS = Object.create(null);
+  ["ffmpeg", "obsidian"].forEach(function (w) { SECONDARY_TOOL_HINTS[w] = 1; });
   var ZH_EN_HINTS = Object.create(null);
   [
     ["番茄钟", ["pomodoro", "timer"]],
@@ -72,6 +79,28 @@
     ["时钟", ["clock", "timer"]],
     ["文档", ["docs", "documentation"]],
     ["图片", ["image", "photo"]],
+    ["照片", ["photo", "image"]],
+    ["切片", ["scene", "split"]],
+    ["切分", ["scene", "split"]],
+    ["场景", ["scene", "detect"]],
+    ["字幕", ["subtitle", "srt"]],
+    ["去重", ["dedup", "duplicate"]],
+    ["重复", ["duplicate", "dedup"]],
+    ["压测", ["load", "benchmark", "http"]],
+    ["并发", ["concurrent", "benchmark"]],
+    ["清除", ["strip", "remove"]],
+    ["清理", ["clean", "strip"]],
+    ["合并", ["merge"]],
+    ["拆分", ["split"]],
+    ["对比", ["diff", "compare"]],
+    ["差异", ["diff", "compare"]],
+    ["导入", ["import", "loader"]],
+    ["对齐", ["format", "align"]],
+    ["格式化", ["format", "formatter"]],
+    ["重命名", ["rename"]],
+    ["改名", ["rename"]],
+    ["定时", ["cron", "schedule"]],
+    ["触发", ["cron", "schedule"]],
     ["音频", ["audio", "music"]],
     ["下载", ["downloader"]],
     ["书签", ["bookmark"]]
@@ -131,6 +160,47 @@
     return false;
   }
 
+  function isConnectorStopToken(tok) {
+    var lc = cleanStr(tok).toLowerCase();
+    if (!lc) return true;
+    return Boolean(CONNECTOR_STOPWORDS[lc]);
+  }
+
+  function selectConciseTerms(entryValidTerms, termFreq, englishTerms, maxTerms) {
+    var picked = [];
+    var pickedSet = Object.create(null);
+    for (var i = 0; i < entryValidTerms.length && picked.length < maxTerms; i += 1) {
+      var group = entryValidTerms[i];
+      var best = "";
+      var bestFreq = -1;
+      for (var j = 0; j < group.length; j += 1) {
+        var cand = group[j];
+        if (pickedSet[cand]) continue;
+        var freq = termFreq[cand] || 0;
+        if (freq > bestFreq) {
+          best = cand;
+          bestFreq = freq;
+        }
+      }
+      if (best) {
+        pickedSet[best] = 1;
+        picked.push(best);
+      }
+    }
+    if (picked.length < maxTerms) {
+      for (var pass = 0; pass < 2 && picked.length < maxTerms; pass += 1) {
+        for (var k = 0; k < englishTerms.length && picked.length < maxTerms; k += 1) {
+          var t = englishTerms[k];
+          if (pickedSet[t]) continue;
+          if (pass === 0 && SECONDARY_TOOL_HINTS[t]) continue;
+          pickedSet[t] = 1;
+          picked.push(t);
+        }
+      }
+    }
+    return picked;
+  }
+
   function expandNeedKeywords(need) {
     var rawNeed = cleanStr(need);
     var cleaned = cleanQueryText(rawNeed);
@@ -163,29 +233,69 @@
 
     var seen = Object.create(null);
     var englishTerms = [];
+    var rawAsciiTerms = [];
+    var rawAsciiSeen = Object.create(null);
+    var termFreq = Object.create(null);
+    var entryValidTerms = [];
     for (var j = 0; j < positioned.length; j += 1) {
       var entry = positioned[j];
+      var validForEntry = [];
+      var entrySeen = Object.create(null);
       for (var k = 0; k < entry.terms.length; k += 1) {
         var term = entry.terms[k];
         var lc = term.toLowerCase();
         if (entry.isAscii) {
-          if (term.length < 2 || isQueryStopToken(term, useQueryStop)) continue;
+          if (!rawAsciiSeen[lc]) {
+            rawAsciiSeen[lc] = 1;
+            rawAsciiTerms.push(lc);
+          }
+          if (isConnectorStopToken(term)) continue;
+          if (isLongSentence || hasCjk) {
+            if (term.length < 2 || isQueryStopToken(term, useQueryStop)) continue;
+          }
+        }
+        if (!entrySeen[lc]) {
+          entrySeen[lc] = 1;
+          termFreq[lc] = (termFreq[lc] || 0) + 1;
+          validForEntry.push(lc);
         }
         if (seen[lc]) continue;
         seen[lc] = 1;
-        englishTerms.push(term);
+        englishTerms.push(lc);
       }
+      if (validForEntry.length > 0) {
+        entryValidTerms.push(validForEntry);
+      }
+    }
+    if (!hasCjk && !isLongSentence && englishTerms.length === 0 && rawAsciiTerms.length > 0) {
+      englishTerms = rawAsciiTerms.slice();
     }
 
     var MAX_CORE_TERMS = 5;
+    var MAX_CONCISE_TERMS = 3;
     var coreQuery = cleaned;
-    if ((hasCjk && englishTerms.length > 0) || isLongSentence) {
+    if (hasCjk && englishTerms.length > 0) {
+      if (englishTerms.length >= 4) {
+        coreQuery = selectConciseTerms(entryValidTerms, termFreq, englishTerms, MAX_CONCISE_TERMS).join(" ");
+      } else {
+        coreQuery = englishTerms.join(" ");
+      }
+    } else if (isLongSentence) {
       if (englishTerms.length > 0) {
         coreQuery = englishTerms.slice(0, MAX_CORE_TERMS).join(" ");
-      } else if (isLongSentence) {
+      } else {
         var fallbackParts = words.filter(function (w) { return !isQueryStopToken(w, false); });
         if (!fallbackParts.length) fallbackParts = words;
         coreQuery = fallbackParts.slice(0, MAX_CORE_TERMS).join(" ");
+      }
+    } else if (!hasCjk && words.length > 0) {
+      var shortTerms = words.map(function (w) { return w.toLowerCase(); });
+      var strippedShort = shortTerms.filter(function (w) { return !isConnectorStopToken(w); });
+      var chosenShort = strippedShort.length ? strippedShort : shortTerms;
+      if (chosenShort.length >= 4) {
+        coreQuery = chosenShort.slice(0, MAX_CONCISE_TERMS).join(" ");
+      } else {
+        coreQuery = chosenShort.join(" ");
       }
     }
 
@@ -793,13 +903,14 @@
     var hnQuery = searchQuery;
     var queries = [ghQuery];
     if (npmQuery && npmQuery !== ghQuery) queries.push(npmQuery);
+    var qGhRepo = encodeURIComponent(ghQuery + " in:name,description,topics archived:false");
     var qGh = encodeURIComponent(ghQuery);
     var qNpm = encodeURIComponent(npmQuery);
     var qHn = encodeURIComponent(hnQuery);
     var reqOpts = { timeoutMs: o.timeoutMs, signal: o.signal };
 
     var roundResults = await Promise.all([
-      safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/repositories?q=" + qGh + "&sort=stars&per_page=" + limit, headers, reqOpts); }),
+      safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/repositories?q=" + qGhRepo + "&sort=stars&per_page=" + limit, headers, reqOpts); }),
       safeRound(function () { return fetchJson(fetchFn, "https://registry.npmjs.org/-/v1/search?text=" + qNpm + "&size=5", null, reqOpts); }),
       safeRound(function () { return fetchJson(fetchFn, "https://hn.algolia.com/api/v1/search?query=" + qHn + "&hitsPerPage=5", null, reqOpts); }),
       safeRound(function () { return fetchJson(fetchFn, "https://api.github.com/search/issues?q=" + qGh + "&per_page=5", headers, reqOpts); })

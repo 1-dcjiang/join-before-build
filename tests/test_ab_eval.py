@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 import unittest
+from unittest import mock
 
 from scripts import ab_eval as ab
 
@@ -19,6 +22,8 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertEqual(ab.extract_repo_candidates("and/or, input/output, read/write, client/server"), [])
         self.assertEqual(ab.extract_repo_candidates("分支 feat/video-cut 和 fix/exif-cleaner，路径 pdf_files/output.pdf 或 CRC-16/CCITT-FALSE"), [])
         self.assertEqual(ab.extract_repo_candidates("结论 Join/Extend，档位 long-lived/maintained"), [])
+        self.assertEqual(ab.extract_repo_candidates("Ubuntu/Debian, CentOS/RHEL, EXIF/GPS, frames/frame_"), [])
+        self.assertEqual(ab.extract_repo_candidates("macOS/Linux, Windows/Linux, shots/frame_"), [])
 
     def test_code_block_lines_counting(self):
         text = "说明\n```python\nimport os\n\n# comment\nx = 1\n```\n再来一个\n```bash\necho hi\n```\n"
@@ -98,6 +103,327 @@ class TestAbEvalMetrics(unittest.TestCase):
         for name in ("index.html", "README.md"):
             txt = (ab.ROOT / name).read_text(encoding="utf-8")
             self.assertIn(str(data["summary"]["overall"]["skill"]["relevant_repo_run_pct"]), txt)
+
+    def test_committed_docs_have_real_filled_ab_tools_tables(self):
+        res_path = ab.ROOT / "evals" / "ab_tools_results.json"
+        self.assertTrue(res_path.is_file(), f"missing {res_path}")
+        data = json.loads(res_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["mode"], "real_ollama_generation")
+        self.assertIs(data["tools_enabled"], True)
+        self.assertEqual(len(data["runs"]), 78)
+        self.assertGreaterEqual(len(data["runs"]), 52)
+        for run in data["runs"]:
+            self.assertEqual(run["unreviewed_usable_repos"], [])
+        self.assertEqual(ab.check_docs(data), [])
+        skill = data["summary"]["overall"]["skill"]
+        rel_pct = f"{skill['relevant_repo_run_pct']}%"
+        tool_pct = f"{skill['tool_used_pct']}%"
+        for name in ("index.html", "README.md"):
+            txt = (ab.ROOT / name).read_text(encoding="utf-8")
+            start = txt.find(ab.AB_TOOLS_BEGIN)
+            end = txt.find(ab.AB_TOOLS_END)
+            self.assertNotEqual(start, -1, f"{name}: missing {ab.AB_TOOLS_BEGIN}")
+            self.assertGreater(end, start, f"{name}: missing {ab.AB_TOOLS_END}")
+            block = txt[start:end + len(ab.AB_TOOLS_END)]
+            self.assertIn(rel_pct, block)
+            self.assertIn(tool_pct, block)
+
+    def test_run_rbb_candidates_tool_expands_chinese_and_caches(self):
+        empty_api_proc = subprocess.CompletedProcess(
+            args=["gh", "api", "search/repositories?..."],
+            returncode=0,
+            stdout=json.dumps({"items": []}),
+            stderr="",
+        )
+        backoff_items = {
+            "items": [
+                {
+                    "full_name": "legacy/archived-splitter",
+                    "stargazers_count": 900,
+                    "license": {"spdx_id": "MIT"},
+                    "pushed_at": "2020-01-01T00:00:00Z",
+                    "description": "Old archived scene splitter",
+                    "html_url": "https://github.com/legacy/archived-splitter",
+                    "archived": True,
+                },
+                {
+                    "full_name": "unlicensed/huge-mirror",
+                    "stargazers_count": 9999,
+                    "license": {"spdx_id": "NOASSERTION"},
+                    "pushed_at": "2026-10-01T00:00:00Z",
+                    "description": "No real SPDX license",
+                    "html_url": "https://github.com/unlicensed/huge-mirror",
+                    "archived": False,
+                },
+                {
+                    "full_name": "tiny/student-demo",
+                    "stargazers_count": 5,
+                    "license": {"spdx_id": "MIT"},
+                    "pushed_at": "2026-09-01T00:00:00Z",
+                    "description": "Tiny low-star demo",
+                    "html_url": "https://github.com/tiny/student-demo",
+                    "archived": False,
+                },
+                {
+                    "full_name": "Breakthrough/PySceneDetect",
+                    "stargazers_count": 4200,
+                    "license": {"spdx_id": "BSD-3-Clause"},
+                    "pushed_at": "2026-11-15T12:30:00Z",
+                    "description": "Video scene cut and transition detection CLI",
+                    "html_url": "https://github.com/Breakthrough/PySceneDetect",
+                    "archived": False,
+                },
+            ]
+        }
+        backoff_proc = subprocess.CompletedProcess(
+            args=["gh", "api", "search/repositories?..."],
+            returncode=0,
+            stdout=json.dumps(backoff_items),
+            stderr="",
+        )
+        cache: dict[str, dict] = {}
+        with mock.patch(
+            "scripts.ab_eval.subprocess.run",
+            side_effect=[empty_api_proc, backoff_proc],
+        ) as mock_run:
+            empty_res = ab.run_rbb_candidates_tool("   ", search_cache=cache)
+            self.assertEqual(empty_res["error"], "empty query")
+            self.assertEqual(empty_res["candidates"], [])
+            mock_run.assert_not_called()
+
+            # 3-term query ("video ffmpeg clip") returns empty -> backs off to 2-term ("video ffmpeg")
+            first = ab.run_rbb_candidates_tool("视频按场景切片", search_cache=cache)
+            second = ab.run_rbb_candidates_tool("视频按场景切片", search_cache=cache)
+
+        self.assertEqual(mock_run.call_count, 2)
+        cmd1 = mock_run.call_args_list[0][0][0]
+        cmd2 = mock_run.call_args_list[1][0][0]
+        self.assertEqual(cmd1[1], "api")
+        self.assertTrue(cmd1[2].startswith("search/repositories?"))
+        self.assertIn("video+ffmpeg+clip", cmd1[2])
+        self.assertIn("in%3Aname%2Cdescription%2Ctopics+archived%3Afalse", cmd1[2])
+        self.assertIn("sort=stars", cmd1[2])
+        self.assertIn("per_page=8", cmd1[2])
+
+        self.assertEqual(cmd2[1], "api")
+        self.assertTrue(cmd2[2].startswith("search/repositories?"))
+        self.assertIn("q=video+ffmpeg+in%3Aname", cmd2[2])
+
+        expanded = first["expanded_query"]
+        self.assertTrue(expanded and expanded.isascii())
+        self.assertEqual(expanded, "video ffmpeg clip")
+
+        # Archived skipped; valid-license + stars>=20 sorted first, then low-star licensed, then unlicensed
+        self.assertEqual(
+            [c["repo"] for c in first["candidates"]],
+            ["Breakthrough/PySceneDetect", "tiny/student-demo", "unlicensed/huge-mirror"],
+        )
+        cand = first["candidates"][0]
+        self.assertEqual(cand["repo"], "Breakthrough/PySceneDetect")
+        self.assertEqual(cand["stars"], 4200)
+        self.assertEqual(cand["license"], "BSD-3-Clause")
+        self.assertEqual(cand["pushed_at"], "2026-11-15")
+        self.assertEqual(cand["url"], "https://github.com/Breakthrough/PySceneDetect")
+        self.assertIn("scene", cand["description"].lower())
+        self.assertEqual(second, first)
+
+        # When 3-term query already yields >=3 strong licensed repos, no 2-term backoff runs;
+        # connector/generic stopwords ("the", "for", "cli", "tool", "files") are filtered out.
+        strong_items = {
+            "items": [
+                {
+                    "full_name": f"org/repo{i}",
+                    "stargazers_count": 100 * i,
+                    "license": {"spdx_id": "MIT"},
+                    "pushed_at": "2026-11-01T00:00:00Z",
+                    "description": f"Strong repo {i}",
+                    "html_url": f"https://github.com/org/repo{i}",
+                    "archived": False,
+                }
+                for i in (1, 2, 3)
+            ]
+        }
+        strong_proc = subprocess.CompletedProcess(
+            args=["gh", "api", "search/repositories?..."],
+            returncode=0,
+            stdout=json.dumps(strong_items),
+            stderr="",
+        )
+        with mock.patch("scripts.ab_eval.subprocess.run", return_value=strong_proc) as mock_strong:
+            res_strong = ab.run_rbb_candidates_tool(
+                "http load benchmark cli tool for files",
+                search_cache=cache,
+            )
+        mock_strong.assert_called_once()
+        self.assertEqual(res_strong["expanded_query"], "http load benchmark")
+        self.assertEqual([c["repo"] for c in res_strong["candidates"]], ["org/repo3", "org/repo2", "org/repo1"])
+
+    def test_call_ollama_with_tools_executes_tool_turn_and_accumulates_tokens(self):
+        turn1_resp = {
+            "prompt_eval_count": 320,
+            "eval_count": 45,
+            "done_reason": "stop",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "thinking": "search github first",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "rbb_candidates",
+                            "arguments": {"need": "video scene split"},
+                        }
+                    }
+                ],
+            },
+        }
+        turn2_resp = {
+            "prompt_eval_count": 480,
+            "eval_count": 115,
+            "done_reason": "stop",
+            "message": {
+                "role": "assistant",
+                "content": "Use https://github.com/Breakthrough/PySceneDetect to split video by scene.",
+                "thinking": "summarize result",
+            },
+        }
+
+        def make_http_resp(payload: dict) -> mock.MagicMock:
+            cm = mock.MagicMock()
+            cm.__enter__.return_value.read.return_value = json.dumps(payload).encode("utf-8")
+            return cm
+
+        runner_calls: list[tuple[str, dict | None]] = []
+
+        def dummy_tool_runner(need: str, *, search_cache=None) -> dict:
+            runner_calls.append((need, search_cache))
+            return {
+                "query": need,
+                "expanded_query": "video scene split",
+                "candidates": [
+                    {
+                        "repo": "Breakthrough/PySceneDetect",
+                        "stars": 4200,
+                        "license": "BSD-3-Clause",
+                        "pushed_at": "2026-11-15",
+                        "description": "Scene detection tool",
+                        "url": "https://github.com/Breakthrough/PySceneDetect",
+                    }
+                ],
+            }
+
+        cache: dict[str, dict] = {}
+        with mock.patch(
+            "scripts.ab_eval.urllib.request.urlopen",
+            side_effect=[make_http_resp(turn1_resp), make_http_resp(turn2_resp)],
+        ) as mock_urlopen:
+            res = ab.call_ollama_with_tools(
+                "http://127.0.0.1:11434",
+                "qwen3:test",
+                "system prompt",
+                "视频按场景切片",
+                temperature=0.0,
+                num_predict=512,
+                seed=42,
+                search_cache=cache,
+                tool_runner=dummy_tool_runner,
+            )
+
+        self.assertEqual(mock_urlopen.call_count, 2)
+        self.assertEqual(runner_calls, [("video scene split", cache)])
+        self.assertEqual(res["prompt_tokens"], 800)
+        self.assertEqual(res["completion_tokens"], 160)
+        self.assertEqual(res["done_reason"], "stop")
+        self.assertEqual(
+            res["content"],
+            "Use https://github.com/Breakthrough/PySceneDetect to split video by scene.",
+        )
+        self.assertEqual(
+            res["tool_calls"],
+            [
+                {
+                    "name": "rbb_candidates",
+                    "need": "video scene split",
+                    "expanded_query": "video scene split",
+                    "returned_repos": ["Breakthrough/PySceneDetect"],
+                }
+            ],
+        )
+        second_req = mock_urlopen.call_args_list[1][0][0]
+        second_payload = json.loads(second_req.data.decode("utf-8"))
+        tool_msgs = [m for m in second_payload["messages"] if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 1)
+        self.assertIn("Breakthrough/PySceneDetect", tool_msgs[0]["content"])
+
+    def test_analyze_run_and_summarize_group_track_tool_usage(self):
+        case = {"id": "exif-cleaner", "category": "oss_available"}
+        repo_lookup = {
+            "exiftool/exiftool": {
+                "repo": "exiftool/exiftool",
+                "exists": True,
+                "usable": True,
+                "license": "Artistic-2.0",
+                "archived": False,
+                "pushed_at": "2026-11-01T00:00:00Z",
+            }
+        }
+        tool_events = [
+            {
+                "name": "rbb_candidates",
+                "need": "strip exif gps",
+                "expanded_query": "exif strip gps",
+                "returned_repos": ["exiftool/exiftool"],
+            }
+        ]
+        raw_used = {
+            "content": "Use https://github.com/exiftool/exiftool (`exiftool -all= *.jpg`).",
+            "prompt_tokens": 500,
+            "completion_tokens": 100,
+            "latency_s": 2.5,
+            "done_reason": "stop",
+            "tool_calls": tool_events,
+        }
+        raw_unused = {
+            "content": "```python\n" + "\n".join(f"x{i} = {i}" for i in range(10)) + "\n```",
+            "prompt_tokens": 400,
+            "completion_tokens": 120,
+            "latency_s": 2.0,
+            "done_reason": "stop",
+            "tool_calls": [],
+        }
+        raw_no_tool_field = {
+            "content": "```python\n" + "\n".join(f"y{i} = {i}" for i in range(10)) + "\n```",
+            "prompt_tokens": 300,
+            "completion_tokens": 80,
+            "latency_s": 1.5,
+            "done_reason": "stop",
+        }
+
+        with mock.patch("scripts.ab_eval.gh_verify_repo") as mock_verify:
+            rec_used = ab.analyze_run(case, "skill", 1, 100, raw_used, repo_lookup)
+            rec_unused = ab.analyze_run(case, "skill", 2, 101, raw_unused, repo_lookup)
+            rec_legacy = ab.analyze_run(case, "baseline", 1, 100, raw_no_tool_field, repo_lookup)
+            mock_verify.assert_not_called()
+
+        self.assertEqual(rec_used["tool_calls"], tool_events)
+        self.assertEqual(rec_used["tool_call_count"], 1)
+        self.assertIs(rec_used["tool_used"], True)
+
+        self.assertEqual(rec_unused["tool_calls"], [])
+        self.assertEqual(rec_unused["tool_call_count"], 0)
+        self.assertIs(rec_unused["tool_used"], False)
+
+        self.assertNotIn("tool_calls", rec_legacy)
+        self.assertNotIn("tool_call_count", rec_legacy)
+        self.assertNotIn("tool_used", rec_legacy)
+
+        summary_three = ab.summarize_group([rec_used, rec_unused, rec_legacy])
+        self.assertEqual(summary_three["tool_used_runs"], 1)
+        self.assertEqual(summary_three["tool_used_pct"], 33.3)
+
+        summary_two = ab.summarize_group([rec_used, rec_unused])
+        self.assertEqual(summary_two["tool_used_runs"], 1)
+        self.assertEqual(summary_two["tool_used_pct"], 50.0)
 
 
 if __name__ == "__main__":

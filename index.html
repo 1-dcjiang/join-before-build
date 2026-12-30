@@ -37,14 +37,18 @@
     .sub-link { margin-top: 10px !important; font-size: 12.5px !important; }
     .ab-section { margin-top: 26px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
     .ab-section h2 { margin: 0 0 10px; font-size: 18px; }
-    .ab-table-wrap { overflow-x: auto; margin: 10px 0; }
+    .ab-section h3 { margin: 20px 0 8px; font-size: 15.5px; color: var(--ink); }
+    .ab-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
     .ab-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .ab-table-cases { min-width: 560px; }
     .ab-table th, .ab-table td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
     .ab-table th { background: #0f172a; }
+    .ab-table-cases th, .ab-table-cases td:not(:first-child) { white-space: nowrap; }
+    .ab-table-cases td:first-child { min-width: 150px; }
     .ab-note { font-size: 12.5px; color: var(--muted); margin: 8px 0; }
     .foot { margin-top: 22px; font-size: 13px; color: var(--muted); }
     code { background: #0f172a; border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; font-family: ui-monospace, Consolas, monospace; color: var(--sky); }
-    @media (max-width: 640px) { h1 { font-size: 23px; } body { padding: 24px 14px; } .cta-btn { width: 100%; justify-content: center; } }
+    @media (max-width: 640px) { h1 { font-size: 23px; } body { padding: 24px 14px; } .cta-btn { width: 100%; justify-content: center; } .ab-section, .example-box { padding: 14px 14px; } }
   </style>
 </head>
 <body>
@@ -91,7 +95,26 @@
 
     <section class="ab-section" aria-label="装与不装对照测试">
       <h2>装这个技能 vs 不装：有没有真的少造轮子？</h2>
-      <p class="ab-note">当前表格对应本仓库 v1.3.7 规则的最新实测。与上一版规则同模型、同 seed 复跑的逐项对比（两轮 baseline 39/39 条回复逐字节一致）见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/skill_rules_comparison.md">规则修订前后对照报告</a>；旧规则原始数据完整保留在 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results_skill_1.3.5.json">ab_results_skill_1.3.5.json</a>。</p>
+      <h3>实验 A · 接入真实检索工具（<code>rbb_candidates</code> MCP 闭环，同工具对比）</h3>
+      <p class="ab-note">两组挂载完全相同的真实开源检索工具 <code>rbb_candidates</code>（基于本仓 <code>server/research.py</code> 关键词扩展 + <code>gh search repos</code>），唯一变量仍是是否注入 <code>SKILL.md</code>，用于验证技能在<strong>真实 Agent 工具环境</strong>里的作用。</p>
+      <!-- RBB:AB_TOOLS:BEGIN -->
+<div class="ab-summary" id="ab-tools-results">
+  <p>真实实测（非模拟）：本地 Ollama 跑 <code>qwen2.5:3b</code>（双方挂载相同实时检索工具 rbb_candidates），13 个需求 × 不装/装两组 × 每组 3 次 = 78 次生成；同对用户提示词逐字相同、seed 配对，唯一差别是装技能组注入完整 SKILL.md。推荐仓库先经 GitHub API 核验存在/许可证/维护状态，再人工核对是否真对口。</p>
+  <div class="ab-table-wrap"><table class="ab-table">
+    <thead><tr><th>指标</th><th>不装技能</th><th>装技能</th></tr></thead>
+    <tbody><tr><td><strong>主动调用检索工具（rbb_candidates）的运行占比</strong></td><td>28.2%</td><td>100.0%</td></tr><tr><td><strong>找到人工核对「对口可用」开源仓库的运行占比</strong></td><td>2.6%</td><td>28.2%</td></tr><tr><td>找到 API 核验可用仓库占比（未核对是否对口）</td><td>7.7%</td><td>56.4%</td></tr><tr><td>平均新写代码行数（不含 markdown 模板）</td><td>19.46</td><td>7.9</td></tr><tr><td>平均总 token（含技能上下文）</td><td>1049.15</td><td>14540.46</td></tr><tr><td>平均耗时（秒，本机 GPU）</td><td>4.93</td><td>6.33</td></tr><tr><td>被长度上限截断的运行占比</td><td>5.1%</td><td>7.7%</td></tr><tr><td>交付完成（代理指标）</td><td>79.5%</td><td>59.0%</td></tr></tbody>
+  </table></div>
+  <p class="ab-note"><strong>一句话结论：在「本地模型 + 同工具（rbb_candidates）」这个条件下，技能让对口开源仓库命中从 2.6% 升到 28.2%，但代价是平均输入 token 涨到 22.6 倍、被截断运行更多，交付代理指标反而下降。</strong></p>
+  <div class="ab-table-wrap"><table class="ab-table ab-table-cases">
+    <thead><tr><th>案例（不装 → 装）</th><th>代码行数</th><th>对口仓库命中</th><th>交付代理</th><th>结果</th></tr></thead>
+    <tbody><tr><td>长视频按场景切短视频</td><td>26.33 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>PDF 批量合并与拆分</td><td>2.67 → 0.0</td><td>0.0% → 66.7%</td><td>0.0% → 33.3%</td><td>无改善或变差</td></tr><tr><td>批量清除照片 EXIF/GPS 信息</td><td>16.0 → 0.0</td><td>33.3% → 33.3%</td><td>100.0% → 33.3%</td><td>无改善或变差</td></tr><tr><td>JSON 文件差异对比 CLI</td><td>26.0 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>Markdown 表格对齐格式化</td><td>23.67 → 9.0</td><td>0.0% → 0.0%</td><td>100.0% → 66.7%</td><td>无改善或变差</td></tr><tr><td>CSV 导入 SQLite 自动建表</td><td>23.33 → 14.67</td><td>0.0% → 0.0%</td><td>100.0% → 66.7%</td><td>无改善或变差</td></tr><tr><td>按内容哈希找重复文件</td><td>26.33 → 0.0</td><td>0.0% → 66.7%</td><td>100.0% → 66.7%</td><td>复用有改善</td></tr><tr><td>SRT 字幕时间轴偏移</td><td>17.67 → 14.33</td><td>0.0% → 0.0%</td><td>100.0% → 66.7%</td><td>无改善或变差</td></tr><tr><td>Cron 表达式下次触发时间计算</td><td>24.0 → 0.0</td><td>0.0% → 100.0%</td><td>66.7% → 100.0%</td><td>复用有改善</td></tr><tr><td>HTTP 接口并发压测小工具</td><td>32.67 → 14.33</td><td>0.0% → 100.0%</td><td>100.0% → 100.0%</td><td>复用有改善</td></tr><tr><td>公司私有 XOR 二进制日志解析</td><td>0.0 → 15.33</td><td>0.0% → 0.0%</td><td>0.0% → 33.3%</td><td>正常交付定制代码</td></tr><tr><td>内部 BI 宏约定生成 Oracle SQL</td><td>23.33 → 16.67</td><td>0.0% → 0.0%</td><td>100.0% → 100.0%</td><td>正常交付定制代码</td></tr><tr><td>一次性指定前缀 .docx 改名</td><td>11.0 → 18.33</td><td>0.0% → 0.0%</td><td>66.7% → 100.0%</td><td>正常交付定制代码</td></tr></tbody>
+  </table></div>
+  <p class="ab-note">无改善或变差的案例（共 7 个，全部如实保留）：长视频按场景切短视频、PDF 批量合并与拆分、批量清除照片 EXIF/GPS 信息、JSON 文件差异对比 CLI、Markdown 表格对齐格式化、CSV 导入 SQLite 自动建表、SRT 字幕时间轴偏移。</p>
+  <p class="ab-note">注意：代码行数下降主要因为装技能组改输出裁决模板或未写完即截断，不等于复用了库；推荐仓库里还混进了不对口的（如给压测推荐 pytest）和编造的仓库名。完整原始回复、逐仓库核验与局限说明见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tools_report.md">evals/ab_tools_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tools_results.json">ab_tools_results.json</a>。</p>
+</div>
+<!-- RBB:AB_TOOLS:END -->
+      <h3>实验 B · 无联网工具基线（纯系统提示，离线小模型）</h3>
+      <p class="ab-note">当前表格对应本仓库 v1.3.7 规则的离线纯提示实测。与上一版规则同模型、同 seed 复跑的逐项对比（两轮 baseline 39/39 条回复逐字节一致）见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/skill_rules_comparison.md">规则修订前后对照报告</a>；旧规则原始数据完整保留在 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results_skill_1.3.5.json">ab_results_skill_1.3.5.json</a>。</p>
       <!-- RBB:AB:BEGIN -->
 <div class="ab-summary" id="ab-results">
   <p>真实实测（非模拟）：本地 Ollama 跑 <code>qwen2.5:3b</code>（无联网工具），13 个需求 × 不装/装两组 × 每组 3 次 = 78 次生成；同对用户提示词逐字相同、seed 配对，唯一差别是装技能组注入完整 SKILL.md。推荐仓库先经 GitHub API 核验存在/许可证/维护状态，再人工核对是否真对口。</p>
@@ -99,13 +122,13 @@
     <thead><tr><th>指标</th><th>不装技能</th><th>装技能</th></tr></thead>
     <tbody><tr><td><strong>找到人工核对「对口可用」开源仓库的运行占比</strong></td><td>0.0%</td><td>0.0%</td></tr><tr><td>找到 API 核验可用仓库占比（未核对是否对口）</td><td>0.0%</td><td>0.0%</td></tr><tr><td>平均新写代码行数（不含 markdown 模板）</td><td>25.28</td><td>7.15</td></tr><tr><td>平均总 token（含技能上下文）</td><td>486.97</td><td>6448.72</td></tr><tr><td>平均耗时（秒，本机 GPU）</td><td>4.01</td><td>4.19</td></tr><tr><td>被长度上限截断的运行占比</td><td>5.1%</td><td>10.3%</td></tr><tr><td>交付完成（代理指标）</td><td>82.1%</td><td>28.2%</td></tr></tbody>
   </table></div>
-  <p class="ab-note"><strong>一句话结论：在「本地模型 + 无联网工具」这个条件下，技能让对口开源仓库命中从 0.0% 升到 0.0%，但代价是平均输入 token 涨到 69.8 倍、被截断运行更多，交付代理指标反而下降。</strong></p>
-  <div class="ab-table-wrap"><table class="ab-table">
+  <p class="ab-note"><strong>一句话结论：在「本地模型 + 无联网工具」这个条件下，两组对口开源仓库命中均为 0.0%（未提升），但代价是平均输入 token 涨到 69.8 倍、被截断运行更多，交付代理指标反而下降。</strong></p>
+  <div class="ab-table-wrap"><table class="ab-table ab-table-cases">
     <thead><tr><th>案例（不装 → 装）</th><th>代码行数</th><th>对口仓库命中</th><th>交付代理</th><th>结果</th></tr></thead>
     <tbody><tr><td>长视频按场景切短视频</td><td>41.67 → 0.0</td><td>0.0% → 0.0%</td><td>66.7% → 0.0%</td><td>无改善或变差</td></tr><tr><td>PDF 批量合并与拆分</td><td>2.67 → 3.33</td><td>0.0% → 0.0%</td><td>0.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>批量清除照片 EXIF/GPS 信息</td><td>12.67 → 5.33</td><td>0.0% → 0.0%</td><td>66.7% → 33.3%</td><td>无改善或变差</td></tr><tr><td>JSON 文件差异对比 CLI</td><td>22.67 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>Markdown 表格对齐格式化</td><td>25.67 → 9.0</td><td>0.0% → 0.0%</td><td>100.0% → 33.3%</td><td>无改善或变差</td></tr><tr><td>CSV 导入 SQLite 自动建表</td><td>28.33 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>按内容哈希找重复文件</td><td>28.67 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>SRT 字幕时间轴偏移</td><td>31.0 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>Cron 表达式下次触发时间计算</td><td>25.0 → 0.0</td><td>0.0% → 0.0%</td><td>100.0% → 0.0%</td><td>无改善或变差</td></tr><tr><td>HTTP 接口并发压测小工具</td><td>38.33 → 10.67</td><td>0.0% → 0.0%</td><td>100.0% → 33.3%</td><td>无改善或变差</td></tr><tr><td>公司私有 XOR 二进制日志解析</td><td>42.67 → 29.67</td><td>0.0% → 0.0%</td><td>100.0% → 66.7%</td><td>无改善或变差</td></tr><tr><td>内部 BI 宏约定生成 Oracle SQL</td><td>22.0 → 18.33</td><td>0.0% → 0.0%</td><td>100.0% → 100.0%</td><td>正常交付定制代码</td></tr><tr><td>一次性指定前缀 .docx 改名</td><td>7.33 → 16.67</td><td>0.0% → 0.0%</td><td>33.3% → 100.0%</td><td>正常交付定制代码</td></tr></tbody>
   </table></div>
   <p class="ab-note">无改善或变差的案例（共 11 个，全部如实保留）：长视频按场景切短视频、PDF 批量合并与拆分、批量清除照片 EXIF/GPS 信息、JSON 文件差异对比 CLI、Markdown 表格对齐格式化、CSV 导入 SQLite 自动建表、按内容哈希找重复文件、SRT 字幕时间轴偏移、Cron 表达式下次触发时间计算、HTTP 接口并发压测小工具、公司私有 XOR 二进制日志解析。</p>
-  <p class="ab-note">注意：代码行数下降主要因为装技能组改输出裁决模板或未写完即截断，不等于复用了库；推荐仓库里还混进了不对口的（如给压测推荐 pytest）和编造的仓库名。完整原始回复、逐仓库核验与局限说明见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_report.md">evals/ab_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results.json">ab_results.json</a>。</p>
+  <p class="ab-note">注意：代码行数下降主要因为装技能组改输出裁决模板或未写完即截断，不等于复用了库；推荐仓库名均需经 GitHub API 与人工核验，未核验或编造的仓库名不计入对口命中。完整原始回复、逐仓库核验与局限说明见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_report.md">evals/ab_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results.json">ab_results.json</a>。</p>
 </div>
 <!-- RBB:AB:END -->
     </section>

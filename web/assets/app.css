@@ -158,6 +158,7 @@ body[data-ui-mode="simple"] .btn { font-size: 13px; padding: 8px 14px; min-heigh
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 14px;
+  min-width: 0;
 }
 
 /* ── 装法块 ── */
@@ -290,6 +291,8 @@ details.trimmed summary { cursor: pointer; }
   font-size: 11px;
   border: 1px solid var(--line);
   color: var(--muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .tag.ok { color: var(--ok); border-color: var(--ok); }
 .tag.warn { color: var(--warn); border-color: var(--warn); }
@@ -317,8 +320,14 @@ details.trimmed summary { cursor: pointer; }
   gap: 8px;
   flex: 1;
   min-width: 220px;
+  max-width: 100%;
 }
 .compare-pickers select { flex: 1; }
+.compare-pickers .picker .search,
+.compare-pickers .picker select {
+  min-width: 0;
+  max-width: 100%;
+}
 
 .compare-grid {
   display: grid;
@@ -365,6 +374,7 @@ details.trimmed summary { cursor: pointer; }
   }
 
   .panel { padding: 14px; }
+  body[data-ui-mode="simple"] .panel { padding: 14px; }
 
   .compare-page { padding: 14px 14px 28px; }
   .compare-grid { grid-template-columns: 1fr; }
