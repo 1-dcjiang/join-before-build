@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -39,7 +40,11 @@ class TestRound2CasesAndResultsIntegrity(unittest.TestCase):
         self.assertEqual(ab.div_id_for({"result_kind": "holdout_v2"}), "ab-holdout-v2-results")
 
     def test_committed_round2_runs_real_same_skill_hash_reviewed_and_docs_synced(self):
-        skill_sha = hashlib.sha256((ROOT / "SKILL.md").read_bytes()).hexdigest()
+        skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        # Post-run release bumps only change the frontmatter version line; prove rules text is frozen
+        # by restoring version: 1.3.10 and matching the historical full-file SHA-256 recorded in runs.
+        skill_text_v1310 = re.sub(r"(?m)^version:\s*[^\s#]+", "version: 1.3.10", skill_text, count=1)
+        skill_sha_v1310 = hashlib.sha256(skill_text_v1310.encode("utf-8")).hexdigest()
 
         adapt = json.loads((ROOT / "evals" / "ab_adapt_results.json").read_text(encoding="utf-8"))
         self.assertEqual(adapt.get("mode"), "real_ollama_generation")
@@ -48,7 +53,7 @@ class TestRound2CasesAndResultsIntegrity(unittest.TestCase):
         self.assertEqual(adapt["config"].get("arms"), ["baseline", "skill"])
         self.assertEqual(len(adapt["runs"]), 72)
         self.assertEqual(adapt["config"].get("skill_version"), "1.3.10")
-        self.assertEqual(adapt["config"].get("skill_sha256"), skill_sha, "adapt run used a different SKILL.md than shipped")
+        self.assertEqual(adapt["config"].get("skill_sha256"), skill_sha_v1310, "adapt rules text differs from shipped SKILL.md beyond version line")
 
         v2 = json.loads((ROOT / "evals" / "ab_holdout_v2_results.json").read_text(encoding="utf-8"))
         self.assertEqual(v2.get("mode"), "real_ollama_generation")
@@ -56,7 +61,7 @@ class TestRound2CasesAndResultsIntegrity(unittest.TestCase):
         self.assertEqual(v2["config"].get("arms"), ["baseline", "hint", "skill"])
         self.assertEqual(len(v2["runs"]), 108)
         self.assertEqual(v2["config"].get("skill_version"), "1.3.10")
-        self.assertEqual(v2["config"].get("skill_sha256"), skill_sha, "v2 run used a different SKILL.md than shipped")
+        self.assertEqual(v2["config"].get("skill_sha256"), skill_sha_v1310, "v2 rules text differs from shipped SKILL.md beyond version line")
 
         for d in (adapt, v2):
             for r in d["runs"]:
