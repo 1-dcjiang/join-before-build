@@ -502,6 +502,22 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertIn("只加一句提示 hint", md_block)
         self.assertIn("RBB:AB_HOLDOUT:BEGIN", html_out)
 
+    def test_committed_holdout_results_real_reviewed_and_docs_synced(self):
+        import json
+        holdout_path = ab.ROOT / "evals" / "ab_holdout_results.json"
+        data = json.loads(holdout_path.read_text(encoding="utf-8"))
+        self.assertEqual(data.get("mode"), "real_ollama_generation")
+        self.assertTrue(data.get("holdout"))
+        self.assertTrue(data.get("tools_enabled"))
+        self.assertEqual(data["config"].get("arms"), ["baseline", "hint", "skill"])
+        self.assertEqual(len(data["runs"]), 108)
+        self.assertGreater(int(data["config"].get("skill_injection_tokens", 0)), 0)
+        for r in data["runs"]:
+            self.assertEqual(r.get("unreviewed_usable_repos", []), [], f"unreviewed repos left in {r['case_id']}")
+        for fname in ("ab_results.json", "ab_tools_results.json", "ab_holdout_results.json"):
+            payload = json.loads((ab.ROOT / "evals" / fname).read_text(encoding="utf-8"))
+            self.assertEqual(ab.check_docs(payload), [], f"check_docs failed for {fname}")
+
 
 if __name__ == "__main__":
     unittest.main()
