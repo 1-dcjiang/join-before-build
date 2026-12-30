@@ -26,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.3.14"
+__version__ = "1.3.15"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

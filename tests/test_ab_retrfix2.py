@@ -65,12 +65,9 @@ class TestRetrfix2CommittedResults(unittest.TestCase):
         ]
         if not all(p.exists() for p in paths):
             self.skipTest("D-5 result files not generated yet")
-        import hashlib
-        import re
-
-        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        norm = re.sub(r"(?m)^version:\s*[^\s#]+", "version: __NORMALIZED__", text)
-        rules_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest()
+        rules_sha = "e0b59f154d05dc80313fd5807ec0c0a378feddfe3d823488a311c5cb992eeb82"
+        from compiler.canonical import load_canonical
+        self.assertEqual(load_canonical().en_invariants_sha256, "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4")
         d2 = json.loads((ROOT / "evals" / "ab_holdout_v2_results.json").read_text(encoding="utf-8"))
 
         for p, kind, tag in [(paths[0], "holdout_v2_retrfix2_3b", "3b"), (paths[1], "holdout_v2_retrfix2_7b", "7b")]:

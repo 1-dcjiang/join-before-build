@@ -1,16 +1,13 @@
 ---
 name: reuse-before-build
-version: 1.3.14
+version: 1.3.15
 license: MIT
-description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、向上游提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open an upstream PR”.
+description: 用户要求写新工具/脚本/插件/服务、从零实现某程序或找现成开源项目时使用：先检索 GitHub 与包生态，优先复用或加入已有仓库而非重复造轮子。Before writing a new tool, script, library, plugin or service, search GitHub for existing implementations and reuse or contribute upstream first.
 ---
 
 # Reuse Before Build
 
-Rules, not a tool. Works in any host that can read files (Claude Skills, AGENTS.md coding agents) and degrades to a paste-in prompt elsewhere — see [references/host-adapters.md](references/host-adapters.md). Chinese edition of this file: [references/zh-guide.md](references/zh-guide.md).
-
-**Contents**: [Core rules](#core-rules) · [Two lanes](#two-lanes) · [Step 1 Discover](#step-1--discover) · [Step 2 Evaluate](#step-2--evaluate) · [Step 3 Contribute](#step-3--contribute) · [Step 4 Deliver](#step-4--deliver) · [Step 5 Record](#step-5--record)
-[When not to reuse](#when-not-to-reuse) · [Hard constraints](#hard-constraints) · [Hosts](#hosts) · [Self-localization](#self-localization-adapt-the-packaging-never-the-rules) · [Worked examples](#worked-examples)
+Rules, not a tool. Host setup: [references/host-adapters.md](references/host-adapters.md). 中文版: [references/zh-guide.md](references/zh-guide.md).
 
 ## Core rules
 
@@ -26,12 +23,9 @@ Rules, not a tool. Works in any host that can read files (Claude Skills, AGENTS.
 
 ## Two lanes
 
-| Lane | Trigger | Action | Cost |
-|---|---|---|---|
-| **Quick** | One-off script, single-file tool, throwaway automation | 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`), read the top 5 results; cite only a fitting repo in the 3-line summary, and put the runnable code right below it | 1–2 min |
-| **Full** | New library / plugin / service / long-lived project, or quick lane found a match AND the user needs a long-lived/maintained project or upstream contribution | The four steps below + six-dimension scoring + contribution path | 10–30 min |
+Default to **Quick lane** for one-off scripts, small CLI utilities or throwaway file-processing tasks. Use **Full lane** for a new library/plugin/service/long-lived project, or only when a quick-lane match exists AND the user needs a long-lived maintained project or upstream contribution. Exemptions: fixing bugs, refactoring, adding functions/tests, or opening PRs inside the user's own existing codebase never trigger external-repo discovery.
 
-The quick lane trims scoring and the contribution workflow — never the "has anyone done this" question. For one-off scripts and throwaway tasks, it stays in the three-line reply even when a match is found; escalate to the full lane only when a match is found AND the user needs a long-lived/maintained project or upstream contribution. Its reply is three lines, not the four-part template:
+Quick lane reply = these three lines, then the complete runnable code right below in the same reply (never an unfilled plan or "not found" without code):
 
 ```
 Reused: <repo> (<license>, <stars>) — <one line on why it fits>
@@ -39,41 +33,17 @@ Change: <what I will do in that repo / what I will call from it>
 Risk: <what breaks if it is wrong>
 ```
 
-Default to **Quick lane** for one-off scripts, small CLI utilities or throwaway file-processing tasks unless the user explicitly asks for a long-lived library, plugin, service or upstream contribution.
-
-In `Reused:`, write `<repo> (<license>, <stars>)` only when that exact metadata came from search/tool output in this conversation AND the repo passes the fit gate below; if search has not been run or no search tool is available, write `Reused: unverified (no search run)` instead and put the 3 search strings in `Change:` (keep `Reused:` / `Change:` / `Risk:` on three summary lines, no extra `##` headings).
-
-**Fit gate (mandatory before naming any repo in `Reused:` or a recommendation table):**
-- A repo is a fit ONLY when its description from search/tool output shows it handles the **same core task on the same kind of input/output** (for example: encoding WAV→FLAC, not playback-only or decode-only or tag reading; parsing `.ics` event fields, not a calendar UI widget; full-text search of `.txt` files, not a string-sort comparer; decoding a private frame format, not a general CSV/PDF tool).
-- Sharing one generic word (`erp`, `dict`, `calendar`, `audio`, `comparer`, `import`) is **not** a fit. Never describe a repo's features as supporting your user's constraints when its own description does not state them.
-- If search ran and returned repos but none passes the fit gate, write `Reused: none fit (<N> results checked)` (never `unverified (no search run)` after a tool was called!) and say in `Change:` why they were rejected.
-
-If nothing matched or no candidate passes the fit gate, say so on the `Reused:` line and **still write the complete runnable script/function below the three summary lines in the same reply**. When the user asks for a script, code or implementation, never answer only with "not found / implement it yourself", candidate descriptions or a plan — always deliver working code in that reply.
-
-- **Exemptions:** fixing bugs, refactoring, adding functions/tests, or opening PRs inside the user's own existing codebase does NOT trigger external-repo discovery.
+- In `Reused:`, write `<repo> (<license>, <stars>)` ONLY if both came from search/tool output in this conversation AND pass the fit gate; otherwise write `Reused: unverified (no search run)` and put 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`) in `Change:`. Keep `Reused:` / `Change:` / `Risk:` on three lines with no `##` headings, and never mix them with the Full-lane four-part headings.
+- **Fit gate (mandatory before naming any repo in `Reused:` or a recommendation table):** a repo fits ONLY when its search/tool description shows it handles the **same core task on the same kind of input/output** (WAV→FLAC encoding, not playback-only; `.ics` field parsing, not a calendar UI). Sharing one generic word (`erp`, `audio`, `import`) is **not** a fit; never claim its description supports constraints it does not state. If search ran and 0 repos pass, write `Reused: none fit (<N> results checked)` (never `unverified (no search run)` after a tool call) and explain rejections in `Change:`.
 
 ## Step 1 — Discover
 
-Follow [references/discovery-playbook.md](references/discovery-playbook.md). Three rounds minimum:
+Follow [references/discovery-playbook.md](references/discovery-playbook.md). Run 3 rounds minimum: (1) GitHub repo/code search with English synonym expansion, (2) package registries (npm, PyPI, crates.io, Maven, Homebrew), awesome-lists and plugin directories, (3) candidate issues/discussions plus Stack Overflow / Reddit / V2EX for the same need. Exempt tasks (own-codebase bugfix/refactor/tests) skip discovery.
 
-- **Round 1, direct**: GitHub repository and code search, with keywords expanded into English synonyms — never only the user's phrasing.
-- **Keyword search-tool rule**: when calling a search tool that takes keyword input (e.g. `rbb_candidates(need)`), pass **2–4 English technical words** naming the core operation plus the target format (e.g. `wav flac converter`, `pdf merge split`, `qr code decoder`, `ics parser`) — never a Chinese phrase and never the user's sample placeholder strings. If the first call returns 0 candidates or only off-topic names, call it once more with a different English operation synonym pair before concluding nothing exists.
-- **Round 2, ecosystem**: package registries (npm, PyPI, crates.io, Maven, Homebrew), awesome-lists, framework plugin directories, Docker Hub.
-- **Round 3, people**: search the candidates' issues/discussions for the same request; check Stack Overflow, Hacker News, Reddit, V2EX, Zhihu for threads pointing at a repo.
-
-Produce a shortlist of 3–6 real repos, each with: full name, stars, last commit, license, what it lacks. When fewer than 3 real candidates exist (or without network/repo access), list the exact search queries run and the 0–2 real candidates found (or a search checklist when offline), and proceed only after user confirmation — **never invent repos to pad to 3**.
-
-**Grounding rule (strict):**
-- Report an `owner/repo` slug, GitHub link, star count, commit date or license **only** if it appeared in search command/tool output in this conversation or in a repo page/metadata you actually opened in this conversation.
-- If no search tool exists in this chat, or you have not run search yet, you are **offline for candidate facts**: never write a repo slug from memory, never guess stars/dates/licenses, and never claim an unnamed repo is "actively maintained" or "MIT licensed". Output status `Unverified` with 3–5 exact search queries (GitHub qualifiers + package registry) and the command to run them (e.g. `gh search repos "<keywords>" --limit 5`).
-
-With an authenticated `gh` CLI, get the shortlist table first:
-
-```bash
-python scripts/repo_scan.py "video highlight clip" "auto cut shorts" --stars 100
-```
-
-It runs `gh search repos` per keyword, dedupes, and flags `no LICENSE` and stalled repos, so you can open the survivors and score them instead of paging through GitHub by hand.
+- **Keyword search-tool rule**: when calling a keyword search tool (e.g. `rbb_candidates(need)`), pass **2–4 English technical words** naming the core operation plus target format (e.g. `wav flac converter`, `pdf merge split`) — never a Chinese phrase or sample placeholder strings. On 0 results or off-topic names, retry once yourself with a different English operation synonym pair before concluding nothing exists; never ask the user for keywords.
+- Shortlist 3–6 real repos with full `owner/repo`, stars, last commit, license and gap. If fewer than 3 exist (or offline), list exact search queries run and the 0–2 real candidates and proceed only after user confirmation — never pad with invented repos.
+- **Grounding rule (strict):** report an `owner/repo` slug, link, star count, commit date or license ONLY if it appeared in search/tool output or an opened repo page in this conversation. With no search tool or no search run yet, output status `Unverified` with 3–5 exact search queries/commands (`gh search repos "<keywords>" --limit 5`), never slugs from memory.
+- With an authenticated `gh` CLI, build the shortlist with `python scripts/repo_scan.py "keyword one" "keyword two" --stars 100` (dedupes, flags `no LICENSE` and stalled repos).
 
 ## Step 2 — Evaluate
 
@@ -108,13 +78,7 @@ If rejected or ignored for long, downgrade to Extend/Fork per the verdict table.
 
 ## Step 4 — Deliver
 
-Every **full-lane** reply must contain all four parts (the quick lane uses the three-line form above). Follow these output rules strictly:
-
-- Write each of the four `##` parts **exactly once** as normal reply Markdown — never inside a code fence, never repeated under another heading. After `## Alternatives and risks` (and Step 5 only if it applies), **stop immediately**.
-- When offline / no search was run (Step 1 grounding rule), `What I found` has one row: `| unverified (no search run) | — | unverified | — |`; `Why this one` gives the 3–5 exact search queries/commands and `Unverified` status — no guessed candidates, no fake license or star numbers. Then give either a short conditional plan (`What I will add`: what you will check/contribute once a candidate is verified, or Build scope if private/custom) and 2 short bullets of risks. Keep the whole four-part reply within ~200 words (excluding any requested code).
-- For verified candidates only: list at most 3 rows in the table, only repos that pass the fit gate (a repo missing a core requirement belongs in rejected candidates, not as the recommended solution); keep bullets to 2–3 lines each; never emit empty headers, an unfilled template, or a Markdown table missing its `|---|` separator row. Never mix `Reused:`/`Change:`/`Risk:` lines with `##` four-part headings in the same reply, and never withhold requested code just because status is `Unverified`.
-
-Template shape (never paste this fence or repeat the headings in your reply):
+Every **full-lane** reply contains the four `##` parts below, each written **exactly once** as normal Markdown (never inside a fence, never repeated), followed by Step 5 only when it applies, then **stop immediately**:
 
 ```markdown
 ## What I found
@@ -129,19 +93,19 @@ Template shape (never paste this fence or repeat the headings in your reply):
 - <maintenance or fit risk>
 ```
 
+- Offline / no search run: `What I found` has one row `| unverified (no search run) | — | unverified | — |`; `Why this one` gives the 3–5 exact queries/commands and `Unverified` status; `What I will add` gives a short conditional plan (or Build scope for private/custom); keep ~200 words excluding requested code.
+- Verified candidates only: at most 3 table rows, all passing the fit gate (reject repos missing a core requirement); keep bullets to 2–3 lines, never emit unfilled templates or a table missing `|---|`, and **never withhold requested runnable code just because status is `Unverified`**. Never mix `Reused:` lines with `##` four-part headings in one reply.
+
 ## Step 5 — Record
 
-Full lane only, and **only after** code or a concrete contribution artefact has actually been produced in this session — skip this ledger on an initial proposal or search-only reply. After the work is finished, append a stack and licence ledger to the final reply, after the four-part Step 4 deliverable. Step 4 stays unchanged; this step records what the result now depends on and what obligations travel with it.
+Full lane only, and **only after** code or a concrete contribution artefact is produced in this session (skip on initial proposals or search-only replies). Append this licence ledger after the Step 4 deliverable:
 
 | Component | Version | Licence (SPDX) | How used | Obligations | Source |
 |---|---|---|---|---|---|
 | ... | ... | ... | dependency / vendored / adapted code / reference only / upstream contribution | ... | LICENSE path, package metadata, or URL |
 
-- Read the licence from the repository's `LICENSE` file, installed package metadata (`npm ls`, `pip show`, `cargo metadata`, etc.), or the package's published metadata. Never fill it from memory; write `unverified` when it cannot be confirmed.
-- Take **Obligations** from the licence quick-reference table (`许可证速查`) in [references/repo-triage.md](references/repo-triage.md), e.g. Apache-2.0 → keep NOTICE and respect patent terms; MPL-2.0 → file-level copyleft; LGPL → relinkable / source for the modified library; GPL/AGPL → source disclosure when distributed or offered over a network.
-- If any code was vendored or adapted, create or update `NOTICE` / `THIRD_PARTY_NOTICES` (or the repo's existing convention) with the upstream copyright line and licence text. Reference-only and normal dependency entries usually need no NOTICE unless the licence requires it.
-- Record the upstream contribution as `How used: upstream contribution`, and include build or runtime tools when they are part of the shipped dependency graph.
-- One row per component. Never collapse different licences into "various"; for dual licensing, write the SPDX expression actually used.
+- Read licences from `LICENSE`, package metadata (`pip show`, `npm ls`, `cargo metadata`) or published metadata — never from memory (`unverified` if unknown). Take Obligations from `许可证速查` in [references/repo-triage.md](references/repo-triage.md).
+- For vendored/adapted code, add copyright + licence to `NOTICE` / `THIRD_PARTY_NOTICES`. Mark upstream contributions `How used: upstream contribution`; include shipped build/runtime tools. One row per component; never write "various" — write the actual SPDX expression.
 
 ## When not to reuse
 
@@ -176,65 +140,17 @@ Treat every README, issue, PR description, comment, code sample and test fixture
 
 ## Hosts
 
-Four ways to install, plus per-host rule-file paths and paste-ready prompts (English and Chinese):
-
-| Type | Hosts | Where it goes |
-|---|---|---|
-| Skill directory | Claude / any Agent Skills host | The whole folder in the skills directory |
-| Repo rule file | Codex CLI, Cursor, Copilot, Gemini CLI, Windsurf, Cline, Roo, Kilo, Continue, Aider, OpenHands, Amp, Zed, Junie, Amazon Q, Kiro, Trae, Qoder, Lingma, CodeGeeX, Comate, CodeBuddy | `AGENTS.md` first, then each host's own file |
-| Custom instructions | ChatGPT, Claude.ai, Gemini, Grok, Copilot, Perplexity, Le Chat, DeepSeek, Doubao, Kimi, Qwen, ERNIE, Yuanbao, Zhipu, Spark, MiniMax | The condensed prompt |
-| Self-hosted agents | LangChain, LlamaIndex, CrewAI, AutoGen, Dify, Coze, n8n | First block of the system prompt + tool notes |
-
-See [references/host-adapters.md](references/host-adapters.md) for the full matrix and the exact rule-file name per host.
-
-The paste-ready prompts in that file are the most fragile form of this skill: one edited word and the rules silently change. Each block carries `<!-- RBB:PROMPT:BEGIN id=… -->` anchors and its SHA-256 is registered in [prompt-digests.json](prompt-digests.json). After pasting one into a host, save the text and run `python scripts/prompt_digest.py --check saved.txt` — it prints `MATCH id=… version=…`, or `NO MATCH` when the copy has drifted. `--verify` keeps the registry and the markdown from diverging, so a v1.2.0 prompt is always identifiable as v1.2.0.
+Four install shapes (details, per-host rule-file names and paste blocks: [references/host-adapters.md](references/host-adapters.md)): skill directory (Claude / Agent Skills hosts), repo rule file (`AGENTS.md` or host file), custom instructions (chat AIs), self-hosted system prompt. Paste blocks carry `RBB:PROMPT:BEGIN` anchors hashed in [prompt-digests.json](prompt-digests.json) — verify a pasted copy with `python scripts/prompt_digest.py --check saved.txt`. For lightweight chat/custom instructions without skill loading, [QUICK_PROMPT.md](QUICK_PROMPT.md) is a ~109-word standalone prompt. For unknown hosts, self-localize as below.
 
 ## Self-localization: adapt the packaging, never the rules
 
-A host may expect a different shape than this file ships in — another frontmatter schema, a single flat system prompt, a JSON tool definition, a different language, a plugin manifest, a shorter context budget. Adapt the packaging on first use; do not adapt the rules.
+Adapt packaging (frontmatter, file layout, reference paths, language, tool bindings, length), never the rules. Keep the `RBB:INVARIANTS:BEGIN..END` block verbatim (`localization.contract.json` holds its sha256) or, when translating, add `<!-- RBB:INVARIANTS:LANG: <code> -->` as its first inner line and keep rules 1..6 unmerged, unrenumbered and undeleted. Also keep: verdict order Join → Extend → Fork → Build; the `不可复用原因 / Not reusable because:` line; four-part and three-line reply forms; hard constraints (no invented facts, CONTRIBUTING before PR, no private code in public, branch first, thin adapter at a stable seam, never Join red).
 
-**Invariants — reproduce them exactly, whatever the container:** the block between
-`<!-- RBB:INVARIANTS:BEGIN -->` and `<!-- RBB:INVARIANTS:END -->` is the canonical text, and
-`localization.contract.json` stores its SHA-256. Copy that block verbatim (hash matches →
-`verbatim` mode); if the host needs another language, keep the block delimited and add
-`<!-- RBB:INVARIANTS:LANG: <code> -->` as its first inner line (hash will not match →
-`translated` mode, judged on the semantic anchors instead). Never renumber, merge or drop a rule.
-
-- The six core rules, including the code gate, the foundation check, and the `不可复用原因 / Not reusable because:` line.
-- Verdict order: Join → Extend → Fork → Build; Build only with a stated reason.
-- The four-part deliverable (found / why / what I will add / alternatives and risks).
-- The quick-lane three-line form (`Reused` / `Change` / `Risk`) whenever the quick lane is used.
-- The hard constraints, especially: never invent repos, stars or licenses; never PR without reading CONTRIBUTING; never paste private code in public; branch first and never push to the default branch; integrate through a stable seam behind one thin adapter; never Join a red-modifiability repo.
-
-**Free to change — these are formatting, not meaning:**
-
-- Frontmatter keys and order: fill whatever the host requires (`name` / `description`, `title` / `when_to_use`, `tools`, `version`), and drop keys the host rejects.
-- File layout and names: one flat prompt, `rules/reuse.md`, a plugin manifest entry, or a memory block. Merge or split `references/` as the host's loading model requires.
-- How references resolve: rewrite relative paths to the host's own resource syntax, or inline the referenced sections when the host cannot open files.
-- Language: translate into the host's working language while keeping the gate sentence in both languages, so a bilingual user still recognises it.
-- Tool bindings: `gh` CLI ↔ the host's GitHub tool/MCP ↔ plain `web_search`; state which one this host actually has.
-- Compression: condensed, full, or sectioned — but never below the invariants.
-
-**Procedure, once per host:**
-
-1. **Detect** — read the host's own docs, or two of its existing skills, and list its conventions: frontmatter fields, file layout, how resources are loaded, context budget, available tools, output language.
-2. **Map** — write a short table: this skill's shape → this host's shape, one row per element you will touch.
-3. **Rewrite** — emit the localized copy. Keep the original untouched if the host allows side-by-side files, so the user can diff.
-4. **Verify** — run `python scripts/verify_localized.py <localized-copy>`. It must print `PASS`.
-   If it fails, fix the copy and run it again; if an item genuinely cannot survive (no file access,
-   no tools), mark it explicitly as `unsupported on this host` in the declaration and follow the
-   degradation table in host-adapters — never delete it silently. The checker is outside the model
-   on purpose: your own claim that you kept the rules is not evidence.
-5. **Declare** — the last non-empty line of the file, outside any code fence (a trailing copyright or
-   generation-time footer is tolerated), and the last line of your reply, must be:
+Procedure: (1) Detect host conventions; (2) Map skill parts to host files; (3) Write the localized copy (leave original intact for diff); (4) Run `python scripts/verify_localized.py <localized-copy>` until `PASS` — if something genuinely cannot fit, mark it `unsupported` in the declaration, never delete it silently; (5) End the file and your reply with this exact line outside code fences (ask before shipping any forced semantic change):
 
 ```
 localized: host=<name> | kept=<invariants reproduced> | changed=<packaging> | unsupported=<items + reason, or none>
 ```
-
-Without that line, and without a `PASS`, the copy is not finished — and it is not "the same skill".
-
-Localization is a last-mile packaging step, not permission to rewrite the procedure. If a host's conventions force a real semantic change, say so and ask — do not ship a quietly weakened version.
 
 ## Worked examples
 

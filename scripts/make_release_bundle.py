@@ -2,7 +2,8 @@
 """为下游 vendor 与静态站打一份可校验的发布包。
 
 产物（放在 --out-dir）：
-  reuse-before-build-v<version>.zip       git archive 出的 **tag 快照**，带固定前缀
+  reuse-before-build-v<version>.zip       **精简技能安装包**（编译器 skill_dir 运行产物 + 说明），可直接拖进 skills 目录
+                                           （完整源码请用 GitHub Release 自带的 Source code 压缩包，不再把 evals/tests 塞进技能包）
   reuse-before-build-dist-v<version>.zip  编译器产出的全量 dist/（54 宿主 + manifest.json）
   manifest.json                           编译器产出的宿主产物索引（供静态站从 Release 读取）
   integration-seam.md                     接入口与薄适配层指南，供 vendor 直接读
@@ -11,7 +12,7 @@
 安全约束：
   - `--version` 必须与 SKILL.md 的 `version` 一致；
   - `v<version>` tag 必须存在，且必须指向当前 HEAD；
-  - 工作区必须干净（`git status --porcelain --untracked-files=no` 为空；未跟踪的本地缓存不影响 tag 快照）；
+  - 工作区必须干净（`git status --porcelain --untracked-files=no` 为空；未跟踪的本地缓存不影响打包内容）；
   - 目标产物已存在时拒绝覆盖，和 repo_scan 的输出策略一致。
 
 用法：
@@ -22,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 import shutil
 import subprocess
@@ -30,7 +30,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-__version__ = "1.3.14"
+__version__ = "1.3.15"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -139,6 +139,74 @@ def _compile_dist_files() -> dict[str, bytes]:
     return normalized
 
 
+_SKILL_ZIP_README = """# reuse-before-build (runtime skill package)
+
+Version {version} · MIT · Minimal skill bundle for Agent Skills hosts (no evals, tests or dev servers inside).
+
+## Install
+
+Drop this whole folder (`reuse-before-build-{version}/`) into your host's skills directory and rename it to `reuse-before-build` (or keep it next to other skill folders per your host's convention):
+
+- Claude / generic skills: `~/.claude/skills/reuse-before-build/` (or `~/.agents/skills/reuse-before-build/`)
+- DeepSeek Harness (`dsh`): `~/.dsh/skills/reuse-before-build/`
+
+## What is inside
+
+- `SKILL.md` — canonical skill rules (injected when the skill triggers).
+- `QUICK_PROMPT.md` — ~109-word / 137-token standalone prompt: paste into chat custom instructions if your host does not load skills or is a small model.
+- `references/` — progressive-disclosure references loaded on demand (Chinese guide, scoring, triage, contribution, seam, examples, host adapters).
+- `scripts/` — optional local helpers: `repo_scan.py`, `prompt_digest.py`, `verify_localized.py`.
+- `localization.contract.json`, `prompt-digests.json` — machine-readable invariants and prompt hashes.
+
+Full documentation, all 54 host rule files and experiment history: https://github.com/1-dcjiang/reuse-before-build
+"""
+
+
+def _skill_package_files(version: str) -> dict[str, bytes]:
+    """Return runtime skill files (relative to package root) built by the skill_dir compiler."""
+    from compiler.canonical import load_canonical
+    from compiler.compile import compile_host
+
+    sources = load_canonical(ROOT)
+    host = next(
+        (h for h in sources.registry["hosts"] if h.get("variant") == "skill_dir" and h.get("slug") == "agent-skills"),
+        None,
+    )
+    if host is None:
+        raise ValueError("hosts.registry.json 缺少 agent-skills skill_dir 宿主")
+    compiled = compile_host(host, sources)
+    if compiled.error or not compiled.files:
+        raise ValueError(f"skill_dir 编译失败：{compiled.error}")
+
+    files: dict[str, bytes] = {}
+    marker = "skill/"
+    for rel, raw in sorted(compiled.files.items()):
+        norm = _normalize_zip_rel(rel)
+        if marker not in norm:
+            raise ValueError(f"skill_dir 产物路径异常：{rel!r}")
+        inner = norm.split(marker, 1)[1]
+        files[_normalize_zip_rel(inner)] = raw
+    if "SKILL.md" not in files:
+        raise ValueError("skill_dir 产物缺少 SKILL.md")
+    files["README.md"] = _SKILL_ZIP_README.format(version=version).encode("utf-8")
+    return files
+
+
+def _write_skill_archive(version: str, dest: Path) -> Path:
+    files = _skill_package_files(version)
+    prefix = f"reuse-before-build-{version}/"
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for inner_rel, raw in sorted(files.items()):
+            info = zipfile.ZipInfo(filename=prefix + inner_rel, date_time=ZIP_FIXED_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+    if not dest.is_file():
+        raise ValueError(f"未能写出技能安装包 {dest}")
+    return dest
+
+
 def _write_dist_assets(version: str, out_dir: Path, files: dict[str, bytes]) -> tuple[Path, Path]:
     out_dir = Path(out_dir).resolve()
     dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
@@ -180,8 +248,7 @@ def build_dist_assets(version: str, out_dir: Path) -> tuple[Path, Path]:
 
 def build(version: str, out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir).resolve()
-    tag = ensure_release_policy(version)
-    prefix = f"reuse-before-build-{version}/"
+    ensure_release_policy(version)
     archive = out_dir / f"reuse-before-build-v{version}.zip"
     dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
     manifest_file = out_dir / "manifest.json"
@@ -198,23 +265,7 @@ def build(version: str, out_dir: Path) -> list[Path]:
     compiled_files = _compile_dist_files()
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "archive",
-            "--format=zip",
-            f"--prefix={prefix}",
-            "-o",
-            str(archive),
-            tag,
-        ],
-        env={**os.environ, "TZ": "UTC"},
-        check=True,
-    )
-    if not archive.is_file():
-        raise ValueError(f"git archive 没有写出 {archive}")
+    _write_skill_archive(version, archive)
 
     _write_dist_assets(version, out_dir, compiled_files)
     shutil.copyfile(seam_src, doc)
@@ -245,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[error] {exc}", file=sys.stderr)
         return 2
     except subprocess.CalledProcessError as exc:
-        print(f"git archive 失败：{exc}", file=sys.stderr)
+        print(f"打包命令失败：{exc}", file=sys.stderr)
         return 1
     except OSError as exc:
         print(f"写发布包失败：{exc}", file=sys.stderr)

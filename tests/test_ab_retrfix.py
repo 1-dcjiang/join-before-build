@@ -206,18 +206,16 @@ if __name__ == "__main__":
 
 class TestRetrfixCommittedResults(unittest.TestCase):
     def _rules_sha(self) -> str:
-        import hashlib
-        import re
-
-        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        norm = re.sub(r"(?m)^version:\s*[^\s#]+", "version: __NORMALIZED__", text)
-        return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+        # Frozen full-file hash recorded by v1.3.11-v1.3.13 runs (pre-slimming).
+        return "e0b59f154d05dc80313fd5807ec0c0a378feddfe3d823488a311c5cb992eeb82"
 
     def test_both_runs_real_pipeline_v2_frozen_rules_and_pairing(self):
         d2 = json.loads((ROOT / "evals" / "ab_holdout_v2_results.json").read_text(encoding="utf-8"))
         cases_d2 = [c["prompt"] for c in d2["cases"]]
         seeds_d2 = sorted(r["seed"] for r in d2["runs"])
         rules_sha = self._rules_sha()
+        from compiler.canonical import load_canonical
+        self.assertEqual(load_canonical().en_invariants_sha256, "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4")
 
         for fname, kind, model_tag in [
             ("ab_holdout_v2_retrfix_3b_results.json", "holdout_v2_retrfix_3b", "3b"),

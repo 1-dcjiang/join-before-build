@@ -98,6 +98,73 @@ class TestReleaseBundlePolicy(unittest.TestCase):
 class TestReleaseBundleSnapshot(unittest.TestCase):
     """只在 v<SKILL version> 指向当前 HEAD 时跑；普通 PR 没有这个 tag。"""
 
+    def _assert_lean_skill_zip(self, zf: zipfile.ZipFile, version: str) -> None:
+        prefix = f"reuse-before-build-{version}/"
+        names = zf.namelist()
+        self.assertTrue(names)
+        self.assertTrue(all(n.startswith(prefix) for n in names))
+        self.assertTrue(all(not n.endswith("/") for n in names))
+        inners = {n[len(prefix):] for n in names}
+        # Required runtime files
+        for required in (
+            "SKILL.md",
+            "QUICK_PROMPT.md",
+            "LICENSE",
+            "README.md",
+            "localization.contract.json",
+            "prompt-digests.json",
+            "references/host-adapters.md",
+            "scripts/verify_localized.py",
+        ):
+            self.assertIn(required, inners)
+        # Dev-only directories / files must never ship in the end-user skill bundle
+        forbidden_top = {"evals", "tests", "server", "web", "workshop", "compiler", "scripts/ab_eval.py", "index.html", "CHANGELOG.md"}
+        for inner in inners:
+            top = inner.split("/", 1)[0]
+            self.assertNotIn(top, forbidden_top, f"bloated entry in skill zip: {inner}")
+        total_uncompressed = sum(i.file_size for i in zf.infolist())
+        self.assertLess(total_uncompressed, 400 * 1024, f"skill zip too large: {total_uncompressed} bytes")
+        skill = zf.read(prefix + "SKILL.md").decode("utf-8")
+        self.assertIn(f"version: {version}", skill)
+
+    def test_skill_package_is_lean_self_contained_and_matches_compiler(self):
+        version = bundle.read_version()
+        tmp = Path(tempfile.mkdtemp(prefix="rbb_skill_pkg_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        zip_path = tmp / f"reuse-before-build-v{version}.zip"
+        bundle._write_skill_archive(version, zip_path)
+
+        with zipfile.ZipFile(zip_path) as zf:
+            self._assert_lean_skill_zip(zf, version)
+            zf.extractall(tmp / "extracted")
+
+        # Byte-for-byte parity with the compiled agent-skills skill/ output
+        from compiler.canonical import load_canonical
+        from compiler.compile import compile_host
+
+        sources = load_canonical(ROOT)
+        host = next(h for h in sources.registry["hosts"] if h.get("slug") == "agent-skills")
+        compiled = compile_host(host, sources)
+        files = bundle._skill_package_files(version)
+        for rel, raw in compiled.files.items():
+            inner = rel.split("skill/", 1)[1]
+            self.assertEqual(files[inner], raw, f"drift from compiled skill_dir for {inner}")
+
+        # Bundled verify_localized.py --canonical passes on extracted SKILL.md (self-contained runtime)
+        root_dir = tmp / "extracted" / f"reuse-before-build-{version}"
+        proc = subprocess.run(
+            [sys.executable, str(root_dir / "scripts" / "verify_localized.py"), str(root_dir / "SKILL.md"), "--canonical"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+        # Bundled prompt_digest.py --verify passes inside the skill package
+        proc2 = subprocess.run(
+            [sys.executable, str(root_dir / "scripts" / "prompt_digest.py"), "--verify"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, cwd=str(root_dir),
+        )
+        self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
+
     def test_zip_is_tag_snapshot_and_sums_match(self):
         version = bundle.read_version()
         tag_ref = f"refs/tags/v{version}^{{commit}}"
@@ -127,11 +194,7 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
         self.assertEqual(doc.read_bytes(), (ROOT / "references" / "integration-seam.md").read_bytes())
 
         with zipfile.ZipFile(archive) as zf:
-            names = zf.namelist()
-            self.assertTrue(names)
-            self.assertTrue(all(n.startswith(f"reuse-before-build-{version}/") for n in names))
-            skill = zf.read(f"reuse-before-build-{version}/SKILL.md").decode("utf-8")
-            self.assertIn(f"version: {version}", skill)
+            self._assert_lean_skill_zip(zf, version)
 
         lines = sums.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 4)

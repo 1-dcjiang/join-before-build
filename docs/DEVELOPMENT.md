@@ -50,7 +50,7 @@ python scripts/full_verify.py
 ## Vendored release assets
 Each tag publishes a verifiable bundle for downstream vendors:
 
-- `reuse-before-build-v<version>.zip` — a clean `git archive` snapshot of the tag.
+- `reuse-before-build-v<version>.zip` — lean end-user runtime skill bundle (compiled `skill_dir` files + `QUICK_PROMPT.md` + `LICENSE` + short `README.md`, <400 KB uncompressed; no `evals/`, tests or servers. For full source use GitHub's built-in *Source code* archives).
 - `reuse-before-build-dist-v<version>.zip` — the compiled full `dist/` bundle (54 host outputs + `manifest.json`).
 - `manifest.json` — compiled host artifact index (for static web / downstream consumers).
 - `integration-seam.md` — the stable-entrypoint / thin-adapter guide.
@@ -75,7 +75,7 @@ The builder refuses to run unless `--version` matches `SKILL.md`, `v<version>` e
 Four placements — pick by host. Exact platform list, rule-file names and character budgets are in [`references/host-adapters.md`](references/host-adapters.md).
 
 **① Skill directory** (Claude / any Agent Skills host / DeepSeek Harness)
-Drop the whole folder into the skills directory. `SKILL.md` frontmatter is read automatically; `references/` loads on demand. In DSH: `~/.dsh/skills/reuse-before-build/` (user), `<repo>/.dsh/skills/` (project, root = nearest `.git` ancestor), or `~/.agents/skills/` (shared with Codex). DSH discovers only one level — keep the folder bundle, don't flatten to `reuse-before-build.md` — and renders at most 500 characters of `description` into the catalog, which is why this skill's description is kept to 488.
+Drop the lean skill folder (extracted from the Release `reuse-before-build-v<version>.zip` or `dist/agent-skills/skill/`, not the whole dev repo) into the skills directory. `SKILL.md` frontmatter is read automatically; `references/` loads on demand. In DSH: `~/.dsh/skills/reuse-before-build/` (user), `<repo>/.dsh/skills/` (project, root = nearest `.git` ancestor), or `~/.agents/skills/` (shared with Codex). DSH discovers only one level — keep the folder bundle, don't flatten to `reuse-before-build.md` — and renders at most 500 characters of `description` into the catalog, which is why this skill's description is kept to 217.
 
 **② Repo rule file** (coding agents)
 Put the full compiled host file from `dist/<host>/` (generated via `python -m compiler.compile`, or copied/downloaded from `web/index.html`) into `AGENTS.md` at the repo root — the cross-tool standard (note: the `strict-gate` / `严格版` block in `references/host-adapters.md` is an addendum only, not the full ruleset). Claude Code uses `CLAUDE.md`, Copilot `.github/copilot-instructions.md`, Cursor `.cursor/rules/*.mdc`, Windsurf `.windsurf/rules/*.md`, Cline `.clinerules/`, Kiro `.kiro/steering/*.md`.

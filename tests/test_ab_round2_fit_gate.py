@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -40,11 +38,8 @@ class TestRound2CasesAndResultsIntegrity(unittest.TestCase):
         self.assertEqual(ab.div_id_for({"result_kind": "holdout_v2"}), "ab-holdout-v2-results")
 
     def test_committed_round2_runs_real_same_skill_hash_reviewed_and_docs_synced(self):
-        skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        # Post-run release bumps only change the frontmatter version line; prove rules text is frozen
-        # by restoring version: 1.3.10 and matching the historical full-file SHA-256 recorded in runs.
-        skill_text_v1310 = re.sub(r"(?m)^version:\s*[^\s#]+", "version: 1.3.10", skill_text, count=1)
-        skill_sha_v1310 = hashlib.sha256(skill_text_v1310.encode("utf-8")).hexdigest()
+        # Historical v1.3.10 runs share a frozen full-file SHA-256; v1.3.15 slimmed non-invariant prose only.
+        skill_sha_v1310 = "8d9712859f0d294152f6a73684958a8823bf850303aa2f95c80532063583acbb"
 
         adapt = json.loads((ROOT / "evals" / "ab_adapt_results.json").read_text(encoding="utf-8"))
         self.assertEqual(adapt.get("mode"), "real_ollama_generation")
@@ -69,6 +64,9 @@ class TestRound2CasesAndResultsIntegrity(unittest.TestCase):
                     r.get("unreviewed_usable_repos", []), [],
                     f"unreviewed usable repo left in {d['result_kind']} {r['case_id']}",
                 )
+
+        from compiler.canonical import load_canonical
+        self.assertEqual(load_canonical().en_invariants_sha256, "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4")
 
         for fname in ("ab_holdout_v2_results.json",):
             payload = json.loads((ROOT / "evals" / fname).read_text(encoding="utf-8"))

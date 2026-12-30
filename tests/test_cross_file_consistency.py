@@ -138,12 +138,12 @@ class TestFoundationCheck(unittest.TestCase):
 
 
 class TestDocNumbers(unittest.TestCase):
-    """散文里的数字必须与契约同步：规则 6 条、全局锚点 9 项、测试 105。
+    """散文里的数字必须与契约同步：规则 6 条、全局锚点 9 项、测试总数与 README 同步。
     1.2.15 加规则 6 时 README / host-adapters 的散文漏改过，这里锁住防再漂移。"""
 
     def test_readme_test_count_is_current(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("**337 tests**", readme)
+        self.assertIn("**343 tests**", readme)
         self.assertNotIn("**105 tests**", readme)
         self.assertNotIn("**95 tests**", readme)
 

@@ -46,6 +46,7 @@
     .ab-table-cases th, .ab-table-cases td:not(:first-child) { white-space: nowrap; }
     .ab-table-cases td:first-child { min-width: 150px; }
     .ab-note { font-size: 12.5px; color: var(--muted); margin: 8px 0; }
+    .ab-note a { color: var(--sky); text-decoration: none; }
     .foot { margin-top: 22px; font-size: 13px; color: var(--muted); }
     code { background: #0f172a; border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; font-family: ui-monospace, Consolas, monospace; color: var(--sky); }
     @media (max-width: 640px) { h1 { font-size: 23px; } body { padding: 24px 14px; } .cta-btn { width: 100%; justify-content: center; } .ab-section, .example-box { padding: 14px 14px; } }
@@ -81,7 +82,7 @@
       <a class="card" href="web/index.html">
         <h2>54 个 AI 工具的选型与安装 →</h2>
         <p>搜一下你正在用的 AI 工具（Claude、Cursor、Codex、ChatGPT 等），直接复制安装命令或下载离线 .zip 包。</p>
-      </a>
+    </a>
       <div class="card">
         <h2><a class="card-link" href="web/workshop.html">多工作台 Studio（附加工具）→</a><span class="tag tag-sub">附加</span></h2>
         <p>如果你明确要自己产出新技能、小网页、插件或自动化工作流，再用这组编辑器生成和微调。</p>
@@ -92,6 +93,7 @@
         <p>并排查看同一份规则在不同 AI 工具里的包装差异，确认核心规则完全一致。</p>
       </a>
     </nav>
+    <p class="ab-note">v1.3.15 起安装包瘦身：Release 的 <a href="https://github.com/1-dcjiang/reuse-before-build/releases/latest">reuse-before-build-v&lt;版本&gt;.zip</a> 只含技能运行文件（完整规则注入实测 4,468 token，description 压到 217 字符），解压后直接放进 skills 目录，不再拖入整个开发仓库。提示词框较小的聊天模型可直接粘贴 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/QUICK_PROMPT.md">QUICK_PROMPT.md</a>（109 词，约 137 token）。</p>
 
     <section class="ab-section" aria-label="装与不装对照测试">
       <h2>装这个技能 vs 不装：有没有真的少造轮子？</h2>
