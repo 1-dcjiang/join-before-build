@@ -93,6 +93,10 @@ AB_HOLDOUT_V2_RETRFIX_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:END -->"
 AB_HOLDOUT_V2_RETRFIX_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:END -->"
+AB_HOLDOUT_V2_RETRFIX2_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX2_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:END -->"
+AB_HOLDOUT_V2_RETRFIX2_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX2_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:END -->"
 
 RESULT_KIND_INFO: dict[str, dict[str, str]] = {
     "adapt": {
@@ -139,6 +143,24 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
         "div": "ab-holdout-v2-retrfix-7b-results",
         "title": "# 检索与度量层修正后的同题验证（qwen2.5:7b，规则正文冻结）",
         "note": "本组复用实验 D-2 的 12 道题（已用于多轮诊断，属于诊断/验证集复测而非全新样本外留出集），与 qwen2.5:3b 修正验证组在同一干净提交上运行，SKILL.md 规则正文逐字节未变，seed 配对、temperature、num_predict 与 num_ctx 与 7B 规模对照组相同。检索与度量层改动同 holdout_v2_retrfix_3b 说明。",
+    },
+    "holdout_v2_retrfix2_3b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX2_3B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX2_3B_END,
+        "report": "ab_holdout_v2_retrfix2_3b_report.md",
+        "json": "ab_holdout_v2_retrfix2_3b_results.json",
+        "div": "ab-holdout-v2-retrfix2-3b-results",
+        "title": "# 检索守卫 v2.1 复测（qwen2.5:3b，规则正文冻结）",
+        "note": "本组在实验 D-4（holdout_v2_retrfix_3b）基础上仅修两个工具侧问题：① 混合中英文查询已含至少 2 个有效英文词时不再因中文译词不足被误拒（修复 D-4 书签题被误拒）；② 拒查报错与 0 候选结果明确指示模型立即自行换英文重试、不要向用户索要关键词。规则正文逐字节未变，题集仍是 D-2 的 12 题（诊断集复测，非全新样本外），seed 配对与采样参数与 D-4 一致。",
+    },
+    "holdout_v2_retrfix2_7b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX2_7B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX2_7B_END,
+        "report": "ab_holdout_v2_retrfix2_7b_report.md",
+        "json": "ab_holdout_v2_retrfix2_7b_results.json",
+        "div": "ab-holdout-v2-retrfix2-7b-results",
+        "title": "# 检索守卫 v2.1 复测（qwen2.5:7b，规则正文冻结）",
+        "note": "本组与 holdout_v2_retrfix2_3b 在同一干净提交上运行，工具侧改动与 3B 组相同，规则正文逐字节未变；题集为 D-2 的 12 题（诊断集复测，非全新样本外），seed 配对与采样参数与 D-4 / D-3 一致。",
     },
 }
 
@@ -638,20 +660,30 @@ def run_rbb_candidates_tool(
     if _CJK_RE.search(raw):
         raw_ascii = {t.lower() for t in _RAW_ASCII_TOKEN_RE.findall(raw)}
         translated_terms = [t for t in filtered_terms if t.lower() not in raw_ascii]
-        if len(translated_terms) < 2:
+        # v2.1: accept queries that ALREADY contain >=2 solid English words even if Chinese parts don't translate;
+        # still reject raw Chinese / single generic ASCII token / filename+port fragments ('hosts txt 22').
+        ascii_kw = [
+            t for t in filtered_terms
+            if t.lower() in raw_ascii and len(t) >= 3 and any(c.isalpha() for c in t) and t.lower() != "txt"
+        ]
+        if len(translated_terms) >= 2:
+            translated_set = {t.lower() for t in translated_terms}
+            terms = translated_terms + [t for t in filtered_terms if t.lower() not in translated_set]
+        elif len(ascii_kw) >= 2:
+            ascii_set = {t.lower() for t in ascii_kw}
+            terms = ascii_kw + [t for t in filtered_terms if t.lower() not in ascii_set]
+        else:
             q_bad = " ".join(terms[:3]).strip()
             return {
                 "query": raw,
                 "expanded_query": q_bad,
                 "candidates": [],
                 "error": (
-                    "unexpanded_chinese_query: retry rbb_candidates with 2-4 concise English technical "
-                    "keywords (for example 'tcp port check' or 'png alpha white'); raw Chinese phrases "
-                    "and single generic words are not searched"
+                    "unexpanded_chinese_query: YOUR NEXT STEP: call rbb_candidates again immediately "
+                    "with 2-4 concise English technical keywords (for example 'tcp port check' or 'png alpha white'). "
+                    "Do NOT ask the user for keywords; retry with English yourself first, then write the runnable script."
                 ),
             }
-        translated_set = {t.lower() for t in translated_terms}
-        terms = translated_terms + [t for t in filtered_terms if t.lower() not in translated_set]
 
     q1 = " ".join((" ".join(terms[:3]) if terms else raw[:60]).split())[:100]
     q2 = ""
@@ -712,6 +744,11 @@ def run_rbb_candidates_tool(
     cands = merged[:top_limit]
 
     out = {"query": raw, "expanded_query": q1, "candidates": cands}
+    if not cands:
+        out["hint"] = (
+            "0 candidates returned: Do NOT ask the user for keywords; retry once yourself with different "
+            "English operation keywords, or state none fit and write the complete runnable script now."
+        )
     if search_cache is not None:
         search_cache[cache_key] = dict(out)
     return out
@@ -1775,6 +1812,8 @@ def main(argv: list[str] | None = None) -> int:
         config["max_tool_turns"] = args.max_tool_turns
     if args.result_kind in ("holdout_v2_retrfix_3b", "holdout_v2_retrfix_7b"):
         config["retrieval_pipeline"] = "v2_english_guard_coverage25"
+    elif args.result_kind in ("holdout_v2_retrfix2_3b", "holdout_v2_retrfix2_7b"):
+        config["retrieval_pipeline"] = "v2_1_english_guard_coverage25"
     if not args.mock:
         if "skill" in arms_list:
             config["skill_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, skill_extra, args.num_ctx)
