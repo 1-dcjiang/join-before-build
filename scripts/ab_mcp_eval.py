@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -33,7 +34,7 @@ if str(ROOT) not in sys.path:
 
 from scripts import ab_eval  # noqa: E402
 
-__version__ = "1.3.15"
+__version__ = "1.3.16"
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 DEFAULT_MCP_TOOLS = ("rbb_candidates", "rbb_verdict", "rbb_audit")
@@ -68,7 +69,24 @@ class McpStdioClient:
         )
         self._id = 0
         self._closed = False
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._wlock = threading.Lock()
+        self._reader = threading.Thread(target=self._pump_stdout, daemon=True)
+        self._reader.start()
         self.initialize()
+
+    def _pump_stdout(self) -> None:
+        out = self.proc.stdout
+        if out is None:
+            self._lines.put(None)
+            return
+        try:
+            for line in out:
+                self._lines.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._lines.put(None)
 
     def _next_id(self) -> int:
         self._id += 1
@@ -77,8 +95,9 @@ class McpStdioClient:
     def _send(self, payload: dict[str, Any]) -> None:
         if self.proc.stdin is None:
             raise RuntimeError("MCP stdin closed")
-        self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        self.proc.stdin.flush()
+        with self._wlock:
+            self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            self.proc.stdin.flush()
 
     def _request(self, method: str, params: dict[str, Any] | None = None, timeout_s: int = 180) -> dict[str, Any]:
         req_id = self._next_id()
@@ -87,11 +106,15 @@ class McpStdioClient:
             payload["params"] = params
         self._send(payload)
         deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            if self.proc.stdout is None:
-                raise RuntimeError("MCP stdout closed")
-            line = self.proc.stdout.readline()
-            if not line:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"MCP request {method} timed out after {timeout_s}s")
+            try:
+                line = self._lines.get(timeout=remaining)
+            except queue.Empty as exc:
+                raise TimeoutError(f"MCP request {method} timed out after {timeout_s}s") from exc
+            if line is None:
                 raise RuntimeError(f"MCP server exited unexpectedly (rc={self.proc.poll()})")
             line = line.strip()
             if not line:
@@ -102,7 +125,6 @@ class McpStdioClient:
             if "error" in data:
                 raise RuntimeError(f"MCP error for {method}: {data['error']}")
             return data.get("result") or {}
-        raise TimeoutError(f"MCP request {method} timed out after {timeout_s}s")
 
     def initialize(self) -> dict[str, Any]:
         result = self._request(
@@ -201,8 +223,8 @@ def post_chat_completions(
     api_key: str,
     payload: dict[str, Any],
     *,
-    timeout_s: int = 300,
-    max_retries: int = 4,
+    timeout_s: int = 150,
+    max_retries: int = 5,
 ) -> tuple[dict[str, Any], int]:
     url = base_url.rstrip("/") + "/chat/completions"
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -226,9 +248,10 @@ def post_chat_completions(
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_err = f"{type(exc).__name__}: {exc}"
         retries += 1
+        print(f"[http retry {retries}/{max_retries}] {last_err[:160]}", flush=True)
         if retries > max_retries:
             raise RuntimeError(f"chat/completions failed after {max_retries} retries: {last_err}")
-        time.sleep(min(60, 5 * (2 ** (retries - 1))))
+        time.sleep(min(45, 3 * (2 ** (retries - 1))))
 
 
 def call_openai_mcp(

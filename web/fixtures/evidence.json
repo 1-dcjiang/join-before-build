@@ -1,19 +1,19 @@
 {
   "version": 1,
-  "generated_at": "2026-12-30T11:49:07Z",
+  "generated_at": "2026-12-30T12:56:17Z",
   "sample": false,
-  "generator": "build_evidence.py@1.3.15",
+  "generator": "build_evidence.py@1.3.16",
   "repo": {
-    "tag": "v1.3.15",
-    "commit": "f160e2f1fb6ea4d77f8077dbcaa4b9b7461c294d",
-    "version": "1.3.15",
+    "tag": "v1.3.16",
+    "commit": "b7d572e727a1800451b9a2d980acc6038cdb9e87",
+    "version": "1.3.16",
     "version_consistency": {
       "status": "pass",
       "sources": {
-        "skill": "1.3.15",
-        "scripts": "1.3.15",
-        "readme": "1.3.15",
-        "changelog": "1.3.15"
+        "skill": "1.3.16",
+        "scripts": "1.3.16",
+        "readme": "1.3.16",
+        "changelog": "1.3.16"
       }
     }
   },
@@ -25,7 +25,7 @@
       "status": "pass",
       "exit_code": 0,
       "summary": "PASS  SKILL.md  invariant-block=verbatim  rules=[1, 2, 3, 4, 5, 6]/6  anchors=9/9  (reference copy)",
-      "ran_at": "2026-12-30T11:48:29Z",
+      "ran_at": "2026-12-30T12:55:34Z",
       "details": {
         "mode": "verbatim",
         "canonical_sha256": "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4",
@@ -39,7 +39,7 @@
       "status": "pass",
       "exit_code": 0,
       "summary": "4/4 段一致",
-      "ran_at": "2026-12-30T11:48:29Z",
+      "ran_at": "2026-12-30T12:55:34Z",
       "details": {
         "checked": 4,
         "matched": 4
@@ -51,8 +51,8 @@
       "command": "python -m pytest -q tests",
       "status": "pass",
       "exit_code": 0,
-      "summary": "342 passed, 1 skipped, 363 subtests passed in 36.95s",
-      "ran_at": "2026-12-30T11:49:07Z",
+      "summary": "345 passed, 1 skipped, 363 subtests passed in 42.27s",
+      "ran_at": "2026-12-30T12:56:17Z",
       "details": {
         "python": "3.12.16",
         "os": "win32"
@@ -64,10 +64,10 @@
       "command": "sha256sum -c SHA256SUMS",
       "status": "unverified",
       "exit_code": null,
-      "summary": "本地未提供 v1.3.15 发布包目录，标为 unverified",
+      "summary": "本地未提供 v1.3.16 发布包目录，标为 unverified",
       "ran_at": null,
       "details": {
-        "tag": "v1.3.15",
+        "tag": "v1.3.16",
         "sums_match": null
       }
     },
@@ -77,14 +77,14 @@
       "command": "python scripts/build_evidence.py --check-versions",
       "status": "pass",
       "exit_code": 0,
-      "summary": "1.3.15 × 4 处一致",
-      "ran_at": "2026-12-30T11:48:29Z",
+      "summary": "1.3.16 × 4 处一致",
+      "ran_at": "2026-12-30T12:55:34Z",
       "details": {
         "sources": {
-          "skill": "1.3.15",
-          "scripts": "1.3.15",
-          "readme": "1.3.15",
-          "changelog": "1.3.15"
+          "skill": "1.3.16",
+          "scripts": "1.3.16",
+          "readme": "1.3.16",
+          "changelog": "1.3.16"
         }
       }
     }

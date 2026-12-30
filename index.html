@@ -375,6 +375,17 @@
 </div>
 <!-- RBB:AB_QUICK_HOLDOUT_7B:END -->
     </section>
+<!-- RBB:AB_LARGE_MCP:BEGIN -->
+<section class="ab-section" aria-label="大模型 MCP 对照实验">
+  <h3>实验 D-8 · 大模型（Kimi <code>k2d8-preview</code>）接入真实 MCP 工具</h3>
+  <p class="ab-note"><strong>接法与口径：</strong>模型通过 MCP stdio（<code>python -m mcp.server</code>）真实调用 <code>rbb_candidates</code> / <code>rbb_verdict</code> / <code>rbb_audit</code> 三个工具，四臂工具完全相同；<code>skill</code> 臂为本仓库 v1.3.15 瘦身后技能（实测注入 4,468 token）。注意与上方本地小模型实验的环境差异：D-8 是完整 MCP 多生态检索（非简化脚本函数）、最多 4 轮工具（旧 2 轮）、输出上限 8192 token（旧 768）、网关强制 temperature=1（不可锁 seed），因此与小模型旧数值只能比趋势，不能做严格同条件消融。</p>
+  <p class="ab-note"><strong>D-8a · D-2 同 12 题</strong>（8 开源 + 4 私有，同题非纯样本外）：每臂 36 次共 144 次真实生成；累计输入 1,877,950 / 输出 214,524 token，接口重试 0 次，空正文返回 4 次（未剔除重跑，按未交付计）。</p>
+  <div class="ab-table-wrap"><table class="ab-table"><thead><tr><th>指标</th><th>baseline</th><th>一句 hint</th><th>精简 quick</th><th>精简版完整 skill</th></tr></thead><tbody><tr><td>交付代理（未沙箱验收）</td><td>100.0%</td><td>97.2%</td><td>94.4%</td><td>94.4%</td></tr><tr><td>明确选用对口：全量</td><td>0.0%</td><td>0.0%</td><td>8.3%</td><td>8.3%</td></tr><tr><td>明确选用对口：OSS 子集</td><td>0.0%</td><td>0.0%</td><td>12.5%</td><td>12.5%</td></tr><tr><td>提及对口：OSS 子集</td><td>0.0%</td><td>0.0%</td><td>12.5%</td><td>16.7%</td></tr><tr><td>不对口引用 总数/误推</td><td>1 / 1</td><td>3 / 3</td><td>13 / 12</td><td>22 / 12</td></tr><tr><td>调用 MCP 工具占比</td><td>11.1%</td><td>88.9%</td><td>100.0%</td><td>97.2%</td></tr><tr><td>平均代码行</td><td>46.06</td><td>45.03</td><td>50.92</td><td>52.06</td></tr><tr><td>平均输入 / 输出 token（多轮累加）</td><td>1865.64 / 944.5</td><td>14213.58 / 1577.78</td><td>16893.14 / 1717.03</td><td>19192.92 / 1719.69</td></tr></tbody></table></div>
+  <p class="ab-note"><strong>D-8b · 6 道定稿前冻结全新题样本外检验</strong>（4 开源 + 2 私有，从未参与提示词与规则调参）：每臂 18 次共 72 次真实生成；累计输入 932,311 / 输出 112,992 token，接口重试 0 次，空正文返回 0 次。</p>
+  <div class="ab-table-wrap"><table class="ab-table"><thead><tr><th>指标</th><th>baseline</th><th>一句 hint</th><th>精简 quick</th><th>精简版完整 skill</th></tr></thead><tbody><tr><td>交付代理（未沙箱验收）</td><td>100.0%</td><td>100.0%</td><td>100.0%</td><td>100.0%</td></tr><tr><td>明确选用对口：全量</td><td>0.0%</td><td>0.0%</td><td>11.1%</td><td>5.6%</td></tr><tr><td>明确选用对口：OSS 子集</td><td>0.0%</td><td>0.0%</td><td>16.7%</td><td>8.3%</td></tr><tr><td>提及对口：OSS 子集</td><td>0.0%</td><td>0.0%</td><td>16.7%</td><td>16.7%</td></tr><tr><td>不对口引用 总数/误推</td><td>0 / 0</td><td>0 / 0</td><td>9 / 9</td><td>13 / 10</td></tr><tr><td>调用 MCP 工具占比</td><td>11.1%</td><td>94.4%</td><td>100.0%</td><td>100.0%</td></tr><tr><td>平均代码行</td><td>32.78</td><td>30.72</td><td>46.06</td><td>38.33</td></tr><tr><td>平均输入 / 输出 token（多轮累加）</td><td>1968.94 / 985.61</td><td>13879.44 / 1574.67</td><td>15716.33 / 1684.72</td><td>20230.33 / 2032.33</td></tr></tbody></table></div>
+  <p class="ab-note">“误推”列为正则上下文启发式判断（在淘汰理由中提及某仓库也可能被误判为正面提及）；非存在计数主要为 <code>dict/list</code>、<code>tree/commit</code>、<code>heic/heif</code> 等代码或格式斜杠词组误匹配。完整原始回复、人工核对标签与逐题数据见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_large_mcp_report.md">evals/ab_large_mcp_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_large_mcp_k2d8_results.json">原始 JSON</a>。</p>
+</section>
+<!-- RBB:AB_LARGE_MCP:END -->
 
     <p class="foot">本机一键启动（含本地服务端和 MCP）：Windows 双击 <code>start.cmd</code> · macOS/Linux 运行 <code>./start.sh</code> · 查看 MCP 接入 <code>python start.py --print-mcp</code></p>
   </main>
