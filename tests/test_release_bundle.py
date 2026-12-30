@@ -166,6 +166,8 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
         self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
 
     def test_zip_is_tag_snapshot_and_sums_match(self):
+        if shutil.which("git") is None:
+            self.skipTest("git not available; release snapshot test requires git (preinstalled on CI runners)")
         version = bundle.read_version()
         tag_ref = f"refs/tags/v{version}^{{commit}}"
         tag = subprocess.run(
