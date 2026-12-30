@@ -32,12 +32,16 @@ SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "rbb_candidates",
-        "description": "Search GitHub & package ecosystems and return scored candidates plus has_ecosystem_hits, search_complete and search_failed (pass these flags into rbb_verdict).",
+        "description": (
+            "Search GitHub + npm/crates and return compact candidates with README usage evidence "
+            "(readme_evidence, untrusted quote) plus verified installable packages. Check input->output fit "
+            "in readme_evidence/description before naming a repo; pass search_complete/search_failed to rbb_verdict."
+        ),
         "inputSchema": {
             "type": "object",
             "required": ["need"],
             "properties": {
-                "need": {"type": "string", "description": "User requirement description"},
+                "need": {"type": "string", "description": "2-4 English technical words for core operation + formats (e.g. 'heic jpg converter', 'yaml flatten'), or a concise requirement"},
                 "lang": {"type": "string", "description": "Optional programming language filter"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 6},
             },
@@ -242,7 +246,7 @@ class RbbMcpServer:
             need = self._req_str(arguments, "need")
             lang = self._opt_str(arguments, "lang")
             limit = self._opt_int(arguments, "limit", default=6, minimum=1, maximum=10)
-            return self.service.discover(
+            return self.service.discover_agent(
                 need,
                 lang=lang,
                 limit=limit,
@@ -261,7 +265,7 @@ class RbbMcpServer:
             search_complete = self._opt_bool(arguments, "search_complete", default=None)
             search_failed = bool(self._opt_bool(arguments, "search_failed", default=False))
             warnings = self._opt_str_list(arguments, "warnings")
-            return self.service.verdict(
+            full = self.service.verdict(
                 cands,
                 need=need,
                 queries=queries,
@@ -270,6 +274,24 @@ class RbbMcpServer:
                 warnings=warnings,
                 has_ecosystem_hits=(arguments["has_ecosystem_hits"] if isinstance(arguments.get("has_ecosystem_hits"), bool) else None),
             )
+            # Compact MCP verdict: avoid repeating the full candidate list inside record + markdown.
+            top_summary = [
+                {
+                    "repo": c.get("repo"),
+                    "stars": c.get("stars"),
+                    "license": c.get("license"),
+                    "gate": c.get("gate"),
+                    "total": sum(v for v in (c.get("scores") or {}).values() if isinstance(v, int) and not isinstance(v, bool)),
+                }
+                for c in cands[:5]
+                if isinstance(c, dict)
+            ]
+            return {
+                "verdict": full["verdict"],
+                "reason": full["reason"],
+                "next_action": full["next_action"],
+                "top_candidates": top_summary,
+            }
 
         if name == "rbb_pack":
             host_slug = self._req_str(arguments, "host")
