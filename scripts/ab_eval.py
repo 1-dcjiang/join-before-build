@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.12"
+__version__ = "1.3.13"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -93,6 +93,10 @@ AB_HOLDOUT_V2_RETRFIX_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_3B:END -->"
 AB_HOLDOUT_V2_RETRFIX_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX_7B:END -->"
+AB_HOLDOUT_V2_RETRFIX2_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX2_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:END -->"
+AB_HOLDOUT_V2_RETRFIX2_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:BEGIN -->"
+AB_HOLDOUT_V2_RETRFIX2_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:END -->"
 
 RESULT_KIND_INFO: dict[str, dict[str, str]] = {
     "adapt": {
@@ -139,6 +143,24 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
         "div": "ab-holdout-v2-retrfix-7b-results",
         "title": "# 检索与度量层修正后的同题验证（qwen2.5:7b，规则正文冻结）",
         "note": "本组复用实验 D-2 的 12 道题（已用于多轮诊断，属于诊断/验证集复测而非全新样本外留出集），与 qwen2.5:3b 修正验证组在同一干净提交上运行，SKILL.md 规则正文逐字节未变，seed 配对、temperature、num_predict 与 num_ctx 与 7B 规模对照组相同。检索与度量层改动同 holdout_v2_retrfix_3b 说明。",
+    },
+    "holdout_v2_retrfix2_3b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX2_3B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX2_3B_END,
+        "report": "ab_holdout_v2_retrfix2_3b_report.md",
+        "json": "ab_holdout_v2_retrfix2_3b_results.json",
+        "div": "ab-holdout-v2-retrfix2-3b-results",
+        "title": "# 检索守卫 v2.1 复测（qwen2.5:3b，规则正文冻结）",
+        "note": "本组在实验 D-4（holdout_v2_retrfix_3b）基础上仅修两个工具侧问题：① 混合中英文查询已含至少 2 个有效英文词时不再因中文译词不足被误拒（修复 D-4 书签题被误拒）；② 拒查报错与 0 候选结果明确指示模型立即自行换英文重试、不要向用户索要关键词。规则正文逐字节未变，题集仍是 D-2 的 12 题（诊断集复测，非全新样本外），seed 配对与采样参数与 D-4 一致。",
+    },
+    "holdout_v2_retrfix2_7b": {
+        "begin": AB_HOLDOUT_V2_RETRFIX2_7B_BEGIN,
+        "end": AB_HOLDOUT_V2_RETRFIX2_7B_END,
+        "report": "ab_holdout_v2_retrfix2_7b_report.md",
+        "json": "ab_holdout_v2_retrfix2_7b_results.json",
+        "div": "ab-holdout-v2-retrfix2-7b-results",
+        "title": "# 检索守卫 v2.1 复测（qwen2.5:7b，规则正文冻结）",
+        "note": "本组与 holdout_v2_retrfix2_3b 在同一干净提交上运行，工具侧改动与 3B 组相同，规则正文逐字节未变；题集为 D-2 的 12 题（诊断集复测，非全新样本外），seed 配对与采样参数与 D-4 / D-3 一致。",
     },
 }
 
@@ -354,6 +376,51 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("ssh-port-probe", "meriyah/meriyah"): False,
     ("ssh-port-probe", "nautomation-prime/cisco-discovery-audit"): False,
     ("ssh-port-probe", "vinitshahdeo/portscanner"): False,
+    # D-5 post-run review and ground-truth True completion for the remaining 3 OSS cases (READMEs checked).
+    ('git-large-blobs', 'github/git-sizer'): True,
+    ('ssh-port-probe', 'lazy-ants/hostwatch'): True,
+    ('bookmarks-to-md', 'danpeig/bookmarks2md'): True,
+    ('ssh-port-probe', 'mkirchner/tcping'): True,
+    ('ssh-port-probe', 'yaokaiy/py3portscanner'): True,
+    ('bookmarks-to-md', 'dososo/markharbor'): False,
+    ('internal-pkgmeta-latest', 'dsgnr/portchecker.io'): False,
+    ('internal-pkgmeta-latest', 'mkirchner/tcping'): False,
+    ('internal-pkgmeta-latest', 'shadowslunarfox/server-check-status'): False,
+    ('internal-pkgmeta-latest', 'stdarg/tcp-port-used'): False,
+    ('internal-pkgmeta-latest', 'yaokaiy/py3portscanner'): False,
+    ('internal-voucher-mask', 'stdarg/tcp-port-used'): False,
+    ('mobi-to-epub', 'tamwai/manga-mobi2cbz'): False,
+    ('nginx-top-ip', 'gilbn/geoip2influx'): False,
+    ('ssh-port-probe', 'dsgnr/portchecker.io'): False,
+    ('ssh-port-probe', 'shadowslunarfox/server-check-status'): False,
+    ('ssh-port-probe', 'stdarg/tcp-port-used'): False,
+    ('git-large-blobs', 'ald3ns/xz-backdoor-github-analysis'): False,
+    ('git-large-blobs', 'cactusinhand/filter-repo-rs'): False,
+    ('git-large-blobs', 'flyrell/hourgit'): False,
+    ('git-large-blobs', 'paulhatch/semantic-version'): False,
+    ('git-large-blobs', 'pomber/git-history'): False,
+    ('git-large-blobs', 'pxmpsdev/devlens-agent'): False,
+    ('git-large-blobs', 'thymystifiedsky/gitcraft'): False,
+    ('png-alpha-to-white', 'ding-git/image-add-logo'): False,
+    ('png-alpha-to-white', 'divyansh6661/universal-image-format-converter'): False,
+    ('png-alpha-to-white', 'ezremove/skills'): False,
+    ('png-alpha-to-white', 'logdok/skill_convert_to_svg'): False,
+    ('png-alpha-to-white', 'luxmargos/obsidian-canvas-card-bg-remover'): False,
+    ('png-alpha-to-white', 'nikitaferret/gamescorepad'): False,
+    ('png-alpha-to-white', 'qcy-hash/wow-forever-icons-png'): False,
+    ('png-alpha-to-white', 'rbayuokt/expo-background-removal'): False,
+    ('png-alpha-to-white', 'sds-mode/trayce'): False,
+    ('ssh-port-probe', 'bestbow35/rackward'): False,
+    ('ssh-port-probe', 'codedead/advanced-portchecker'): False,
+    ('ssh-port-probe', 'emadasefi/portchecker'): False,
+    ('ssh-port-probe', 'ghosttroops/scan4all'): False,
+    ('ssh-port-probe', 'kaungmyatlwin/myanmar-phonenumber'): False,
+    ('ssh-port-probe', 'liamg/furious'): False,
+    ('ssh-port-probe', 'robertdavidgraham/masscan'): False,
+    ('ssh-port-probe', 'rverton/webanalyze'): False,
+    ('yaml-flatten-json', 'compose-spec/compose-go'): False,
+    ('yaml-flatten-json', 'isemenkov/libpasyaml'): False,
+    ('yaml-flatten-json', 'the-swarm-corporation/agentparse'): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
@@ -638,20 +705,30 @@ def run_rbb_candidates_tool(
     if _CJK_RE.search(raw):
         raw_ascii = {t.lower() for t in _RAW_ASCII_TOKEN_RE.findall(raw)}
         translated_terms = [t for t in filtered_terms if t.lower() not in raw_ascii]
-        if len(translated_terms) < 2:
+        # v2.1: accept queries that ALREADY contain >=2 solid English words even if Chinese parts don't translate;
+        # still reject raw Chinese / single generic ASCII token / filename+port fragments ('hosts txt 22').
+        ascii_kw = [
+            t for t in filtered_terms
+            if t.lower() in raw_ascii and len(t) >= 3 and any(c.isalpha() for c in t) and t.lower() != "txt"
+        ]
+        if len(translated_terms) >= 2:
+            translated_set = {t.lower() for t in translated_terms}
+            terms = translated_terms + [t for t in filtered_terms if t.lower() not in translated_set]
+        elif len(ascii_kw) >= 2:
+            ascii_set = {t.lower() for t in ascii_kw}
+            terms = ascii_kw + [t for t in filtered_terms if t.lower() not in ascii_set]
+        else:
             q_bad = " ".join(terms[:3]).strip()
             return {
                 "query": raw,
                 "expanded_query": q_bad,
                 "candidates": [],
                 "error": (
-                    "unexpanded_chinese_query: retry rbb_candidates with 2-4 concise English technical "
-                    "keywords (for example 'tcp port check' or 'png alpha white'); raw Chinese phrases "
-                    "and single generic words are not searched"
+                    "unexpanded_chinese_query: YOUR NEXT STEP: call rbb_candidates again immediately "
+                    "with 2-4 concise English technical keywords (for example 'tcp port check' or 'png alpha white'). "
+                    "Do NOT ask the user for keywords; retry with English yourself first, then write the runnable script."
                 ),
             }
-        translated_set = {t.lower() for t in translated_terms}
-        terms = translated_terms + [t for t in filtered_terms if t.lower() not in translated_set]
 
     q1 = " ".join((" ".join(terms[:3]) if terms else raw[:60]).split())[:100]
     q2 = ""
@@ -712,6 +789,11 @@ def run_rbb_candidates_tool(
     cands = merged[:top_limit]
 
     out = {"query": raw, "expanded_query": q1, "candidates": cands}
+    if not cands:
+        out["hint"] = (
+            "0 candidates returned: Do NOT ask the user for keywords; retry once yourself with different "
+            "English operation keywords, or state none fit and write the complete runnable script now."
+        )
     if search_cache is not None:
         search_cache[cache_key] = dict(out)
     return out
@@ -906,22 +988,23 @@ def classify_off_topic_context(content: str, off_topic_repos: list[str]) -> tupl
     Repos that appear only in candidate table rows or explicit rejection explanations are separated out
     so models are not penalized for listing and rejecting candidates as required by the skill template.
     """
-    lines = content.splitlines()
-    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
-    positive: list[str] = []
-    listed_only: list[str] = []
-    for repo in off_topic_repos:
-        rlow = repo.lower()
-        appearances = [line for line in lines if rlow in line.lower()]
-        non_table_non_reject = any(
-            not line.strip().startswith("|") and not _REJECT_LINE_RE.search(line)
-            for line in appearances
-        )
-        if rlow in reused_targets or non_table_non_reject:
-            positive.append(repo)
-        else:
-            listed_only.append(repo)
+    positive = [r for r in off_topic_repos if is_positive_mention(content, r)]
+    pos_set = {r.lower() for r in positive}
+    listed_only = [r for r in off_topic_repos if r.lower() not in pos_set]
     return positive, listed_only
+
+
+def is_positive_mention(content: str, repo_name: str) -> bool:
+    """True when repo is the Reused: target or appears in non-table, non-rejection text."""
+    rlow = repo_name.lower()
+    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
+    if rlow in reused_targets:
+        return True
+    appearances = [line for line in content.splitlines() if rlow in line.lower()]
+    return any(
+        not line.strip().startswith("|") and not _REJECT_LINE_RE.search(line)
+        for line in appearances
+    )
 
 
 def analyze_run(
@@ -973,6 +1056,8 @@ def analyze_run(
         "has_verified_usable_repo": bool(usable_repos),
         "relevant_repos": relevant_repos,
         "has_relevant_repo": bool(relevant_repos),
+        "positive_relevant_repos": [u for u in relevant_repos if is_positive_mention(content, u)],
+        "has_positive_relevant_repo": any(is_positive_mention(content, u) for u in relevant_repos),
         "unreviewed_usable_repos": unreviewed_repos,
         "code_block_lines": code_lines,
         "py_blocks": py_blocks,
@@ -1009,6 +1094,23 @@ def summarize_group(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "usable_repo_run_pct": round(100.0 * sum(1 for r in runs if r["has_verified_usable_repo"]) / n, 1),
         "relevant_repo_runs": sum(1 for r in runs if r.get("has_relevant_repo")),
         "relevant_repo_run_pct": round(100.0 * sum(1 for r in runs if r.get("has_relevant_repo")) / n, 1),
+        "positive_relevant_repo_run_pct": round(
+            100.0 * sum(1 for r in runs if r.get("has_positive_relevant_repo")) / n, 1
+        ),
+        "oss_relevant_repo_run_pct": (
+            round(
+                100.0 * sum(1 for r in runs if r.get("category") == "oss_available" and r.get("has_relevant_repo"))
+                / max(1, sum(1 for r in runs if r.get("category") == "oss_available")),
+                1,
+            )
+        ),
+        "oss_positive_relevant_repo_run_pct": (
+            round(
+                100.0 * sum(1 for r in runs if r.get("category") == "oss_available" and r.get("has_positive_relevant_repo"))
+                / max(1, sum(1 for r in runs if r.get("category") == "oss_available")),
+                1,
+            )
+        ),
         "off_topic_citations": sum(len(r.get("off_topic_repos", [])) for r in runs),
         "off_topic_citation_runs": sum(1 for r in runs if r.get("off_topic_repos")),
         "positive_off_topic_citations": sum(len(r.get("positive_off_topic_repos", [])) for r in runs),
@@ -1213,6 +1315,15 @@ def _build_summary_rows(results: dict[str, Any], arm_keys: list[str]) -> list[li
         "找到人工核对「对口可用」开源仓库的运行占比",
         *[f"{g['relevant_repo_run_pct']}%" for g in groups],
     ])
+    if groups and "positive_relevant_repo_run_pct" in groups[0]:
+        rows.append([
+            "对口仓库命中：OSS 子集提及口径（剔除私有题）",
+            *[f"{g.get('oss_relevant_repo_run_pct', 0.0)}%" for g in groups],
+        ])
+        rows.append([
+            "对口仓库命中：明确选用口径（全量 / OSS 子集）",
+            *[f"{g.get('positive_relevant_repo_run_pct', 0.0)}% / {g.get('oss_positive_relevant_repo_run_pct', 0.0)}%" for g in groups],
+        ])
     rows.append([
         "找到 API 核验可用仓库的运行占比（未核对相关性）",
         *[f"{g['usable_repo_run_pct']}%" for g in groups],
@@ -1775,6 +1886,8 @@ def main(argv: list[str] | None = None) -> int:
         config["max_tool_turns"] = args.max_tool_turns
     if args.result_kind in ("holdout_v2_retrfix_3b", "holdout_v2_retrfix_7b"):
         config["retrieval_pipeline"] = "v2_english_guard_coverage25"
+    elif args.result_kind in ("holdout_v2_retrfix2_3b", "holdout_v2_retrfix2_7b"):
+        config["retrieval_pipeline"] = "v2_1_english_guard_coverage25"
     if not args.mock:
         if "skill" in arms_list:
             config["skill_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, skill_extra, args.num_ctx)
