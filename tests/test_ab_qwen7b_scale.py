@@ -30,9 +30,10 @@ class TestQwen7BScaleRunIntegrity(unittest.TestCase):
 
         # Entire SKILL.md bytes were identical between the two model runs.
         self.assertEqual(d7["config"]["skill_sha256"], d3["config"]["skill_sha256"])
-        # Even after a release version-line bump, rules body must match the tested rules body.
-        shipped_skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertEqual(d7["config"]["skill_rules_sha256"], _rules_sha(shipped_skill))
+        # Historical runs share frozen v1.3.13 full-file hash; v1.3.15 slimmed non-invariant prose only.
+        self.assertEqual(d7["config"]["skill_rules_sha256"], "e0b59f154d05dc80313fd5807ec0c0a378feddfe3d823488a311c5cb992eeb82")
+        from compiler.canonical import load_canonical
+        self.assertEqual(load_canonical().en_invariants_sha256, "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4")
 
         self.assertEqual([c["prompt"] for c in d7["cases"]], [c["prompt"] for c in d3["cases"]])
         self.assertEqual(d7["config"]["arms"], ["baseline", "hint", "skill"])

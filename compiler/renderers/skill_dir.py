@@ -24,6 +24,8 @@ def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     extra_files: dict[str, str] = {
         "skill/localization.contract.json": sources.contract_json,
         "skill/prompt-digests.json": sources.prompt_digests_json,
+        "skill/QUICK_PROMPT.md": (sources.root / "QUICK_PROMPT.md").read_text(encoding="utf-8"),
+        "skill/LICENSE": (sources.root / "LICENSE").read_text(encoding="utf-8"),
     }
     for name, content in sources.references.items():
         extra_files[f"skill/references/{name}"] = content

@@ -18,7 +18,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
-__version__ = "1.3.14"
+__version__ = "1.3.15"
 
 AB_COMPARE_BEGIN = "<!-- RBB:AB_COMPARE:BEGIN -->"
 AB_COMPARE_END = "<!-- RBB:AB_COMPARE:END -->"
@@ -223,7 +223,7 @@ def check_compare_docs(old: dict[str, Any], new: dict[str, Any], *, set_note: st
     exp_md = markdown_block_for(old, new, set_note=set_note).strip()
     import re
     pattern = re.escape(AB_COMPARE_BEGIN) + r"[\s\S]*?" + re.escape(AB_COMPARE_END)
-    for name, expected in (("index.html", exp_html), ("README.md", exp_md)):
+    for name, expected in (("index.html", exp_html), ("docs/EXPERIMENTS.md", exp_md)):
         txt = (ROOT / name).read_text(encoding="utf-8")
         m = re.search(pattern, txt)
         if not m:
@@ -253,10 +253,10 @@ def main(argv: list[str] | None = None) -> int:
             if errs:
                 print("FAIL " + "; ".join(errs))
                 return 1
-            print("PASS AB_COMPARE blocks match renderer on index.html and README.md")
+            print("PASS AB_COMPARE blocks match renderer on index.html and docs/EXPERIMENTS.md")
             return 0
         idx_p = ROOT / "index.html"
-        md_p = ROOT / "README.md"
+        md_p = ROOT / "docs" / "EXPERIMENTS.md"
         import re
         pat = re.compile(re.escape(AB_COMPARE_BEGIN) + r"[\s\S]*?" + re.escape(AB_COMPARE_END))
         idx_p.write_text(
@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
             pat.sub(lambda _m: markdown_block_for(old, new, set_note=args.set_note), md_p.read_text(encoding="utf-8")),
             encoding="utf-8", newline="\n",
         )
-        print("OK injected AB_COMPARE blocks into index.html and README.md")
+        print("OK injected AB_COMPARE blocks into index.html and docs/EXPERIMENTS.md")
         return 0
     Path(args.out).write_text(
         render_comparison(old, new, old_source=old_rel, new_source=new_rel, set_note=args.set_note),

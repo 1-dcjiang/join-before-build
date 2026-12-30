@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.14"
+__version__ = "1.3.15"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -1791,7 +1791,7 @@ def inject_into_docs(results: dict[str, Any]) -> None:
     idx_html = replace_markers(idx_html, html_block, begin=begin, end=end)
     idx_path.write_text(normalize_lf(idx_html), encoding="utf-8", newline="\n")
 
-    md_path = ROOT / "README.md"
+    md_path = ROOT / "docs" / "EXPERIMENTS.md"
     md = md_path.read_text(encoding="utf-8")
     md_block = markdown_block_for(results)
     md = replace_markers(md, md_block, begin=begin, end=end)
@@ -1807,7 +1807,7 @@ def check_docs(results: dict[str, Any]) -> list[str]:
     placeholders = ("TODO_AB_RESULTS", "正在使用本地模型", "待本次本地真实模型", "待运行本地带工具对照实验", "待留出题真实运行完成后填入")
     expected_html = render_html_table(results).strip()
     expected_md = markdown_block_for(results).strip()
-    for path in (ROOT / "index.html", ROOT / "README.md"):
+    for path in (ROOT / "index.html", ROOT / "docs" / "EXPERIMENTS.md"):
         txt = path.read_text(encoding="utf-8")
         m = re.search(re.escape(begin) + r"[\s\S]*?" + re.escape(end), txt)
         if not m or any(p in m.group(0) for p in placeholders):
@@ -1901,10 +1901,10 @@ def main(argv: list[str] | None = None) -> int:
             if errs:
                 print("FAIL " + "; ".join(errs), file=sys.stderr)
                 return 1
-            print("PASS AB results tables present and exact-matching on index.html and README.md")
+            print("PASS AB results tables present and exact-matching on index.html and docs/EXPERIMENTS.md")
             return 0
         inject_into_docs(data)
-        print("OK injected AB result tables into index.html and README.md")
+        print("OK injected AB result tables into index.html and docs/EXPERIMENTS.md")
         return 0
 
     out_path = Path(args.out) if args.out else (DEFAULT_TOOLS_RESULTS_PATH if args.with_tools else DEFAULT_RESULTS_PATH)

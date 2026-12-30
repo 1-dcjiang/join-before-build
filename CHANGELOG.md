@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.15 — 2026-12-30
+
+面向用户的瘦身版本（规则 1..6 不变块、四个本地化契约锁定章节与历史实验数据逐字未动）：
+
+- **`SKILL.md` 运行负担下降 30%**：文件从 27,828 B 精简到 19,447 B，单次注入实测 **6,435 → 4,468 token**（同一 Ollama 计量方式）；frontmatter `description` 从 **488 → 217 字符**（宿主每次加载技能清单都要付的隐形开销，远低于 500 字符上限）。保留全部核心流程、双车道、Fit gate、英文 2–4 关键词检索规则、Grounding/Unverified 规则、四段式交付模板、许可清单和自本地化校验流程；精简重复的宿主说明与冗余解释。`skill_dir` 编译包新增携带 `QUICK_PROMPT.md` 与 `LICENSE`。
+- **README 与实验档案分离**：`README.md` 从 130,771 B 减至约 **17 KB**（-87%），回归安装与使用说明；14 组实验说明与全部逐案例大表原样迁入 `docs/EXPERIMENTS.md`（首页 `index.html` 实验展示不变），`ab_eval.py` / `ab_compare.py` 的 `--inject-docs` 与 `--check-docs` 同步改为校验 `index.html` + `docs/EXPERIMENTS.md`。
+- **Release 主包改为精简技能包**：`reuse-before-build-v<版本>.zip` 不再打包整个仓库快照（`git archive` 会塞进 4.6 MB `evals/`、测试、网页工作台和 107 KB 首页 HTML），改为直接由编译器 `skill_dir` 产物生成（含 `SKILL.md`、`QUICK_PROMPT.md`、`LICENSE`、7 份 references、3 个技能内脚本和契约文件，解压后自跑 `verify_localized.py --canonical` 与 `prompt_digest.py --verify` 均 PASS），未压缩总大小 <400 KB。完整源码改用 GitHub 自动提供的 `Source code (zip)`。新增离线单测锁定发布包禁止出现开发目录、与编译器产物逐字节一致且体积小于上限。
+- **历史实验哈希测试口径澄清**：历史 `skill_rules_sha256` 字段（旧脚本对去版本号全文的哈希）继续钉住 D-4～D-7 历史实验彼此同文（历史常量 `e0b59f…` 不改），另校验当前 `SKILL.md` 的 `RBB:INVARIANTS` 不变块哈希与契约一致，证明瘦身未动核心规则。
+- 同时加入大模型 MCP 评测脚本 `scripts/ab_mcp_eval.py`（通过 `python -m mcp.server` stdio JSON-RPC 真实接入 MCP 工具，供后续大模型对照使用）及离线单测。
+
 ## 1.3.14 — 2026-12-30
 
 官方精简提示 `QUICK_PROMPT.md` 发布及两层对照实验（D-6 同题四臂 / D-7 全新 6 题样本外检验；`SKILL.md` 规则正文未改，仅 `version:` 升至 1.3.14）。

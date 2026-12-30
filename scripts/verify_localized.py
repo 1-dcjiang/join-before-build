@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.3.14"
+__version__ = "1.3.15"
 
 import argparse
 import hashlib

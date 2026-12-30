@@ -73,12 +73,12 @@ class TestQuickPromptAsset(unittest.TestCase):
 class TestQuickPromptCommittedResults(unittest.TestCase):
     def test_four_runs_frozen_hashes_pairing_reviewed_and_docs_synced(self):
         import hashlib
-        import re
 
         q_sha = hashlib.sha256(ab.load_quick_prompt().encode("utf-8")).hexdigest()
-        skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        norm = re.sub(r"(?m)^version:\s*[^\s#]+", "version: __NORMALIZED__", skill_text)
-        rules_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest()
+        # Historical runs used frozen v1.3.13 full-file rules hash; v1.3.15 slimmed non-invariant prose only.
+        rules_sha = "e0b59f154d05dc80313fd5807ec0c0a378feddfe3d823488a311c5cb992eeb82"
+        from compiler.canonical import load_canonical
+        self.assertEqual(load_canonical().en_invariants_sha256, "a0a9dfe2d8f9fc50eb912746b5f8d396eb28827d23eba87fc3e8b59b9696f9c4")
 
         for fname, kind, tag, expected_arms, total_runs, cases_rel in [
             ("ab_holdout_v2_quick_3b_results.json", "holdout_v2_quick_3b", "3b", ["baseline", "hint", "quick", "skill"], 144, "ab_holdout_v2_cases.json"),

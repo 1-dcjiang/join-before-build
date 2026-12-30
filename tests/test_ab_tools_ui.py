@@ -11,7 +11,7 @@ from scripts import ab_eval as ab
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_HTML = ROOT / "index.html"
-README_MD = ROOT / "README.md"
+EXPERIMENTS_MD = ROOT / "docs" / "EXPERIMENTS.md"
 WEB_DIR = ROOT / "web"
 
 AB_TOOLS_BEGIN = "<!-- RBB:AB_TOOLS:BEGIN -->"
@@ -177,7 +177,7 @@ def _find_csp_meta(inspector: _HtmlInspector) -> str | None:
 
 
 class TestAbToolsUiContracts(unittest.TestCase):
-    """Static UI contracts for index.html, README.md markers, mobile 390px tables, and CSP."""
+    """Static UI contracts for index.html, docs/EXPERIMENTS.md markers, mobile 390px tables, and CSP."""
 
     def test_index_mobile_table_wrap_and_viewport_rules(self) -> None:
         inspector = _inspect_html(INDEX_HTML)
@@ -246,7 +246,7 @@ class TestAbToolsUiContracts(unittest.TestCase):
         self.assertEqual(ab.AB_BEGIN, AB_BEGIN)
         self.assertEqual(ab.AB_END, AB_END)
 
-        for doc_path in (INDEX_HTML, README_MD):
+        for doc_path in (INDEX_HTML, EXPERIMENTS_MD):
             with self.subTest(doc=doc_path.name):
                 text = doc_path.read_text(encoding="utf-8")
                 for marker in (AB_TOOLS_BEGIN, AB_TOOLS_END, AB_BEGIN, AB_END):

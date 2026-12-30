@@ -100,7 +100,7 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertEqual(data["mode"], "real_ollama_generation")
         self.assertTrue(len(data["runs"]) >= 52)
         self.assertEqual(ab.check_docs(data), [])
-        for name in ("index.html", "README.md"):
+        for name in ("index.html", "docs/EXPERIMENTS.md"):
             txt = (ab.ROOT / name).read_text(encoding="utf-8")
             start, end = (ab.AB_BEGIN, ab.AB_END)
             block = txt.split(start, 1)[1].split(end, 1)[0]
@@ -120,7 +120,7 @@ class TestAbEvalMetrics(unittest.TestCase):
         skill = data["summary"]["overall"]["skill"]
         rel_pct = f"{skill['relevant_repo_run_pct']}%"
         tool_pct = f"{skill['tool_used_pct']}%"
-        for name in ("index.html", "README.md"):
+        for name in ("index.html", "docs/EXPERIMENTS.md"):
             txt = (ab.ROOT / name).read_text(encoding="utf-8")
             start = txt.find(ab.AB_TOOLS_BEGIN)
             end = txt.find(ab.AB_TOOLS_END)
