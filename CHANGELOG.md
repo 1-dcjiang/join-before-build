@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.18 — 2026-12-30
+
+继续修正 MCP 检索（`server/retrieval.py`）的词法匹配、方向证据与 README 预算问题（PR #97）。**本版未重跑真实模型消融实验**：首页与 `evals/` 中的实验 D-9 / 离线 12 题数字仍对应 v1.3.17 的检索后端，未修改冻结实验数据。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.18。
+
+- **词边界与同族词匹配**：核心词/格式词改为字母边界匹配（允许复数 `s` 与数字相邻的 `mobi2epub`），修复 `mobi` 误命中 `mobile`、`git` 误命中 `GitHub`、`toc` 误命中 `protocol`；移除 `mobi → kindle` 平台别名；操作词按同族词匹配（如 `converter`/`convert`/`conversion`、`generator`/`generate`），不再裸子串匹配。
+- **保持查询自然语序与转换 pair 词**：`core_terms` 不再把所有格式词强行提到最前（修复 `bookmarks html markdown` 输入输出方向反转），同时保证格式词不被中间形容词挤出前 5；转换/导入/导出任务的 `pair_q` 保留双格式词（如 `mobi epub`、`csv sqlite`），覆盖名字中不带 `converter` 的工具。
+- **更准的方向证据判定**：新增 `_direction_evidence`，紧凑命名 `a2b` 整词识别；散文目标格式须紧跟 `to/into`（允许冠词与最多 3 个带显式分隔符的并列格式项，如 `to azw3 or mobi`），不再把 `epub2mobi` 里的 `mobi` 配 `"to convert"` 误判为正向，也能识别多输出反向表述。仅输出列表共现而无正向证据的转换结果 `fit` 不再给 2。
+- **第 4 路并发池与双通道 README 预算**：新增并发 `primary_stars`（同 `primary_q`、按 stars 排序，`t=0` 同时启动），`queries` 字段输出去重；README 抓取覆盖预排前 12 名与纯池位次 RRF 前 8 名（合计最多 20 个），避免高池位次但简介泛写的工具在读取 README 前被淘汰。
+- **让 `fit` 参与排序并限制刷词上限**：最终排序总分加入 `5.0 * fit`（README 证据确认的高 `fit` 候选优先于纯关键词重叠候选），预排序 `lex_score` 上限设为 8.0；`extract_readme_evidence` 对超 220 字符的长段落折行保留而非整行丢弃。
+- 校验：本地 `pytest`（367 passed, 1 skipped）与 `ruff check` 通过；未执行模型 API 评测。
+
 ## 1.3.17 — 2026-12-30
 
 改进面向大模型的 MCP 检索工具召回与返回证据、压掉冗余 token 和连接延迟，并发布只换检索工具不换提示词的消融实验（实验 D-9）。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.17。
