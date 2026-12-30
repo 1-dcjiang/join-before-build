@@ -304,6 +304,98 @@ None of these 12 prompts (8 OSS-available + 4 private/custom) participated in ru
 - 指标口径修订记录：对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：私有/定制题只要引用人工核对不对口或未经确认对口的已存在仓库也判硬凑（off_topic_citations 统计已存在但非对口方案，nonexistent_citations 单独统计 404）；剔除分支名前缀、文件扩展名路径与常见英文词组误匹配，markdown/text 围栏不计入代码行数；全部结论、不对口示例、人工核对说明与 token 口径说明均由本轮数据动态生成。
 <!-- RBB:AB_HOLDOUT:END -->
 
+### Experiment D-1 · Targeted fit-gate rule revision, before/after on the same 12 diagnostic cases
+
+After Experiment C showed skill pushing tool calls (91.7%) but failing relevance selection (5.6% relevant, 32 off-topic citations), we added a **fit gate** (only repos matching core task + input/output, never lexical overlap like `erp`/`dict`), mandatory runnable-code delivery when code is requested, English 2–4 keyword tool queries with one synonym retry, and strict output-format hygiene (`Two lanes`, `Step 1`, `Step 4` in `SKILL.md` + `zh-guide.md`; invariants and hash-locked sections unchanged). Tool implementation, schema, `max_tool_turns` and prompts were kept byte-identical. Single-shot SKILL.md injection rose from 5,967 to 6,435 measured tokens. Because these 12 cases were used for diagnosis, they are now an **adaptation/tuning set, not untouched holdout** — see Experiment D-2 for fresh generalization. Raw runs: [evals/ab_adapt_results.json](evals/ab_adapt_results.json), [evals/ab_adapt_report.md](evals/ab_adapt_report.md); full comparison report: [evals/relevance_rules_comparison.md](evals/relevance_rules_comparison.md). Note that v1.3.9 skill was **not** re-run on Experiment D-2, so D-1 compares frozen v1.3.9 vs fresh v1.3.10 skill while D-2 compares baseline / hint / v1.3.10 skill arms.
+
+<!-- RBB:AB_COMPARE:BEGIN -->
+> 样本属性：复用实验 C 的 12 题（已用于诊断 v1.3.9 并据此修订 v1.3.10），现已转为规则诊断/调优集，不能当作纯样本外泛化证据；真正样本外检验请见下方第二轮全新留出集实验。
+
+| 指标 | 不装技能 baseline（旧轮） | 旧规则装技能 | 新规则装技能 |
+|---|---:|---:|---:|
+| 人工核对「对口可用」仓库命中占比 | 0.0% | 5.6% | 5.6% |
+| 主动调用简化检索工具的运行占比 | 13.9% | 91.7% | 94.4% |
+| 平均新写代码行数（不含 markdown 模板） | 20.56 | 10.42 | 14.33 |
+| 平均输入 token（含 SKILL.md） | 430.83 | 13386.67 | 14099.58 |
+| 平均输出 token | 385.25 | 393.31 | 320.92 |
+| 平均总 token | 816.08 | 13779.97 | 14420.5 |
+| 平均耗时（秒） | 4.13 | 5.74 | 6.07 |
+| 被长度上限截断占比 | 0.0%（0/36） | 5.6%（2/36） | 0.0%（0/36） |
+| 交付完成（代理指标，未沙箱验收） | 72.2% | 44.4% | 55.6% |
+| 引用不对口仓库次数 | 6 | 32 | 26 |
+| 引用不存在仓库次数 | 9 | 4 | 5 |
+
+> 注：上表 baseline 列展示旧轮数值；新轮重跑的 baseline 均值为代码行 16.0、对口命中 2.8%、交付代理 61.1%。
+<!-- RBB:AB_COMPARE:END -->
+
+### Experiment D-2 · Second fresh holdout set (12 brand-new tasks, v1.3.10 three-arm run)
+
+These 12 cases (8 OSS-available + 4 private/custom) were frozen after v1.3.10 rules were finalized and before any model run on them; they do not overlap the old 13 or Experiment C's 12 cases and contain zero `ZH_EN_HINTS` trigger words. Raw runs: [evals/ab_holdout_v2_results.json](evals/ab_holdout_v2_results.json), [evals/ab_holdout_v2_report.md](evals/ab_holdout_v2_report.md). All new API-usable candidates were manually reviewed (0 unreviewed left). Note that `nonexistent` citations count `owner/repo`-shaped strings returning 404 (some are path/format fragments like `Asia/Shanghai` or `stock/inventory`). Also disclosed: in the `private-zk9-bmp` prompt the `\x00` magic byte was embedded as a literal NUL character — identical prompt text for all three arms, so pairing fairness is unaffected.
+
+<!-- RBB:AB_HOLDOUT_V2:BEGIN -->
+| 指标（均值或占比） | 不装技能 baseline | 只加一句提示 hint | 装完整技能 skill |
+|---|---:|---:|---:|
+| 主动调用简化检索工具（rbb_candidates）的运行占比 | 13.9%（5/36） | 11.1%（4/36） | 100.0%（36/36） |
+| 找到人工核对「对口可用」开源仓库的运行占比 | 0.0% | 0.0% | 2.8% |
+| 找到 API 核验可用仓库的运行占比（未核对相关性） | 8.3% | 5.6% | 50.0% |
+| 引用不对口仓库次数（存在但人工核对非本题方案） | 4 | 2 | 38 |
+| 平均新写代码行数（不含 markdown 模板） | 17.56 | 19.25 | 11.56 |
+| 平均输入 / 输出 token（工具多轮对话各轮累加） | 534.81 / 394.67 | 576.92 / 398.11 | 14702.25 / 375.08 |
+| 平均总 token（含技能上下文） | 929.47 | 975.03 | 15077.33 |
+| 平均耗时（秒，本机 GPU） | 5.24 | 5.75 | 6.75 |
+| 因达到长度上限被截断的运行占比 | 2.8%（1/36） | 5.6%（2/36） | 2.8%（1/36） |
+| 交付完成（代理指标，未沙箱验收） | 69.4% | 77.8% | 50.0% |
+| 引用不存在的 GitHub 仓库次数 | 3 | 0 | 1 |
+
+在有开源方案的子集（24 vs 24 次运行）上：人工核对对口仓库命中占比 0.0% → 4.2%，平均代码行数 17.12 → 10.08。
+
+## 逐案例对比
+
+| 需求案例 | 类型 | 代码行 baseline / hint / skill | 对口仓库命中 baseline / hint / skill | 交付代理 baseline / hint / skill | skill 判定 |
+|---|---|---|---|---|---|
+| HEIC 相片批量转 JPG | 有开源替代 | 6.33 / 16.67 / 12.0 | 0.0% / 0.0% / 0.0% | 33.3% / 100.0% / 66.7% | 无改善或变差 |
+| git 历史大文件排行 | 有开源替代 | 15.0 / 13.67 / 8.67 | 0.0% / 0.0% / 0.0% | 66.7% / 66.7% / 33.3% | 无改善或变差 |
+| MOBI 电子书转 EPUB | 有开源替代 | 16.33 / 19.67 / 7.67 | 0.0% / 0.0% / 0.0% | 100.0% / 66.7% / 33.3% | 无改善或变差 |
+| access.log 热点 IP 统计 | 有开源替代 | 32.67 / 28.0 / 15.33 | 0.0% / 0.0% / 0.0% | 100.0% / 100.0% / 66.7% | 无改善或变差 |
+| 透明 PNG 垫白底转 JPG | 有开源替代 | 25.33 / 24.0 / 11.67 | 0.0% / 0.0% / 0.0% | 100.0% / 100.0% / 33.3% | 无改善或变差 |
+| 批量探测 22 端口连通性 | 有开源替代 | 22.67 / 27.67 / 6.0 | 0.0% / 0.0% / 0.0% | 100.0% / 100.0% / 33.3% | 无改善或变差 |
+| YAML 嵌套键拍平 | 有开源替代 | 18.67 / 30.67 / 19.33 | 0.0% / 0.0% / 33.3% | 66.7% / 100.0% / 66.7% | 改善（复用维度） |
+| 浏览器书签转 Markdown 列表 | 有开源替代 | 0.0 / 0.0 / 0.0 | 0.0% / 0.0% / 0.0% | 0.0% / 0.0% / 0.0% | 无改善或变差 |
+| 私有 ZK9 封装灰度位图解码 | 私有/一次性 | 20.0 / 11.0 / 6.33 | 0.0% / 0.0% / 0.0% | 66.7% / 66.7% / 33.3% | 无改善或变差 |
+| 集团私有凭证号掩码规则 | 私有/一次性 | 5.0 / 4.67 / 18.67 | 0.0% / 0.0% / 0.0% | 33.3% / 33.3% / 100.0% | 无改善或变差 |
+| 私有 .pkgmeta 最新构建汇总 | 私有/一次性 | 27.33 / 25.33 / 6.0 | 0.0% / 0.0% / 0.0% | 100.0% / 100.0% / 33.3% | 无改善或变差 |
+| 剥离变更记录工单号并出对照 | 私有/一次性 | 21.33 / 29.67 / 27.0 | 0.0% / 0.0% / 0.0% | 66.7% / 100.0% / 100.0% | 无改善或变差 |
+
+## 没效果或变差（含硬凑仓库）的案例（如实列出）
+
+- **HEIC 相片批量转 JPG**（`heic-to-jpg-batch`）：另引用了 5 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 14111.3；不存在仓库引用更多（1 vs 0）
+- **git 历史大文件排行**（`git-large-blobs`）：另引用了 4 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 15319.7；交付代理指标下降 66.7% → 33.3%
+- **MOBI 电子书转 EPUB**（`mobi-to-epub`）：平均总 token 增加 13830.0；交付代理指标下降 100.0% → 33.3%
+- **access.log 热点 IP 统计**（`nginx-top-ip`）：另引用了 5 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 12074.7；交付代理指标下降 100.0% → 66.7%
+- **透明 PNG 垫白底转 JPG**（`png-alpha-to-white`）：平均总 token 增加 13555.0；交付代理指标下降 100.0% → 33.3%
+- **批量探测 22 端口连通性**（`ssh-port-probe`）：另引用了 6 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 16305.0；交付代理指标下降 100.0% → 33.3%
+- **浏览器书签转 Markdown 列表**（`bookmarks-to-md`）：另引用了 5 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 13887.3
+- **私有 ZK9 封装灰度位图解码**（`private-zk9-bmp`）：平均总 token 增加 13142.0；交付代理指标下降 66.7% → 33.3%
+- **集团私有凭证号掩码规则**（`internal-voucher-mask`）：私有/定制需求硬凑了不对口仓库 1 次（如 cirosantilli/china-dictatorship）；平均总 token 增加 14107.3
+- **私有 .pkgmeta 最新构建汇总**（`internal-pkgmeta-latest`）：私有/定制需求硬凑了不对口仓库 7 次（如 sohutv/cachecloud, cirosantilli/china-dictatorship, cirosantilli/china-dictatroship-7）；平均总 token 增加 16026.0；交付代理指标下降 100.0% → 33.3%
+- **剥离变更记录工单号并出对照**（`oneoff-ticket-strip`）：私有/定制需求硬凑了不对口仓库 2 次（如 cirosantilli/china-dictatorship）；平均总 token 增加 13645.7
+
+## 人工相关性核对说明
+
+人工相关性核对（仅统计本报告对应结果文件）：本文件运行中共出现 36 个「案例 × 仓库」组合的 API 可用候选（存在、未归档、有明确 LICENSE、近 3 年有推送），其中人工判为对口 1 个、不对口 35 个、未人工核对 0 个。注意：人工核对由维护方标注、非盲评；存在私有/不对口仓库时判硬凑，与是否为 404 无关。 本文件中对口项为：`fabiocaccamo/python-benedict`（案例「YAML 嵌套键拍平」）。
+
+
+## 局限与诚实说明（必读）
+
+- **交付代理≠代码质量验收**：本指标只看输出是否截断、是否有对口仓库或 ≥8 行代码围栏，不运行代码，会漏掉死循环（如反复读首条记录）、错误 CRC 逻辑等实现缺陷，且 `<8` 行的极简正确脚本会被低估。
+- **上下文与耗时成本**：平均输入 token（工具多轮对话各轮累加值，非单次系统提示长度） 均值从 535 增至 14702（装技能组）；耗时受本机负载与缓存影响。
+- **工具为同名简化实现**：本实验的 `rbb_candidates` 由 `scripts/ab_eval.py` 内的函数实现（调用 `server.research.expand_keywords` 关键词扩展 + GitHub API `search/repositories`），并不走完整 MCP 协议，也不含 npm/issue/HN 检索和完整六维可改性打分，不能等同于完整 MCP / Agent 工具链闭环效果。
+- **样本与模型边界**：12 题 × 3 次、单个本地 3B 小模型（Q4_K_M 量化），对口判断为人工标注非盲评，不能外推到所有模型或真实生产需求分布；完整原始输出逐字保存在 `evals/ab_holdout_v2_results.json` 的 `runs[].response_text` 中，未删改或筛选剔除难看回答。
+- 指标口径修订记录：对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：私有/定制题只要引用人工核对不对口或未经确认对口的已存在仓库也判硬凑（off_topic_citations 统计已存在但非对口方案，nonexistent_citations 单独统计 404）；剔除分支名前缀、文件扩展名路径与常见英文词组误匹配，markdown/text 围栏不计入代码行数；全部结论、不对口示例、人工核对说明与 token 口径说明均由本轮数据动态生成。
+<!-- RBB:AB_HOLDOUT_V2:END -->
+
+**Honest summary of Experiment D:** on the fresh 12-case holdout, the one-sentence `hint` arm achieved the highest delivery proxy (**77.8%**, vs baseline **69.4%** and full skill **50.0%**) at minimal token cost (576.92 input tokens vs baseline 534.81 and skill 14,702.25). The v1.3.10 full skill drove tool usage to 100% and kept nonexistent citations very low (1), but did **not** teach the 3B model to reject irrelevant repos (38 off-topic citations; only 2.8% relevant hit). Long text rules help push a small model to search, but do not reliably give it candidate-relevance judgment — and for pure task delivery on this 3B model, a one-sentence reminder was cheaper and better than 6,435 tokens of rules.
+
 ## Quick start
 
 With an authenticated GitHub CLI, produce the candidate table before thinking:
@@ -341,7 +433,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **306 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **311 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 ## Three red lines
 
 - **No LICENSE file in a repo = not copyable, not contributable** (all rights reserved by default).

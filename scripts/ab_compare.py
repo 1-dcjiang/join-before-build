@@ -23,6 +23,11 @@ __version__ = "1.3.10"
 AB_COMPARE_BEGIN = "<!-- RBB:AB_COMPARE:BEGIN -->"
 AB_COMPARE_END = "<!-- RBB:AB_COMPARE:END -->"
 
+ADAPT_SET_NOTE = (
+    "样本属性：复用实验 C 的 12 题（已用于诊断 v1.3.9 并据此修订 v1.3.10），现已转为规则诊断/调优集，"
+    "不能当作纯样本外泛化证据；真正样本外检验请见下方第二轮全新留出集实验。"
+)
+
 
 def count_identical_arm(old: dict[str, Any], new: dict[str, Any], arm: str) -> tuple[int, int]:
     b_old = {(r["case_id"], r["repeat"]): r["response_text"] for r in old["runs"] if r["arm"] == arm}
@@ -44,7 +49,7 @@ def metric_rows(b: dict[str, Any], s_old: dict[str, Any], s_new: dict[str, Any])
         f"| 平均输出 token | {b['mean_completion_tokens']} | {s_old['mean_completion_tokens']} | {s_new['mean_completion_tokens']} |",
         f"| 平均总 token | {b['mean_total_tokens']} | {s_old['mean_total_tokens']} | {s_new['mean_total_tokens']} |",
         f"| 平均耗时（秒） | {b['mean_latency_s']} | {s_old['mean_latency_s']} | {s_new['mean_latency_s']} |",
-        f"| 被长度上限截断占比 | {tr_pct(b)} | {tr_pct(s_old)} | {s_new['truncated_runs']} 次（{tr_pct(s_new)}） |",
+        f"| 被长度上限截断占比 | {tr_pct(b)} | {tr_pct(s_old)} | {tr_pct(s_new)} |",
         f"| 交付完成（代理指标，未沙箱验收） | {b['delivered_proxy_pct']}% | {s_old['delivered_proxy_pct']}% | {s_new['delivered_proxy_pct']}% |",
         f"| 引用不对口仓库次数 | {b.get('off_topic_citations', 0)} | {s_old.get('off_topic_citations', 0)} | {s_new.get('off_topic_citations', 0)} |",
         f"| 引用不存在仓库次数 | {b['nonexistent_citations']} | {s_old['nonexistent_citations']} | {s_new['nonexistent_citations']} |",
@@ -133,7 +138,7 @@ def render_comparison(
         "",
         "## 指标三方对比",
         "",
-        "| 指标 | 不装技能 baseline（旧轮 / 新轮均值见注） | 旧规则装技能 | 新规则装技能 |",
+        "| 指标 | 不装技能 baseline（旧轮） | 旧规则装技能 | 新规则装技能 |",
         "|---|---:|---:|---:|",
         *metric_rows(b, s_old, s_new),
         "",
@@ -159,7 +164,16 @@ def render_comparison(
     return "\n".join(lines)
 
 
+def _resolve_note(new: dict[str, Any], set_note: str) -> str:
+    if set_note:
+        return set_note
+    if new.get("result_kind") == "adapt":
+        return ADAPT_SET_NOTE
+    return ""
+
+
 def html_block_for(old: dict[str, Any], new: dict[str, Any], *, set_note: str = "") -> str:
+    set_note = _resolve_note(new, set_note)
     s_old = old["summary"]["overall"]["skill"]
     s_new = new["summary"]["overall"]["skill"]
     b_new = new["summary"]["overall"]["baseline"]
@@ -195,13 +209,15 @@ def html_block_for(old: dict[str, Any], new: dict[str, Any], *, set_note: str = 
 
 
 def markdown_block_for(old: dict[str, Any], new: dict[str, Any], *, set_note: str = "") -> str:
-    md = render_comparison(old, new)
+    set_note = _resolve_note(new, set_note)
+    md = render_comparison(old, new, set_note=set_note)
     sec = md.split("## 指标三方对比\n", 1)[1].split("## 变化解读", 1)[0].strip()
     note = f"> {set_note}\n\n" if set_note else ""
     return f"{AB_COMPARE_BEGIN}\n{note}{sec}\n{AB_COMPARE_END}"
 
 
 def check_compare_docs(old: dict[str, Any], new: dict[str, Any], *, set_note: str = "") -> list[str]:
+    set_note = _resolve_note(new, set_note)
     errs: list[str] = []
     exp_html = html_block_for(old, new, set_note=set_note).strip()
     exp_md = markdown_block_for(old, new, set_note=set_note).strip()
@@ -227,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-docs", action="store_true")
     args = parser.parse_args(argv)
     old = json.loads(Path(args.old).read_text(encoding="utf-8"))
+    args.set_note = _resolve_note(json.loads(Path(args.new).read_text(encoding="utf-8")), args.set_note) if not args.set_note else args.set_note
     new = json.loads(Path(args.new).read_text(encoding="utf-8"))
     old_rel = f"evals/{Path(args.old).name}"
     new_rel = f"evals/{Path(args.new).name}"
