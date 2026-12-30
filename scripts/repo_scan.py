@@ -37,7 +37,7 @@ except Exception:
     pass
 
 
-__version__ = "1.3.8"
+__version__ = "1.3.9"
 
 PERMISSIVE = {"mit", "apache-2.0", "bsd-3-clause", "bsd-2-clause", "isc", "mpl-2.0", "0bsd", "unlicense"}
 
@@ -218,12 +218,13 @@ def parse_search_output(out: str) -> list[dict]:
     return []
 
 
-def gh_json(args: list[str], timeout: float = 60, gh_binary: str = "gh",
+def gh_json(args: list[str], timeout: float = 60, gh_binary: str | list[str] = "gh",
             host: str = "") -> list[dict]:
     env = _subprocess_env(host)
     try:
+        gh_argv = [gh_binary] if isinstance(gh_binary, str) else list(gh_binary)
         proc = subprocess.run(
-            [gh_binary, *args],
+            [*gh_argv, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -247,14 +248,21 @@ def gh_json(args: list[str], timeout: float = 60, gh_binary: str = "gh",
 
 
 def search_args(keyword: str, stars: int, updated_since: str, limit: int) -> list[str]:
-    """所有选项放 `--` 之前，检索串放 `--` 之后，防止 `-` 开头的关键词被当成 gh 选项。"""
-    query = f"{keyword} stars:>={stars} pushed:>={updated_since}"
+    """`--stars`/`--updated` 用独立 flag（避免 gh formatKeywords 把限定符包进引号），关键词拆词放 `--` 之后防 `-` 开头误解析。"""
+    terms = [part for part in str(keyword).split() if part]
     fields = "url,name,owner,stargazersCount,pushedAt,license,isArchived,language,openIssuesCount,description"
-    return ["search", "repos", "--archived=false", "--limit", str(limit), "--json", fields, "--", query]
+    return [
+        "search", "repos",
+        "--archived=false", "--limit", str(limit),
+        "--stars", f">={stars}",
+        "--updated", f">={updated_since}",
+        "--json", fields,
+        "--", *terms,
+    ]
 
 
 def scan(keyword: str, stars: int, updated_since: str, limit: int,
-         gh_binary: str = "gh", host: str = "", timeout: float = 60) -> tuple[list[dict], bool]:
+         gh_binary: str | list[str] = "gh", host: str = "", timeout: float = 60) -> tuple[list[dict], bool]:
     """返回 (rows, ok)。ok=False 表示这个关键词的检索本身失败，不是"没搜到"。
 
     限流/次限流只做一次 2 秒退避重试；预算不足时直接放弃，不把总时限吃光。
