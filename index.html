@@ -132,11 +132,6 @@
   <p class="ab-note">代码行数只是代码围栏行数代理，行数差异可能来自少写代码、改写检索计划或未写完的回复，不能单独等同于复用替代（本轮装技能组截断 10.3%、不装组截断 5.1%）；交付代理指标未做沙箱运行验收，不能识别死循环等逻辑错误。本轮装技能组未引用已判不对口的仓库；引用不存在仓库次数：不装 0 次、装 2 次。完整原始回复与逐仓库核验见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_report.md">evals/ab_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_results.json">ab_results.json</a>。</p>
 </div>
 <!-- RBB:AB:END -->
-      <h3>实验 C · 留出题泛化测试（12 道未参与调参的新题 + 单句提示对照组）</h3>
-      <p class="ab-note">12 道全新需求（8 个有开源方案 + 4 个私有/定制），提示词<strong>不含任何 <code>ZH_EN_HINTS</code> 中文触发词</strong>，规则与词表调优阶段从未使用。三组对比：不装技能（baseline）、系统提示只加一句「先搜再写」（hint）、注入完整 SKILL.md（skill）；三组都挂载同一个简化检索工具。</p>
-      <!-- RBB:AB_HOLDOUT:BEGIN -->
-<p class="ab-note">待留出题真实运行完成后填入</p>
-      <!-- RBB:AB_HOLDOUT:END -->
     </section>
 
     <p class="foot">本机一键启动（含本地服务端和 MCP）：Windows 双击 <code>start.cmd</code> · macOS/Linux 运行 <code>./start.sh</code> · 查看 MCP 接入 <code>python start.py --print-mcp</code></p>

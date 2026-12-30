@@ -240,12 +240,6 @@ python scripts/ab_eval.py --model qwen2.5:3b --repeats 3
 python scripts/ab_eval.py --inject-docs --check-docs
 ```
 
-### Experiment C · Held-out generalization set (12 unseen cases + one-sentence hint control)
-
-<!-- RBB:AB_HOLDOUT:BEGIN -->
-待留出题真实运行完成后填入
-<!-- RBB:AB_HOLDOUT:END -->
-
 ## Quick start
 
 With an authenticated GitHub CLI, produce the candidate table before thinking:
