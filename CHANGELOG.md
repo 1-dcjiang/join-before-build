@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.20 — 2026-12-30
+
+补齐仓库介绍与页面的试用反馈指引，消除「下完 verdict.md 不知道发给谁」「Token 不填是不是不行」「在线版全是 Unverified 是不是坏了」三个门槛（规则不变块哈希与关键章节未动，`SKILL.md` 仅版本号升至 1.3.20）。
+
+- **README（中英介绍段）**：新增三步试用反馈说明——① 打开哪一页（证据台「调研与裁决工作台」，线上直达 `web/evidence.html#workbench-section` 或首页主按钮，本机为 `http://127.0.0.1:8787/evidence.html#workbench-section`）；② 填一个自己真想做的需求并点「三轮调研并打分」；③ 把「复制/下载 verdict.md」得到的 `verdict.md` 和一句「找得准不准」发到群里或 GitHub Issues。并明确写明 GitHub Token 可以不填（留空即可匿名查询，提醒不要把 Token 外发），以及不开本机服务时结论只会是 `Unverified`（刻意保守设计、不是坏了，完整裁决需本机 `start.cmd`/`./start.sh` 或本地 MCP）。顺手修正 README 中文段落后于主版本号的版本字面量（1.3.16 → 1.3.20）。
+- **首页 `index.html`**：主按钮「🔍 先查一下有没有现成的」直达锚点改为 `web/evidence.html#workbench-section`，首屏提示区写明三步反馈流程、Issue 链接、Token 可不填与不开本机服务只会 `Unverified` 的说明。
+- **证据台 `web/evidence.html`**：按钮下方提示去掉「归档仓库可能为 Fork」的易混括注，改为明确「不开本机服务时结论只会是 `Unverified`，不是坏了」「GitHub Token 可以不填」，并补充「填真想做的需求 → 把 verdict.md 和一句『找得准不准』发到群里或 GitHub Issues」的指引与链接。
+- 校验：本地 pytest、ruff 与 `full_verify.py --no-tests` 通过；桌面与手机宽度页面排版无横向溢出。未运行模型评测。
+
 ## 1.3.19 — 2026-12-30
 
 按复审报告 A3646 的“修改顺序”第 1–3 组完成修正（D-9 指标重标重算与限定说明、MCP 检索问题 2/3/4/5、HTTP 客户端代理与 token 作用域问题 6）。**未重跑任何模型生成实验**：重算完全基于冻结的 72 条 `response_text`，原文逐字节未动。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.19。

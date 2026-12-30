@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.3.19"
+__version__ = "1.3.20"
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
