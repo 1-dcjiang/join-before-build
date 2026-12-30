@@ -18,7 +18,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
-__version__ = "1.3.17"
+__version__ = "1.3.18"
 
 AB_COMPARE_BEGIN = "<!-- RBB:AB_COMPARE:BEGIN -->"
 AB_COMPARE_END = "<!-- RBB:AB_COMPARE:END -->"

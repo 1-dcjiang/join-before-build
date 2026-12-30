@@ -232,3 +232,146 @@ class TestDirectionFitAndDiscoveryIntegration(unittest.TestCase):
             self.assertNotIn("record", data)
             self.assertNotIn("markdown", data)
             self.assertIn("top_candidates", data)
+
+
+class TestRetrievalLexicalAndDirectionFixes(unittest.TestCase):
+    def _row(self, repo, desc, stars=10, _pre=20.0):
+        return {
+            "repo": repo,
+            "url": f"https://github.com/{repo}",
+            "description": desc,
+            "stars": stars,
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "license": "MIT",
+            "open_issues": 1,
+            "archived": False,
+            "topics": [],
+            "_pre_score": _pre,
+        }
+
+    def test_term_hit_letter_boundaries_plural_and_op_family(self):
+        from server.retrieval import _term_hit
+
+        self.assertFalse(_term_hit("mobi", "mobile video converter"))
+        self.assertTrue(_term_hit("mobi", "mobi2epub"))
+        self.assertFalse(_term_hit("git", "scrape secrets from github"))
+        self.assertFalse(_term_hit("toc", "a protocol parser"))
+        self.assertTrue(_term_hit("csv", "csvs-to-sqlite"))
+        self.assertTrue(_term_hit("log", "analyze nginx logs"))
+        self.assertTrue(_term_hit("converter", "convert csv into sqlite"))
+        self.assertTrue(_term_hit("generator", "tool to generate toc"))
+        self.assertFalse(_term_hit("converter", "convertible formats"))
+
+    def test_core_order_preserved_and_conversion_pair_q(self):
+        t = extract_agent_terms("bookmarks html markdown")
+        self.assertLess(t["core_terms"].index("html"), t["core_terms"].index("markdown"))
+        self.assertEqual(t["pair_q"], "bookmarks html")
+        self.assertEqual(extract_agent_terms("mobi epub converter")["pair_q"], "mobi epub")
+        self.assertEqual(extract_agent_terms("csv sqlite importer")["pair_q"], "csv sqlite")
+        self.assertEqual(extract_agent_terms("yaml flatten json")["pair_q"], "yaml flatten")
+
+    def test_direction_evidence_compact_names_and_articles(self):
+        from server.retrieval import _direction_evidence
+
+        self.assertEqual(_direction_evidence("mobi", "epub", "mobi2epub"), (True, False))
+        self.assertEqual(
+            _direction_evidence("mobi", "epub", "epub2mobi ruby gem to convert epub to mobi files"),
+            (False, True),
+        )
+        self.assertEqual(_direction_evidence("csv", "sqlite", "convert csv files into a sqlite database"), (True, False))
+
+    def test_rerank_compact_reverse_not_misread_as_forward(self):
+        from server.retrieval import rerank_with_readmes
+
+        terms = extract_agent_terms("mobi epub converter")
+        rows = [
+            self._row("someone/epub2mobi", "Ruby gem to convert epub to mobi files", stars=200, _pre=30.0),
+            self._row("gen/ebook-converter", "Commandline tool for converting between e-books formats, based on Calibre", stars=50, _pre=18.0),
+        ]
+        rm = {
+            "someone/epub2mobi": "Usage: epub2mobi in.epub out.mobi",
+            "gen/ebook-converter": "Convert MOBI files to EPUB format.\nUsage: ebook-convert in.mobi out.epub",
+        }
+        out = rerank_with_readmes(rows, rm, terms, limit=2)
+        self.assertEqual(out[0]["repo"], "gen/ebook-converter")
+        self.assertEqual(out[0]["scores"]["fit"], 2)
+        by_repo = {c["repo"]: c for c in out}
+        self.assertEqual(by_repo["someone/epub2mobi"]["scores"]["fit"], 1)
+
+    def test_readme_evidence_wraps_long_unwrapped_paragraph(self):
+        from server.retrieval import extract_readme_evidence
+
+        long_para = (
+            "This command line utility converts MOBI ebooks into EPUB format for offline readers and batches. "
+            + ("It runs locally on folders and preserves metadata cleanly. " * 6)
+        )
+        ev = extract_readme_evidence(long_para, ["mobi", "epub"])
+        self.assertTrue(ev)
+        self.assertIn("mobi", ev.lower())
+        self.assertIn("epub", ev.lower())
+
+    def test_two_lane_readme_budget_and_primary_stars_pool(self):
+        import urllib.parse
+        from server.retrieval import run_agent_discovery
+
+        fillers = [
+            self._row(f"u{i}/mobi-epub-converter-{i}", "mobi epub converter", stars=100, _pre=0)
+            for i in range(16)
+        ]
+        target = self._row("hidden/books-tool", "Commandline ebook tool based on calibre", stars=40, _pre=0)
+        pool_lists = {
+            "mobi epub converter": [target, *fillers[:19]],
+            "mobi epub": fillers,
+            "mobi epub in:name": fillers,
+        }
+        fetched_urls: list[str] = []
+        readme_urls: list[str] = []
+        readme_bodies = {target["repo"].lower(): "# Books tool\nConvert MOBI ebooks to EPUB format.\nUsage: books-tool in.mobi out.epub"}
+
+        def fake_pool_fetcher(url):
+            fetched_urls.append(url)
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            q = (qs.get("q") or [""])[0]
+            rows = pool_lists.get(q, fillers)
+            return {"items": [{
+                "full_name": r["repo"],
+                "html_url": r["url"],
+                "description": r["description"],
+                "stargazers_count": r["stars"],
+                "pushed_at": r["pushed_at"],
+                "license": {"spdx_id": "MIT"},
+                "open_issues_count": 1,
+                "archived": False,
+                "topics": [],
+            } for r in rows]}, None
+
+        def fake_readme_fetcher(url):
+            readme_urls.append(url)
+            for rk, body in readme_bodies.items():
+                if f"/repos/{rk}/readme" in url.lower():
+                    return {"content": base64.b64encode(body.encode()).decode()}, None
+            return {"content": base64.b64encode(b"# filler\nhello world").decode()}, None
+
+        with tempfile.TemporaryDirectory() as d:
+            res = run_agent_discovery(
+                "mobi epub converter",
+                cache=DiskCache(directory=Path(d)),
+                pool_fetcher=fake_pool_fetcher,
+                readme_fetcher=fake_readme_fetcher,
+                npm_search=lambda q, **kw: ([], None),
+                crates_search=lambda q, **kw: ([], None),
+            )
+
+        star_full_urls = [
+            u for u in fetched_urls
+            if "/search/repositories" in u
+            and urllib.parse.parse_qs(urllib.parse.urlparse(u).query).get("q") == ["mobi epub converter"]
+            and urllib.parse.parse_qs(urllib.parse.urlparse(u).query).get("sort") == ["stars"]
+        ]
+        self.assertTrue(star_full_urls)
+        self.assertEqual(len(res["queries"]), len(set(res["queries"])))
+        target_urls = [u for u in readme_urls if "/repos/hidden/books-tool/readme" in u.lower()]
+        self.assertTrue(target_urls, "RRF consensus target outside top-12 pre-rank must still get README fetched")
+        cands_by_repo = {c["repo"].lower(): c for c in res["candidates"]}
+        self.assertIn("hidden/books-tool", cands_by_repo)
+        self.assertEqual(cands_by_repo["hidden/books-tool"]["scores"]["fit"], 2)
