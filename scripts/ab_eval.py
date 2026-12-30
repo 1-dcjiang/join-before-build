@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.10"
+__version__ = "1.3.11"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -269,6 +269,27 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("yaml-flatten-json", "beetbox/confuse"): False,
     ("yaml-flatten-json", "dynaconf/dynaconf"): False,
     ("yaml-flatten-json", "mauvilsa/jsonargparse"): False,
+    # Cross-model scale check (qwen2.5:7b on holdout_v2 set): new pairs only, reviewed via gh api descriptions.
+    ("oneoff-ticket-strip", "antlr/antlr4"): False,
+    ("oneoff-ticket-strip", "apify/crawlee-python"): False,
+    ("oneoff-ticket-strip", "asyml/texar"): False,
+    ("oneoff-ticket-strip", "browserbase/stagehand"): False,
+    ("oneoff-ticket-strip", "dlt-hub/dlt"): False,
+    ("oneoff-ticket-strip", "google/langextract"): False,
+    ("oneoff-ticket-strip", "pymupdf/pymupdf"): False,
+    ("oneoff-ticket-strip", "sloria/textblob"): False,
+    ("png-alpha-to-white", "bunnymarcus/nano-banana-3-api"): False,
+    ("png-alpha-to-white", "charolettebradford1361985svo-bit/stable-sprite-animation"): False,
+    ("png-alpha-to-white", "goku-open/goku-image-to-svg-tool"): False,
+    ("png-alpha-to-white", "kozea/cairosvg"): False,
+    ("png-alpha-to-white", "marcodebe/dicom-ecg-plot"): False,
+    ("ssh-port-probe", "alabouali/bane"): False,
+    ("ssh-port-probe", "infinition/bjorn"): False,
+    ("ssh-port-probe", "network-unit-testing-system/nuts"): False,
+    ("ssh-port-probe", "niyankhadka/crypto-wallet-bruteforce"): False,
+    ("ssh-port-probe", "parvez/network_scanner"): False,
+    ("ssh-port-probe", "role1776/netmon"): False,
+    ("ssh-port-probe", "tamim1089/hikvisionexploiter"): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
