@@ -202,3 +202,53 @@ class TestGroundTruthLabelCoverage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRetrfixCommittedResults(unittest.TestCase):
+    def _rules_sha(self) -> str:
+        import hashlib
+        import re
+
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        norm = re.sub(r"(?m)^version:\s*[^\s#]+", "version: __NORMALIZED__", text)
+        return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+    def test_both_runs_real_pipeline_v2_frozen_rules_and_pairing(self):
+        d2 = json.loads((ROOT / "evals" / "ab_holdout_v2_results.json").read_text(encoding="utf-8"))
+        cases_d2 = [c["prompt"] for c in d2["cases"]]
+        seeds_d2 = sorted(r["seed"] for r in d2["runs"])
+        rules_sha = self._rules_sha()
+
+        for fname, kind, model_tag in [
+            ("ab_holdout_v2_retrfix_3b_results.json", "holdout_v2_retrfix_3b", "3b"),
+            ("ab_holdout_v2_retrfix_7b_results.json", "holdout_v2_retrfix_7b", "7b"),
+        ]:
+            d = json.loads((ROOT / "evals" / fname).read_text(encoding="utf-8"))
+            self.assertEqual(d.get("mode"), "real_ollama_generation")
+            self.assertEqual(d.get("result_kind"), kind)
+            self.assertTrue(d.get("tools_enabled"))
+            self.assertIn(model_tag, d["config"]["model"])
+            self.assertEqual(d["config"].get("retrieval_pipeline"), "v2_english_guard_coverage25")
+            self.assertEqual(d["config"].get("skill_rules_sha256"), rules_sha)
+            self.assertEqual([c["prompt"] for c in d["cases"]], cases_d2)
+            for key in ("arms", "temperature", "num_predict", "num_ctx", "max_tool_turns", "seed_base", "repeats"):
+                self.assertEqual(d["config"].get(key), d2["config"].get(key), f"{kind} config mismatch on {key}")
+            self.assertEqual(len(d["runs"]), 108)
+            self.assertEqual(sorted(r["seed"] for r in d["runs"]), seeds_d2)
+            for r in d["runs"]:
+                self.assertEqual(r.get("unreviewed_usable_repos", []), [])
+            for arm in ("baseline", "hint", "skill"):
+                g = d["summary"]["overall"][arm]
+                self.assertEqual(
+                    g["positive_off_topic_citations"] + g["listed_or_rejected_off_topic_citations"],
+                    g["off_topic_citations"],
+                )
+
+    def test_docs_blocks_synced_and_isolated(self):
+        for fname in ("ab_holdout_v2_retrfix_3b_results.json", "ab_holdout_v2_retrfix_7b_results.json"):
+            d = json.loads((ROOT / "evals" / fname).read_text(encoding="utf-8"))
+            self.assertEqual(ab.check_docs(d), [], f"check_docs failed for {fname}")
+        d3 = json.loads((ROOT / "evals" / "ab_holdout_v2_retrfix_3b_results.json").read_text(encoding="utf-8"))
+        d7 = json.loads((ROOT / "evals" / "ab_holdout_v2_retrfix_7b_results.json").read_text(encoding="utf-8"))
+        self.assertNotEqual(ab.markers_for(d3), ab.markers_for(d7))
+        self.assertNotEqual(ab.json_name_for(d3), ab.json_name_for(d7))

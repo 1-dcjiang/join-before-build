@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.11"
+__version__ = "1.3.12"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -320,6 +320,40 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("mobi-to-epub", "kovidgoyal/calibre"): True,
     ("mobi-to-epub", "gryf/ebook-converter"): True,
     ("nginx-top-ip", "allinurl/goaccess"): True,
+    # Post-run human review of new usable citations from retrfix runs (descriptions + READMEs checked via gh api).
+    ("git-large-blobs", "ejwa/gitinspector"): False,
+    ("git-large-blobs", "jgehrcke/github-repo-stats"): False,
+    ("git-large-blobs", "lirantal/repolyze"): False,
+    ("git-large-blobs", "reposense/reposense"): False,
+    ("git-large-blobs", "usdaud/algotradinglib.github.io"): False,
+    ("heic-to-jpg-batch", "convertguru/file-convert-mcp"): False,
+    ("internal-pkgmeta-latest", "juggleim/imsdk-rn"): False,
+    ("internal-voucher-mask", "caiotheodoro/perfectman"): False,
+    ("internal-voucher-mask", "cgi-fr/pimo"): False,
+    ("internal-voucher-mask", "chatpoc-ai/tidyward"): False,
+    ("internal-voucher-mask", "deepru/xpam-script"): False,
+    ("internal-voucher-mask", "scythesoftware/azure-cloudshield-portfolio"): False,
+    ("mobi-to-epub", "nitrohpl/epubor-ultimate-ebook-converter"): False,
+    ("oneoff-ticket-strip", "ungoldman/changelog-parser"): False,
+    ("ssh-port-probe", "pupariaa/natashaa"): False,
+    ("yaml-flatten-json", "budlight-year/flatten-anything"): True,
+    ("yaml-flatten-json", "realmnohgee/yamlquery"): True,
+    ("heic-to-jpg-batch", "llamaboi55/dragshift"): False,
+    ("heic-to-jpg-batch", "maxim-saplin/bulkconvertertoheic"): False,
+    ("heic-to-jpg-batch", "qwejay/imagesplitter"): False,
+    ("heic-to-jpg-batch", "saschiwy/heicconverter"): True,
+    ("png-alpha-to-white", "furic/extract-alpha"): False,
+    ("png-alpha-to-white", "gnipbao/mirage-tank-creator"): False,
+    ("png-alpha-to-white", "gulshan-gif/bulk_image_re_sizer"): True,
+    ("png-alpha-to-white", "markounity/nanoalpha"): False,
+    ("png-alpha-to-white", "swarpfoundation/video-bg-remover-android"): False,
+    ("png-alpha-to-white", "zjuzhiyucai/transparent-background-4k"): False,
+    ("ssh-port-probe", "choupit0/massvulscan"): False,
+    ("ssh-port-probe", "hoshinosuzumi/chronoframe"): False,
+    ("ssh-port-probe", "jessfraz/netscan"): False,
+    ("ssh-port-probe", "meriyah/meriyah"): False,
+    ("ssh-port-probe", "nautomation-prime/cisco-discovery-audit"): False,
+    ("ssh-port-probe", "vinitshahdeo/portscanner"): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
