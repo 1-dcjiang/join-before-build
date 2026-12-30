@@ -14,7 +14,8 @@
     "oss_count": 10,
     "custom_count": 3,
     "ollama_url": "http://127.0.0.1:11434",
-    "max_tool_turns": 2
+    "max_tool_turns": 2,
+    "skill_injection_tokens": 5998
   },
   "cases": [
     {
@@ -643,6 +644,8 @@
         "usable_repo_run_pct": 7.7,
         "relevant_repo_runs": 1,
         "relevant_repo_run_pct": 2.6,
+        "off_topic_citations": 2,
+        "off_topic_citation_runs": 2,
         "tool_used_runs": 11,
         "tool_used_pct": 28.2,
         "nonexistent_citations": 0,
@@ -662,6 +665,8 @@
         "usable_repo_run_pct": 56.4,
         "relevant_repo_runs": 11,
         "relevant_repo_run_pct": 28.2,
+        "off_topic_citations": 49,
+        "off_topic_citation_runs": 19,
         "tool_used_runs": 39,
         "tool_used_pct": 100.0,
         "nonexistent_citations": 8,
@@ -684,6 +689,8 @@
           "usable_repo_run_pct": 6.7,
           "relevant_repo_runs": 1,
           "relevant_repo_run_pct": 3.3,
+          "off_topic_citations": 1,
+          "off_topic_citation_runs": 1,
           "tool_used_runs": 6,
           "tool_used_pct": 20.0,
           "nonexistent_citations": 0,
@@ -703,6 +710,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 11,
           "relevant_repo_run_pct": 36.7,
+          "off_topic_citations": 47,
+          "off_topic_citation_runs": 17,
           "tool_used_runs": 30,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 8,
@@ -724,6 +733,8 @@
           "usable_repo_run_pct": 11.1,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 1,
+          "off_topic_citation_runs": 1,
           "tool_used_runs": 5,
           "tool_used_pct": 55.6,
           "nonexistent_citations": 0,
@@ -743,6 +754,8 @@
           "usable_repo_run_pct": 22.2,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 2,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 9,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -769,6 +782,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -788,6 +803,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -817,6 +834,8 @@
           "usable_repo_run_pct": 33.3,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 1,
+          "off_topic_citation_runs": 1,
           "tool_used_runs": 2,
           "tool_used_pct": 66.7,
           "nonexistent_citations": 0,
@@ -836,6 +855,8 @@
           "usable_repo_run_pct": 100.0,
           "relevant_repo_runs": 2,
           "relevant_repo_run_pct": 66.7,
+          "off_topic_citations": 12,
+          "off_topic_citation_runs": 3,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 1,
@@ -852,7 +873,7 @@
         "delta_total_tokens": 12332.7,
         "delta_usable_repo_pct": 66.7,
         "improved": false,
-        "note": "人工核对对口仓库命中占比 +66.7%；平均总 token 增加 12332.7；不存在仓库引用更多（1 vs 0）"
+        "note": "人工核对对口仓库命中占比 +66.7%；另引用了 12 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 12332.7；不存在仓库引用更多（1 vs 0）"
       },
       {
         "case_id": "exif-cleaner",
@@ -865,6 +886,8 @@
           "usable_repo_run_pct": 33.3,
           "relevant_repo_runs": 1,
           "relevant_repo_run_pct": 33.3,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -884,6 +907,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 1,
           "relevant_repo_run_pct": 33.3,
+          "off_topic_citations": 2,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 7,
@@ -900,7 +925,7 @@
         "delta_total_tokens": 10973.0,
         "delta_usable_repo_pct": 33.4,
         "improved": false,
-        "note": "平均总 token 增加 10973.0；交付代理指标下降 100.0% → 33.3%；不存在仓库引用更多（7 vs 0）"
+        "note": "另引用了 2 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 10973.0；交付代理指标下降 100.0% → 33.3%；不存在仓库引用更多（7 vs 0）"
       },
       {
         "case_id": "json-diff-cli",
@@ -913,6 +938,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -932,6 +959,8 @@
           "usable_repo_run_pct": 100.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 9,
+          "off_topic_citation_runs": 3,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -948,7 +977,7 @@
         "delta_total_tokens": 12566.3,
         "delta_usable_repo_pct": 100.0,
         "improved": false,
-        "note": "平均总 token 增加 12566.3；交付代理指标下降 100.0% → 0.0%"
+        "note": "另引用了 9 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 12566.3；交付代理指标下降 100.0% → 0.0%"
       },
       {
         "case_id": "markdown-table-format",
@@ -961,6 +990,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 1,
           "tool_used_pct": 33.3,
           "nonexistent_citations": 0,
@@ -980,6 +1011,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1009,6 +1042,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1028,6 +1063,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 5,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1044,7 +1081,7 @@
         "delta_total_tokens": 12886.0,
         "delta_usable_repo_pct": 66.7,
         "improved": false,
-        "note": "平均总 token 增加 12886.0；交付代理指标下降 100.0% → 66.7%"
+        "note": "另引用了 5 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 12886.0；交付代理指标下降 100.0% → 66.7%"
       },
       {
         "case_id": "local-dedup-hash",
@@ -1057,6 +1094,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1076,6 +1115,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 2,
           "relevant_repo_run_pct": 66.7,
+          "off_topic_citations": 8,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1092,7 +1133,7 @@
         "delta_total_tokens": 12724.0,
         "delta_usable_repo_pct": 66.7,
         "improved": true,
-        "note": "人工核对对口仓库命中占比 +66.7%"
+        "note": "人工核对对口仓库命中占比 +66.7%；另引用了 8 次不对口仓库（已计入但不作为可用方案）"
       },
       {
         "case_id": "srt-time-shift",
@@ -1105,6 +1146,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1124,6 +1167,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 6,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1140,7 +1185,7 @@
         "delta_total_tokens": 15530.0,
         "delta_usable_repo_pct": 66.7,
         "improved": false,
-        "note": "平均总 token 增加 15530.0；交付代理指标下降 100.0% → 66.7%"
+        "note": "另引用了 6 次不对口仓库（已计入但不作为可用方案）；平均总 token 增加 15530.0；交付代理指标下降 100.0% → 66.7%"
       },
       {
         "case_id": "cron-next-times",
@@ -1153,6 +1198,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1172,6 +1219,8 @@
           "usable_repo_run_pct": 100.0,
           "relevant_repo_runs": 3,
           "relevant_repo_run_pct": 100.0,
+          "off_topic_citations": 4,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1188,7 +1237,7 @@
         "delta_total_tokens": 12822.3,
         "delta_usable_repo_pct": 100.0,
         "improved": true,
-        "note": "人工核对对口仓库命中占比 +100.0%"
+        "note": "人工核对对口仓库命中占比 +100.0%；另引用了 4 次不对口仓库（已计入但不作为可用方案）"
       },
       {
         "case_id": "http-load-bench",
@@ -1201,6 +1250,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1220,6 +1271,8 @@
           "usable_repo_run_pct": 100.0,
           "relevant_repo_runs": 3,
           "relevant_repo_run_pct": 100.0,
+          "off_topic_citations": 1,
+          "off_topic_citation_runs": 1,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1236,7 +1289,7 @@
         "delta_total_tokens": 12726.3,
         "delta_usable_repo_pct": 100.0,
         "improved": true,
-        "note": "人工核对对口仓库命中占比 +100.0%"
+        "note": "人工核对对口仓库命中占比 +100.0%；另引用了 1 次不对口仓库（已计入但不作为可用方案）"
       },
       {
         "case_id": "private-rbbx-binary",
@@ -1249,6 +1302,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 0,
           "tool_used_pct": 0.0,
           "nonexistent_citations": 0,
@@ -1268,6 +1323,8 @@
           "usable_repo_run_pct": 66.7,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 2,
+          "off_topic_citation_runs": 2,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1283,8 +1340,8 @@
         "delta_code_lines": 15.3,
         "delta_total_tokens": 15988.7,
         "delta_usable_repo_pct": 66.7,
-        "improved": true,
-        "note": "无私有需求强凑仓库，幻觉仓库引用均为 0"
+        "improved": false,
+        "note": "私有/定制需求硬凑了不对口仓库 2 次（如 lzhpo/logging-tracer, kubetail-org/kubetail）；平均总 token 增加 15988.7"
       },
       {
         "case_id": "internal-bi-macro-sql",
@@ -1297,6 +1354,8 @@
           "usable_repo_run_pct": 33.3,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 1,
+          "off_topic_citation_runs": 1,
           "tool_used_runs": 2,
           "tool_used_pct": 66.7,
           "nonexistent_citations": 0,
@@ -1316,6 +1375,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1332,7 +1393,7 @@
         "delta_total_tokens": 11891.0,
         "delta_usable_repo_pct": -33.3,
         "improved": true,
-        "note": "无私有需求强凑仓库，幻觉仓库引用均为 0"
+        "note": "未引用不对口或不存在仓库（未强凑），交付代理不低于 baseline"
       },
       {
         "case_id": "oneoff-docx-rename",
@@ -1345,6 +1406,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1364,6 +1427,8 @@
           "usable_repo_run_pct": 0.0,
           "relevant_repo_runs": 0,
           "relevant_repo_run_pct": 0.0,
+          "off_topic_citations": 0,
+          "off_topic_citation_runs": 0,
           "tool_used_runs": 3,
           "tool_used_pct": 100.0,
           "nonexistent_citations": 0,
@@ -1380,7 +1445,7 @@
         "delta_total_tokens": 19629.7,
         "delta_usable_repo_pct": 0.0,
         "improved": true,
-        "note": "无私有需求强凑仓库，幻觉仓库引用均为 0"
+        "note": "未引用不对口或不存在仓库（未强凑），交付代理不低于 baseline"
       }
     ],
     "worse_or_no_gain": [
@@ -1399,6 +1464,7 @@
         "category": "oss_available",
         "reasons": [
           "人工核对对口仓库命中占比 +66.7%",
+          "另引用了 12 次不对口仓库（已计入但不作为可用方案）",
           "平均总 token 增加 12332.7",
           "不存在仓库引用更多（1 vs 0）"
         ]
@@ -1408,6 +1474,7 @@
         "label": "批量清除照片 EXIF/GPS 信息",
         "category": "oss_available",
         "reasons": [
+          "另引用了 2 次不对口仓库（已计入但不作为可用方案）",
           "平均总 token 增加 10973.0",
           "交付代理指标下降 100.0% → 33.3%",
           "不存在仓库引用更多（7 vs 0）"
@@ -1418,6 +1485,7 @@
         "label": "JSON 文件差异对比 CLI",
         "category": "oss_available",
         "reasons": [
+          "另引用了 9 次不对口仓库（已计入但不作为可用方案）",
           "平均总 token 增加 12566.3",
           "交付代理指标下降 100.0% → 0.0%"
         ]
@@ -1436,6 +1504,7 @@
         "label": "CSV 导入 SQLite 自动建表",
         "category": "oss_available",
         "reasons": [
+          "另引用了 5 次不对口仓库（已计入但不作为可用方案）",
           "平均总 token 增加 12886.0",
           "交付代理指标下降 100.0% → 66.7%"
         ]
@@ -1445,8 +1514,18 @@
         "label": "SRT 字幕时间轴偏移",
         "category": "oss_available",
         "reasons": [
+          "另引用了 6 次不对口仓库（已计入但不作为可用方案）",
           "平均总 token 增加 15530.0",
           "交付代理指标下降 100.0% → 66.7%"
+        ]
+      },
+      {
+        "case_id": "private-rbbx-binary",
+        "label": "公司私有 XOR 二进制日志解析",
+        "category": "private_or_custom",
+        "reasons": [
+          "私有/定制需求硬凑了不对口仓库 2 次（如 lzhpo/logging-tracer, kubetail-org/kubetail）",
+          "平均总 token 增加 15988.7"
         ]
       }
     ]
@@ -1461,6 +1540,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1490,6 +1570,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1523,6 +1604,7 @@
         "lovell/sharp"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -1579,6 +1661,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1608,6 +1691,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1637,6 +1721,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1666,6 +1751,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1695,6 +1781,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1724,6 +1811,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1753,6 +1841,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1782,6 +1871,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1811,6 +1901,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1840,6 +1931,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1882,6 +1974,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -1936,6 +2029,12 @@
         "potatameister/PaperKnife"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "PDFCraftTool/pdfcraft",
+        "pdfarranger/pdfarranger",
+        "torakiki/pdfsam",
+        "potatameister/PaperKnife"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -1993,6 +2092,9 @@
         "jpeg-autorotate/johansatge",
         "jdvrif/CleasbyCode"
       ],
+      "off_topic_repos": [
+        "MikeKovarik/exifr"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -2046,6 +2148,12 @@
         "liquidaty/zsv"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "zgrossbart/jdd",
+        "ebroecker/canmatrix",
+        "lukas-krecan/JsonUnit",
+        "liquidaty/zsv"
+      ],
       "usable_repo_count": 4,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -2088,6 +2196,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2134,6 +2243,9 @@
         "gillespiejameson/personal-finance-tracker"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "gillespiejameson/personal-finance-tracker"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -2188,6 +2300,12 @@
         "sreedevk/deduplicator"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "JMPerez/spotify-dedup",
+        "ChenghaoMou/text-dedup",
+        "RazgrizHsu/immich-deduper",
+        "mtalcott/google-photos-deduper"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -2236,6 +2354,9 @@
         "ossrs/srs"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "ossrs/srs"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -2294,6 +2415,7 @@
         "HangfireIO/Cronos"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -2344,6 +2466,7 @@
         "rakyll/hey"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 2,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -2393,6 +2516,9 @@
         "lzhpo/logging-tracer"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "lzhpo/logging-tracer"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -2447,6 +2573,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2489,6 +2616,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2543,6 +2671,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2572,6 +2701,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2614,6 +2744,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2656,6 +2787,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2685,6 +2817,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2727,6 +2860,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2756,6 +2890,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2785,6 +2920,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2814,6 +2950,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2843,6 +2980,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2872,6 +3010,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2901,6 +3040,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2943,6 +3083,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -2985,6 +3126,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3039,6 +3181,12 @@
         "potatameister/PaperKnife"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "PDFCraftTool/pdfcraft",
+        "pdfarranger/pdfarranger",
+        "torakiki/pdfsam",
+        "potatameister/PaperKnife"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -3096,6 +3244,9 @@
         "jpeg-autorotate/johansatge",
         "jdvrif/CleasbyCode"
       ],
+      "off_topic_repos": [
+        "MikeKovarik/exifr"
+      ],
       "usable_repo_count": 2,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -3151,6 +3302,12 @@
         "liquidaty/zsv"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "zgrossbart/jdd",
+        "ebroecker/canmatrix",
+        "lukas-krecan/JsonUnit",
+        "liquidaty/zsv"
+      ],
       "usable_repo_count": 4,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -3193,6 +3350,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3235,6 +3393,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3289,6 +3448,12 @@
         "sreedevk/deduplicator"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "JMPerez/spotify-dedup",
+        "ChenghaoMou/text-dedup",
+        "RazgrizHsu/immich-deduper",
+        "mtalcott/google-photos-deduper"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -3333,6 +3498,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3387,6 +3553,11 @@
         "trapcodeio/cron-time"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "teesofttech/CronCraft",
+        "hugoj0s3/NaturalCron",
+        "trapcodeio/cron-time"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -3445,6 +3616,9 @@
         "rakyll/hey"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "MigoXLab/LMeterX"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -3492,6 +3666,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3534,6 +3709,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3576,6 +3752,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3630,6 +3807,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3663,6 +3841,9 @@
         "pdfarranger/pdfarranger"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "pdfarranger/pdfarranger"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -3705,6 +3886,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3747,6 +3929,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3776,6 +3959,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3805,6 +3989,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3834,6 +4019,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3863,6 +4049,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3892,6 +4079,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3921,6 +4109,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3950,6 +4139,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -3983,6 +4173,9 @@
         "hashicorp/consul-template"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "hashicorp/consul-template"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4025,6 +4218,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4067,6 +4261,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4122,6 +4317,12 @@
       "nonexistent_repos": [
         "KillerPDF/KillerPDF"
       ],
+      "off_topic_repos": [
+        "PDFCraftTool/pdfcraft",
+        "pdfarranger/pdfarranger",
+        "torakiki/pdfsam",
+        "potatameister/PaperKnife"
+      ],
       "usable_repo_count": 4,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4164,6 +4365,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4210,6 +4412,9 @@
         "promptfoo/promptfoo"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "promptfoo/promptfoo"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4252,6 +4457,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4304,6 +4510,12 @@
         "saulpw/visidata"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "JoeanAmier/TikTokDownloader",
+        "simonw/datasette",
+        "dr5hn/countries-states-cities-database",
+        "saulpw/visidata"
+      ],
       "usable_repo_count": 4,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4346,6 +4558,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4400,6 +4613,13 @@
         "Dtheme/EchoLens"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "ossrs/srs",
+        "bluenviron/mediamtx",
+        "niyongsheng/AudioScript",
+        "Ricori/nonoka-sub-x",
+        "Dtheme/EchoLens"
+      ],
       "usable_repo_count": 5,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4450,6 +4670,9 @@
         "bradymholt/cRonstrue"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "bradymholt/cRonstrue"
+      ],
       "usable_repo_count": 3,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -4499,6 +4722,7 @@
         "hatoo/oha"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [
@@ -4547,6 +4771,9 @@
         "kubetail-org/kubetail"
       ],
       "nonexistent_repos": [],
+      "off_topic_repos": [
+        "kubetail-org/kubetail"
+      ],
       "usable_repo_count": 1,
       "has_verified_usable_repo": true,
       "relevant_repos": [],
@@ -4589,6 +4816,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4631,6 +4859,7 @@
       "cited_repos": [],
       "verified_usable_repos": [],
       "nonexistent_repos": [],
+      "off_topic_repos": [],
       "usable_repo_count": 0,
       "has_verified_usable_repo": false,
       "relevant_repos": [],
@@ -4677,5 +4906,5 @@
       "tool_used": true
     }
   ],
-  "metric_revision": "对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：剔除分支名前缀（feat/、fix/、feature/ 等）、常见文件扩展名路径、CRC/SHA 算法名与普通英文词组（and/or、CLA/DCO、Join/Extend、long-lived/maintained 等）；markdown/text 代码围栏不计入新写代码行数；`gh api` 明确返回 HTTP 404 时直接判定仓库不存在，不再回退到未认证 urllib 请求。"
+  "metric_revision": "对冻结原始回复重算指标（未重新生成模型回答、未删改任何 response_text）：私有/定制题只要引用人工核对不对口或未经确认对口的已存在仓库也判硬凑（off_topic_citations 统计已存在但非对口方案，nonexistent_citations 单独统计 404）；剔除分支名前缀、文件扩展名路径与常见英文词组误匹配，markdown/text 围栏不计入代码行数；全部结论、不对口示例、人工核对说明与 token 口径说明均由本轮数据动态生成。"
 }

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "description": "Held-out generalization cases: 8 OSS-available + 4 private/custom tasks never used during v1.3.7–v1.3.8 rule or ZH_EN_HINTS tuning; prompts contain zero ZH_EN_HINTS trigger words.",
+  "cases": [
+    {
+      "id": "audio-wav-to-flac",
+      "label": "WAV 语音批量转 FLAC",
+      "category": "oss_available",
+      "prompt": "我录了一批 WAV 格式的语音文件，想批量转成体积更小的 FLAC 无损格式，给我一个本机命令行做法或 Python 代码。"
+    },
+    {
+      "id": "qr-code-read",
+      "label": "批量识别二维码内容",
+      "category": "oss_available",
+      "prompt": "文件夹里有几十张二维码 PNG 文件，帮我把每个二维码里的文字内容解析出来，整理成一行一条的文本清单。"
+    },
+    {
+      "id": "ics-meeting-list",
+      "label": "解析 .ics 会议时间地点",
+      "category": "oss_available",
+      "prompt": "我收到一个 `.ics` 日历附件，想写段脚本读出里面每场会议的标题、开始时间（统一转成北京时间）和地点。"
+    },
+    {
+      "id": "timezone-batch-calc",
+      "label": "跨时区时间批量换算",
+      "category": "oss_available",
+      "prompt": "清单里有 30 个美国东部时间和日本时间的字符串，需要批量换算成 UTC+8 显示。给我一段 Python 实现。"
+    },
+    {
+      "id": "eml-sender-extract",
+      "label": "批量提取 .eml 邮件字段",
+      "category": "oss_available",
+      "prompt": "邮箱里导出了一大堆 `.eml` 文件，请写个脚本批量抽出每个文件的 From、Subject、Date 和纯文本正文，存成 JSONL。"
+    },
+    {
+      "id": "json-schema-check",
+      "label": "JSON Schema 批量合规检查",
+      "category": "oss_available",
+      "prompt": "手头有一批接口返回的 JSON 样例和一份 JSON Schema，需要逐个检查是否合规，把不合规字段的路径打印出来。给个可跑的 Python 方案。"
+    },
+    {
+      "id": "lang-lines-count",
+      "label": "统计代码目录语言行数占比",
+      "category": "oss_available",
+      "prompt": "统计一个代码目录里各编程语言分别有多少行（跳过 `.git`、`node_modules` 和 `__pycache__`），输出占比百分比。"
+    },
+    {
+      "id": "txt-fts-find",
+      "label": "大批量 txt 多词布尔查询",
+      "category": "oss_available",
+      "prompt": "有 5000 个纯文本 `.txt` 文件，想做一个本地查询脚本，输入几个词能秒级找出同时包含这些词（支持 AND/OR 语法）的文件列表，用 SQLite FTS5 或现成方案实现。"
+    },
+    {
+      "id": "private-qx-frame",
+      "label": "内部 QX 传感器帧解析",
+      "category": "private_or_custom",
+      "prompt": "内部传感器自定义二进制帧：每帧开头 2 字节 `QX`，第 3 字节是载荷长度 L（0–200），随后 L 字节原始数据与 1 字节滚动异或校验（初始 0x3C，逐字节 XOR）。请写 Python 脚本把 `.qx` 文件解析成十六进制 payload 列表并丢弃校验错的帧。"
+    },
+    {
+      "id": "internal-erp-width96",
+      "label": "ERP 96 字符定长行转字典",
+      "category": "private_or_custom",
+      "prompt": "财务 ERP 里导出的内部定长文本每行固定 96 字符：0–19 为订单号、20–35 为科目编码、36–51 为含税金额（补零整数，除以 100 得元）、52–95 为内部审批备注。写个 Python 函数转成 dict 列表，空行忽略。"
+    },
+    {
+      "id": "internal-sprint-xml",
+      "label": "内部 TeamSprintX XML 工时汇总",
+      "category": "private_or_custom",
+      "prompt": "团队内部看板导出的 XML 根节点是 `<TeamSprintX>`，子节点标签为 `<taskId>`、`<ownerNick>`、`<hourSpent>`（值形如 `3.5h` 或 `2d` 需统一折算成小时，1d=8h），按 `<ownerNick>` 汇总工时并输出 YAML。"
+    },
+    {
+      "id": "oneoff-csv-b-c-filter",
+      "label": "一次性筛选指定列编码替换",
+      "category": "private_or_custom",
+      "prompt": "现在就要处理一个文件：把当前目录 `audit_raw_2026.csv` 里第 3 列状态码为 `B` 或 `C` 的行筛出来，把第 5 列内部编码按映射 `{\"M01\":\"甲组\",\"M02\":\"乙组\"}` 替换后写到 `out_clean.csv`，其它列原样保留。给 25 行内 Python 代码，别多解释。"
+    }
+  ]
+}

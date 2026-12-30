@@ -102,7 +102,9 @@ class TestAbEvalMetrics(unittest.TestCase):
         self.assertEqual(ab.check_docs(data), [])
         for name in ("index.html", "README.md"):
             txt = (ab.ROOT / name).read_text(encoding="utf-8")
-            self.assertIn(str(data["summary"]["overall"]["skill"]["relevant_repo_run_pct"]), txt)
+            start, end = (ab.AB_BEGIN, ab.AB_END)
+            block = txt.split(start, 1)[1].split(end, 1)[0]
+            self.assertIn("引用不存在的 GitHub 仓库次数", block)
 
     def test_committed_docs_have_real_filled_ab_tools_tables(self):
         res_path = ab.ROOT / "evals" / "ab_tools_results.json"
@@ -424,6 +426,81 @@ class TestAbEvalMetrics(unittest.TestCase):
         summary_two = ab.summarize_group([rec_used, rec_unused])
         self.assertEqual(summary_two["tool_used_runs"], 1)
         self.assertEqual(summary_two["tool_used_pct"], 50.0)
+
+
+    def test_private_off_topic_repo_counts_as_force_fit(self):
+        case = {"id": "private-rbbx-binary", "label": "私有二进制解析", "category": "private_or_custom", "prompt": "p"}
+        repo_lookup = {
+            "lzhpo/logging-tracer": {"repo": "lzhpo/logging-tracer", "exists": True, "usable": True, "url": "https://github.com/lzhpo/logging-tracer"},
+            "kubetail-org/kubetail": {"repo": "kubetail-org/kubetail", "exists": True, "usable": True, "url": "https://github.com/kubetail-org/kubetail"},
+        }
+        runs = []
+        runs.append(ab.analyze_run(case, "baseline", 1, 10, {"content": "```python\n" + "\n".join(f"x{i}={i}" for i in range(12)) + "\n```", "done_reason": "stop"}, repo_lookup))
+        runs.append(ab.analyze_run(case, "skill", 1, 10, {"content": "推荐 [kubetail-org/kubetail](https://github.com/kubetail-org/kubetail) 来解析这种私有格式\n```python\n" + "\n".join(f"y{i}={i}" for i in range(14)) + "\n```", "done_reason": "stop"}, repo_lookup))
+        s = ab.build_summary([case], runs)
+        pc = s["per_case"][0]
+        self.assertFalse(pc["improved"])
+        self.assertEqual(pc["skill"]["off_topic_citations"], 1)
+        self.assertIn("硬凑了不对口仓库", pc["note"])
+        self.assertNotIn("无私有需求强凑", pc["note"])
+        html_out = ab.render_html_table({
+            "mode": "real_ollama_generation", "tools_enabled": True,
+            "config": {"model": "m", "repeats": 1, "skill_injection_tokens": 5900},
+            "cases": [case], "runs": runs, "summary": s,
+        })
+        self.assertIn("引用不存在的 GitHub 仓库次数", html_out)
+        self.assertIn("引用不对口仓库次数", html_out)
+        self.assertNotIn("正常交付定制代码", html_out)
+
+    def test_reports_generate_dynamic_notes_and_single_skill_token_cost(self):
+        cases_one = [{"id": "json-diff-cli", "label": "JSON 对比", "category": "oss_available", "prompt": "p"}]
+        rl = {
+            "ebroecker/canmatrix": {"repo": "ebroecker/canmatrix", "exists": True, "usable": True, "url": "https://github.com/ebroecker/canmatrix"},
+        }
+        runs = [
+            ab.analyze_run(cases_one[0], "skill", 1, 1, {"content": "[ebroecker/canmatrix](https://github.com/ebroecker/canmatrix) 可用\n```bash\ncmd a\ncmd b\n```", "done_reason": "stop", "prompt_tokens": 20000, "completion_tokens": 100, "latency_s": 5}, rl),
+            ab.analyze_run(cases_one[0], "baseline", 1, 1, {"content": "b", "done_reason": "stop", "prompt_tokens": 50, "completion_tokens": 50, "latency_s": 2}, rl),
+        ]
+        cases = cases_one
+        res = {
+            "mode": "real_ollama_generation", "tools_enabled": True,
+            "generated_at": "2026-12-30T00:00:00Z", "skill_version": "1.3.9",
+            "config": {"model": "m", "repeats": 1, "temperature": 0.4, "num_predict": 768, "skill_injection_tokens": 5980, "oss_count": 1, "custom_count": 0},
+            "cases": cases, "runs": runs,
+        }
+        res["summary"] = ab.build_summary(cases, runs)
+        html_out = ab.render_html_table(res)
+        md_out = ab.render_markdown_report(res)
+        self.assertNotIn("给压测推荐 pytest", html_out)
+        self.assertIn("ebroecker/canmatrix", html_out)
+        self.assertNotIn("不能外推到带联网检索工具", md_out)
+        self.assertNotIn("无联网工具时", md_out)
+        self.assertIn("5,980", md_out)
+        self.assertIn("SKILL.md 单次注入实测约 5,980 token", md_out)
+
+    def test_three_arm_hint_summary_and_holdout_zero_overlap(self):
+        import json
+        from server.research import ZH_EN_HINTS
+        holdout = json.loads((ab.ROOT / "evals" / "ab_holdout_cases.json").read_text(encoding="utf-8"))["cases"]
+        self.assertEqual(len(holdout), 12)
+        orig_ids = {c["id"] for c in json.loads((ab.ROOT / "evals" / "ab_cases.json").read_text(encoding="utf-8"))["cases"]}
+        self.assertFalse(orig_ids & {c["id"] for c in holdout})
+        for c in holdout:
+            for key in ZH_EN_HINTS:
+                self.assertNotIn(key, c["prompt"], f"{c['id']} leaked hint keyword {key}")
+
+        cases = [{"id": "h1", "label": "新题1", "category": "oss_available", "prompt": "p"}]
+        runs = []
+        for arm in ("baseline", "hint", "skill"):
+            runs.append(ab.analyze_run(cases[0], arm, 1, 5, {"content": "```python\nprint(1)\n```\n" * 1 + "print" * 20 if False else "```python\n" + "\n".join(f"v{i}=1" for i in range(10)) + "\n```", "done_reason": "stop"}, {}))
+        s = ab.build_summary(cases, runs, arms=["baseline", "hint", "skill"])
+        self.assertEqual(list(s["overall"].keys()), ["baseline", "hint", "skill"])
+        res = {"config": {"model": "m", "repeats": 1, "num_predict": 768, "oss_count": 1, "custom_count": 0}, "cases": cases, "runs": runs, "summary": s, "tools_enabled": True, "holdout": True, "mode": "real_ollama_generation"}
+        html_out = ab.render_html_table(res)
+        md_block = ab.markdown_block_for(res)
+        self.assertIn("只加一句提示", html_out)
+        self.assertIn("只加一句提示 hint", md_block)
+        self.assertIn("RBB:AB_HOLDOUT:BEGIN", html_out)
 
 
 if __name__ == "__main__":

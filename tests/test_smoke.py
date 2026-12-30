@@ -84,9 +84,9 @@ class TestHelpers(unittest.TestCase):
     def test_keyword_starting_with_dash_goes_after_terminator(self):
         argv = repo_scan.search_args("-foo", 50, "2025-01-01", 6)
         self.assertEqual(argv[:2], ["search", "repos"])
-        self.assertEqual(argv[-2], "--")
-        self.assertTrue(argv[-1].startswith("-foo "))
+        self.assertEqual(argv[argv.index("--"):], ["--", "-foo"])
         self.assertLess(argv.index("--archived=false"), argv.index("--"))
+        self.assertIn("--stars", argv[:argv.index("--")])
 
     def test_recorded_gh_json_parses_into_rows(self):
         """契约测试：直接喂录好的 `gh search repos --json` 输出，不 mock gh。"""
@@ -156,7 +156,7 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(run_mock.call_args.kwargs["env"]["GH_HOST"], "ghe.example.com")
 
     def test_version_is_exposed(self):
-        self.assertEqual(repo_scan.__version__, "1.3.8")
+        self.assertEqual(repo_scan.__version__, "1.3.9")
 
     def test_verify_localized_defines_version_once(self):
         path = os.path.join(ROOT, "scripts", "verify_localized.py")
@@ -164,7 +164,7 @@ class TestHelpers(unittest.TestCase):
             source = fh.read()
         matches = re.findall(r"^__version__\s*=", source, re.MULTILINE)
         self.assertEqual(len(matches), 1)
-        self.assertIn('__version__ = "1.3.8"', source)
+        self.assertIn('__version__ = "1.3.9"', source)
 
     def test_cli_argument_validators(self):
         self.assertEqual(repo_scan._stars_arg("0"), 0)
@@ -202,7 +202,12 @@ class TestHelpers(unittest.TestCase):
 
     def test_search_args_include_the_star_boundary(self):
         argv = repo_scan.search_args("sync", 50, "2025-01-01", 6)
-        self.assertIn("sync stars:>=50 pushed:>=2025-01-01", argv)
+        self.assertNotIn("sync stars:>=50 pushed:>=2025-01-01", argv)
+        self.assertIn("--stars", argv)
+        self.assertIn(">=50", argv)
+        self.assertIn("--updated", argv)
+        self.assertIn(">=2025-01-01", argv)
+        self.assertEqual(argv[argv.index("--") + 1:], ["sync"])
 
     def test_which_path_only_ignores_cwd_and_relative_entries(self):
         tmp = tempfile.mkdtemp(prefix="rbb_cwd_")
@@ -313,11 +318,8 @@ class TestGhContract(unittest.TestCase):
 
     def _exe(self):
         if os.name == "nt":
-            path = os.path.join(self.tmp, "gh.bat")
-            with open(path, "w", encoding="ascii", newline="\r\n") as fh:
-                fh.write("@echo off\n")
-                fh.write(f'"{sys.executable}" "{self.script}" %*\n')
-            return path
+            # 用 python.exe + 脚本路径直接作 argv 前缀，避免 cmd.exe 把 --stars >=50 中的 > 当重定向。
+            return [sys.executable, self.script]
         path = os.path.join(self.tmp, "gh")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("#!/bin/sh\n")
@@ -335,7 +337,8 @@ class TestGhContract(unittest.TestCase):
         with open(os.path.join(self.tmp, "argv.txt"), encoding="utf-8") as fh:
             argv = fh.read().splitlines()
         self.assertIn("--", argv, "检索串必须放在 -- 之后")
-        self.assertTrue(argv[-1].startswith("video clip "))
+        self.assertEqual(argv[argv.index("--") + 1:], ["video", "clip"])
+        self.assertNotIn("stars:", " ".join(argv[argv.index("--") + 1:]))
         self.assertLess(argv.index("--archived=false"), argv.index("--"))
 
 
