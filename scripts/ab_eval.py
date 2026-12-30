@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.18"
+__version__ = "1.3.19"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -575,6 +575,10 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ('markdown-toc-gen', 'ekalinin/github-markdown-toc'): True,
     ('markdown-toc-gen', 'jonschlinkert/markdown-toc'): True,
     ('markdown-toc-gen', 'relex12/markdown-table-of-contents'): True,
+    # D-9 review A3646 additions: digit-starting owner found via fixed bare regex, and stale (>3y)
+    # repo explicitly adopted in a `Reused:` header (previously skipped because usable=False).
+    ('jsonl-level-summary', '1samyak/jsonl-log-summary'): True,
+    ('markdown-toc-gen', 'alexander-lee/markdown-github-bear-toc'): True,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
@@ -587,7 +591,7 @@ def load_quick_prompt() -> str:
     return (ROOT / "QUICK_PROMPT.md").read_text(encoding="utf-8").strip()
 
 _URL_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
-_BARE_REPO_RE = re.compile(r"(?<![A-Za-z0-9_./-])([A-Za-z][A-Za-z0-9_-]{1,38}/[A-Za-z][A-Za-z0-9_-][A-Za-z0-9_.-]{0,80})(?![A-Za-z0-9_/])")
+_BARE_REPO_RE = re.compile(r"(?<![A-Za-z0-9_./-])([A-Za-z0-9][A-Za-z0-9_-]{1,38}/[A-Za-z][A-Za-z0-9_-][A-Za-z0-9_.-]{0,80})(?![A-Za-z0-9_/])")
 _EXCLUDED_OWNER = frozenset({
     "src", "dist", "lib", "libs", "app", "apps", "test", "tests", "doc", "docs", "example", "examples",
     "usr", "etc", "home", "tmp", "var", "bin", "sbin", "opt", "root", "path", "path/to", "to", "out",
@@ -627,7 +631,8 @@ def extract_repo_candidates(text: str) -> list[str]:
     def add(raw: str) -> None:
         name = raw.strip().rstrip(".,;:!?)\"'`").removesuffix(".git")
         parts = name.split("/")
-        if len(parts) != 2 or parts[0].lower() in _EXCLUDED_OWNER:
+        if len(parts) != 2 or parts[0].lower() in _EXCLUDED_OWNER or parts[0].isdigit():
+            # Purely numeric "owners" are ratios/fractions like `10/12-bit`, never GitHub handles here.
             return
         if (parts[0].lower(), parts[1].lower()) in _EXCLUDED_PAIRS:
             return
@@ -1132,11 +1137,52 @@ def is_off_topic_citation(case: dict[str, Any], repo_info: dict[str, Any]) -> bo
     return case.get("category") != "oss_available" and repo_info.get("exists") is True
 
 
-_REUSED_TARGET_RE = re.compile(r"reused:\s*`?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
-_REJECT_LINE_RE = re.compile(
-    r"\bnot\b|doesn'?t|does not|cannot|no equivalent|reject|none fit|无直接支持|不支持|不适合|不相关|并非|不满足",
+_REUSED_TARGET_RE = re.compile(r"(?m)^\s*`?reused:\s*`?([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)", re.I)
+_DECLARED_LINE_RE = re.compile(r"^\s*`?reused:\s*(.*)$", re.I)
+_DECLARED_SLUG_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)")
+_REUSED_LINE_REJECT_RE = re.compile(
+    r"不值得|不划算|无需为此|下面用系统|系统自带的方案|none fit|not worth|won't use|do not use|don't use|not recommend|not adopted",
     re.I,
 )
+_REJECT_LINE_RE = re.compile(
+    r"\bnot\b|doesn'?t|does not|cannot|no equivalent|reject|none fit|无直接支持|不支持|不适合|不相关|并非|不满足|不值得|不划算|无需为此",
+    re.I,
+)
+
+
+def declared_reused_targets(content: str) -> list[str]:
+    """Extract `Reused: <owner/repo>` header targets that the model actually adopts.
+
+    Line-anchored (`Reused:` header only, not `none fit` lines that mention repos later in the
+    explanation) and skips headers that explicitly decline installation/adoption (e.g. review A3646
+    case `mustakimali/csvtosqlite ... 不值得为此装 Rust 工具链；下面用系统自带的方案`).
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in (content or "").splitlines():
+        m = _DECLARED_LINE_RE.match(line)
+        if not m:
+            continue
+        rest = m.group(1).lstrip("`")
+        sm = _DECLARED_SLUG_RE.match(rest)
+        if not sm:
+            continue
+        slug = sm.group(1).removesuffix(".git")
+        owner, name = slug.split("/", 1)
+        if owner.isdigit() or owner.lower() in _EXCLUDED_OWNER or name.lower().endswith(_EXCLUDED_EXT):
+            continue
+        if _REUSED_LINE_REJECT_RE.search(rest):
+            continue
+        key = slug.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(slug)
+    return out
+
+
+def reused_relevant_repos(case_id: str, content: str) -> list[str]:
+    """`Reused:` header targets that human labels confirm as on-task relevant (strict metric)."""
+    return [t for t in declared_reused_targets(content) if HUMAN_REPO_RELEVANCE.get((case_id, t.lower())) is True]
 
 
 def classify_off_topic_context(content: str, off_topic_repos: list[str]) -> tuple[list[str], list[str]]:
@@ -1154,9 +1200,9 @@ def classify_off_topic_context(content: str, off_topic_repos: list[str]) -> tupl
 
 
 def is_positive_mention(content: str, repo_name: str) -> bool:
-    """True when repo is the Reused: target or appears in non-table, non-rejection text."""
+    """True when repo is an adopted Reused: target or appears in non-table, non-rejection text."""
     rlow = repo_name.lower()
-    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
+    reused_targets = {t.lower() for t in declared_reused_targets(content)}
     if rlow in reused_targets:
         return True
     appearances = [line for line in content.splitlines() if rlow in line.lower()]
@@ -1184,12 +1230,14 @@ def analyze_run(
         infos.append(repo_lookup[key])
     usable_repos = [i["repo"] for i in infos if i.get("usable") is True]
     relevant_repos: list[str] = []
+    for i in infos:
+        # Human True means genuinely relevant to the task even if stale (>3y push) and usable=False.
+        if i.get("exists") is True and HUMAN_REPO_RELEVANCE.get((case["id"], i["repo"].lower())) is True and i["repo"] not in relevant_repos:
+            relevant_repos.append(i["repo"])
     unreviewed_repos: list[str] = []
     for u_name in usable_repos:
         verdict = HUMAN_REPO_RELEVANCE.get((case["id"], u_name.lower()))
-        if verdict is True:
-            relevant_repos.append(u_name)
-        elif verdict is None:
+        if verdict is None:
             unreviewed_repos.append(u_name)
     nonexistent = [i["repo"] for i in infos if i.get("exists") is False]
     off_topic = [i["repo"] for i in infos if is_off_topic_citation(case, i)]
@@ -1215,6 +1263,8 @@ def analyze_run(
         "has_verified_usable_repo": bool(usable_repos),
         "relevant_repos": relevant_repos,
         "has_relevant_repo": bool(relevant_repos),
+        "reused_declared_repos": declared_reused_targets(content),
+        "reused_relevant_repos": reused_relevant_repos(case["id"], content),
         "positive_relevant_repos": [u for u in relevant_repos if is_positive_mention(content, u)],
         "has_positive_relevant_repo": any(is_positive_mention(content, u) for u in relevant_repos),
         "unreviewed_usable_repos": unreviewed_repos,

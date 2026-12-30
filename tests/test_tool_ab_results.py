@@ -58,6 +58,25 @@ class TestToolAbCommittedResults(unittest.TestCase):
             self.assertEqual(row["old_rel_n"], sum(1 for r in row["old_cands"] if r.lower() in ts))
             self.assertEqual(row["new_rel_n"], sum(1 for r in row["new_cands"] if r.lower() in ts))
 
+    def test_d9_reused_metric_excludes_declined_and_uses_single_source(self):
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from scripts.ab_eval import reused_relevant_repos
+
+        d = json.loads((ROOT / "evals" / "ab_tool_ab_d9_results.json").read_text(encoding="utf-8"))
+        cases = {c["id"]: c for c in d["cases"]}
+        oss_reused = {}
+        for r in d["runs"]:
+            if cases[r["case_id"]]["category"] != "oss_available":
+                continue
+            oss_reused[r["arm"]] = oss_reused.get(r["arm"], 0) + (1 if reused_relevant_repos(r["case_id"], r["response_text"]) else 0)
+        self.assertEqual(oss_reused, {"quick_old": 0, "quick_new": 0, "skill_old": 1, "skill_new": 5})
+        for _, old_a, new_a in rtd.PAIRS:
+            old_m = rtd._metrics_for(d, old_a, "oss_available")
+            new_m = rtd._metrics_for(d, new_a, "oss_available")
+            self.assertEqual(old_m["reused_true_n"], oss_reused[old_a])
+            self.assertEqual(new_m["reused_true_n"], oss_reused[new_a])
+
     def test_d9_docs_blocks_synced(self):
         self.assertEqual(rtd.check_docs(), [])
 

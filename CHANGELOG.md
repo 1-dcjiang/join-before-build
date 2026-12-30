@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.19 — 2026-12-30
+
+按复审报告 A3646 的“修改顺序”第 1–3 组完成修正（D-9 指标重标重算与限定说明、MCP 检索问题 2/3/4/5、HTTP 客户端代理与 token 作用域问题 6）。**未重跑任何模型生成实验**：重算完全基于冻结的 72 条 `response_text`，原文逐字节未动。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.19。
+
+- **问题 1、7（D-9 确定口径与仓库识别，已重标重算并同步首页/报告/CHANGELOG）**：
+  - 问题 1：`ab_eval.py` 新增行首锚定的 `declared_reused_targets` 与 `reused_relevant_repos`，排除 `Reused:` 行明确拒绝安装的语境（“不值得为此装 Rust 工具链；下面用系统自带的方案”等），`is_positive_mention` 与 `render_tool_ab_docs.py` 统一改为调用同一函数，不再出现分析器与渲染器各用一套正则。补入两条人工核对 True 标签（`1samyak/jsonl-log-summary` 与 `alexander-lee/markdown-github-bear-toc`），并修正 `analyze_run`：显式人工 `True` 的对口仓库不再因超 3 年未推送 `usable=False` 被过滤掉。
+  - 重算后 `Reused:` 行确定口径：OSS 子集 `skill` **1/12（8.3%）→ 5/12（41.7%）**（原误报 0/12 → 5/12 收窄为 1 对 5），`quick` 两臂均为 **0/12**；`skill_new` 正面推荐合计仍为 **6/12（50.0%）**（5 次 `Reused:` 行 + 1 次 Full-lane `sqlite-utils`），`skill_old` 正面推荐 **1/12**。新增 `HUMAN_REPO_RELEVANCE` 组合已用只读 GitHub 元数据核实存在与描述对口，重算后 **0 未核对项**，输入/输出 token 总量不变（914,480 / 116,867）。
+  - 问题 7：裸写仓库识别 `_BARE_REPO_RE` 的 owner 允许数字开头（如 `1samyak`、`1-dcjiang`），同时排除纯数字“owner”（避免把 `10/12-bit` 比例词误当仓库）。`analyze_run` 记录的 `reused_declared_repos` / `reused_relevant_repos` 字段随重算写入冻结 JSON，并附带 `response_texts_sha256`。
+- **问题 9 与 D-9 限定说明补齐**：
+  - 新增可复现脚本 `scripts/ab_tool_backend_eval.py`（参数化 `--old-root` / `--new-root` / `--cases`，默认读取 `evals/quick_holdout_cases.json` 的 6 道冻结题，四条件固定 seed 均衡混排、`--resume` 断点续跑；`--rescore` 为纯离线重算模式，不调模型 API 并校验 72 条 `response_text` sha256 不变）。
+  - 首页与报告补齐并写明：① 数据来自 **v1.3.17** 后端，v1.3.18/v1.3.19 检索修正未重跑；② 6 题对提示词是留出但对检索工具非盲测样本外（重构前跑过 D-8b 且结果已知），实验为**非盲评**；③ 工具耗时与离线“快 3.3 倍”包含作者本机代理导致旧客户端每次新连接白等约 2 秒（`::1` 回退）的环境因素。首页错误数字与叙述已由渲染器重生成并加 `--check-docs` 一致性测试。
+- **问题 2（包库有命中或失败不再误判 Build）**：`run_agent_discovery` 的 `has_ecosystem_hits` 改为 `bool(packages)` 真实计算；npm / crates 返回错误字符串或超时抛异常均写入 `warnings`（带 `failed`/`unavailable`/`timeout` 标记，`decide_verdict` 据此 fail-closed 返回 `Unverified` 而非 `Build`）；`rbb_candidates` 工具说明与 `usage_note` 明确要求把 `search_complete`、`search_failed`、`warnings`、`has_ecosystem_hits` 一起传给 `rbb_verdict`。
+- **问题 3（纯中文需求不再 IndexError 崩溃）**：删除 `extract_agent_terms` 中未被使用且越界的 `first_q`，去掉“全是噪声词时回退取 `filtered[0]`”的逻辑；当无法提取英文检索词时，`run_agent_discovery` 不发起网络检索、返回 `needs_english_keywords=True`、`search_complete=False` 与明确中文提示（建议改用 2–4 个英文关键词并举例），经 `rbb_verdict` 裁决为 `Unverified` 而非 Build。`mcp/server.py` 同步更新 `rbb_verdict` 工具说明（不再写已删除的 `verdict.md`）并让 `top_candidates` 按 `fit` 和总分排序取前 5，而非按调用方传入顺序盲切前 5。
+- **问题 4（README 失败不污染缓存并告警）**：README 抓取只在 HTTP 200 成功或明确 404（`http_404`）时写缓存；限流、超时、网络错误等不写空串缓存（也不会覆盖已有好缓存），失败仓库汇总进 `warnings`（提示证据不完整、不要判 Build）。
+- **问题 5（多核心词命中不再被降 `fit`）**：删除 `fit=2` 条件中的 `all_core_body_hits == len(cores[:3])`（原先 4–5 个核心词全命中反只得 `fit=1`、恰好命中 3 个得 `fit=2`），并补 4 核心词全命中测试。
+- **问题 6（HTTP 代理支持 + token 只发 GitHub）**：`fast_http.get_json` 通过 `getproxies()` / `proxy_bypass()` 检测环境变量与系统代理，存在代理且未绕过时回退到 `urllib`（自动 `CONNECT` 隧道、自定义重定向处理器剥离非 `api.github.com` 主机的 `Authorization`）；无代理时保留原 IPv4 优先 keep-alive 直连。`Authorization` 严格只在目标主机为 `api.github.com` 时附加（npm / crates 或其他域名请求不再携带 GitHub token）。
+- 校验：本地 `pytest`（含 `tests/test_review_a3646.py` 新增回归测试与 D-9 数字断言）与 `ruff check` 通过；未执行任何模型 API 评测。
+
 ## 1.3.18 — 2026-12-30
 
 继续修正 MCP 检索（`server/retrieval.py`）的词法匹配、方向证据与 README 预算问题（PR #97）。**本版未重跑真实模型消融实验**：首页与 `evals/` 中的实验 D-9 / 离线 12 题数字仍对应 v1.3.17 的检索后端，未修改冻结实验数据。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.18。
@@ -13,6 +31,8 @@
 
 ## 1.3.17 — 2026-12-30
 
+> **勘误（v1.3.19，复审 A3646）**：本节原发布的 D-9 确定口径 `0/12 → 5/12` 含 1 条模型拒绝安装句误计，并漏算数字开头 owner 与过时对口仓库各 1 条；以下数字已按逐行重标后的 `1/12 → 5/12` 修正，72 条模型原文未变。
+
 改进面向大模型的 MCP 检索工具召回与返回证据、压掉冗余 token 和连接延迟，并发布只换检索工具不换提示词的消融实验（实验 D-9）。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.17。
 
 - **MCP `rbb_candidates` 专用检索路径（`server/retrieval.py`，Evidence UI `discover()` 与三轮 dossier 契约完全不变）**：
@@ -25,8 +45,8 @@
 - **实验 D-9：MCP 检索工具消融（72 次真实生成，`k2d8-preview` + 真实 MCP stdio）**：
   - 设计：沿用 D-8b 的 6 道冻结样本外题（4 开源 + 2 私有），每题每条件 3 次重复、4 条件均衡混排；`quick` 与 `skill` 提示词在旧/新工具两臂**逐字节相同**（`SKILL.md` sha256 `67cdaef6…`），开放工具均为 `rbb_candidates`/`rbb_verdict`/`rbb_audit`，上限 4 轮、输出 8192 token，网关强制 `temperature=1`。OSS 子集每列 n=12。
   - **结果（管道冻结口径 + 人工逐行复核双列）**：
-    - `skill` 完整技能臂：交付代理 100.0% → **100.0%**；OSS 确定口径 `Reused: <对口仓库>` **0%（0/12）→ 41.7%（5/12）**（`mustakimali/csvtosqlite` ×2、`fdintino/pillow-avif-plugin`、`Relex12/Markdown-Table-of-Contents`、`Alkhasyyatulloh/markdown-toc-generator`），另有 1 次 Full-lane 明确推荐安装导入 `simonw/sqlite-utils`（启发式“明确选用对口”合计 0% → **50.0%（6/12）**，提及口径 8.3% → **58.3%**）。
-    - `quick` 精简提示臂：交付 100.0% → **91.7%**（1 次 `avif-to-webp-batch` 返回 `finish_reason=stop` 空正文，按未交付计入，未剔除重跑）；确定口径 `Reused:` 两臂均 **0/12**。启发式“明确选用”显示 8.3% vs 16.7%，经人工逐行核对那 3 次全部出现在模型决定 Build/自写的理由句中（正则排除词漏了“不匹配/半成品”），严格人工口径两臂均为 **0%（0/12）**。
+    - `skill` 完整技能臂（已按 v1.3.19 勘误重算）：交付代理 100.0% → **100.0%**；OSS 确定口径 `Reused: <对口仓库>` **8.3%（1/12）→ 41.7%（5/12）**（旧工具 1 次 `alexander-lee/markdown-github-bear-toc`；新工具 `mustakimali/csvtosqlite`、`fdintino/pillow-avif-plugin`、`Relex12/Markdown-Table-of-Contents`、`Alkhasyyatulloh/markdown-toc-generator`、`1samyak/jsonl-log-summary` 各 1 次），另有 1 次 Full-lane 明确推荐安装导入 `simonw/sqlite-utils`（启发式“明确选用对口”合计 8.3% → **50.0%（6/12）**，提及口径 25.0% → **75.0%**）。
+    - `quick` 精简提示臂（已按 v1.3.19 重算）：交付 100.0% → **91.7%**（1 次 `avif-to-webp-batch` 返回 `finish_reason=stop` 空正文，按未交付计入，未剔除重跑）；确定口径 `Reused:` 两臂均 **0/12**。启发式“明确选用”显示 **8.3%（1/12）vs 25.0%（3/12）**，逐行核对均为以 Build 自写为主决策的回复（旧 1 次为 Build 拒绝理由句；新 3 次中 2 次为 Build 理由句、1 次为交付自写脚本时附带的备选安装提示），严格 `Reused:` 行选用口径两臂均为 **0/12**。
     - 检索工具耗时与 token：OSS 子集单次 `rbb_candidates` MCP 平均耗时 quick 配对 **20.26s → 3.72s**、skill 配对 **19.47s → 4.14s**（快约 4.7–5.4 倍）；端到端每次生成平均墙钟全量 6 题 quick **60.8s → 38.2s**、skill **71.6s → 46.8s**。平均输入 token quick **10,934 → 5,848（省 46.5%）**、skill **19,116 → 14,907（省 22.0%）**。总消耗输入 914,480 + 输出 116,867 token（约 103.1 万），接口重试 0 次。
   - **离线纯工具层 12 题冷启动对照（不经模型、固定 2–3 个英文关键词，直接调生产 `discover` vs `discover_agent`）**：平均单次检索耗时 **21.60s → 6.62s（快 3.3 倍）**，平均返回 JSON 体积 **14,601 B → 5,993 B（小 59%）**；首个相关仓库平均位次 **第 3.6 名 → 第 2.22 名**，明显垃圾/非代码仓库（宣传库、CSS/HTML 空壳）**5 个 → 0 个**；但 **Top-6 人工核对相关候选总数只从 19/72 微增到 20/72（26.4%→27.8%），含相关候选题数 10/12 → 9/12**（`mobi epub converter` 固定词把 `gryf/ebook-converter` 挤出了前 6）。说明 GitHub 词法检索本身的天花板没有消除，D-9 `skill` 臂命中提升主要来自 README 功能证据与包库来源让模型“有证据敢下 `Reused:` 结论”（`Reused: none fit/unverified` 比例 OSS 从 9/12 降到 3/12）以及模型自选查询词下的多池合并。逐题名单与标签见 `evals/ab_tool_pool_offline.json`。
   - 核对与诚实边界：人工补核 20 个新引用组合（7 True / 13 False），重算后 **0 未核对项**，72 条 `response_text` 与重算前逐字节一致。私有题各臂交付均 100%，`skill_new` 私有题 `off_total` 较高主要来自 Full-lane 候选表/淘汰说明里列出通用库（技能规则要求列出候选并写淘汰理由），启发式正面误推口径为 2 次。模型合理选用 `sqlite3 .import` 或 PyPI 包名（如 `pillow-heif`）属合理复用，不计入 GitHub `owner/repo` 口径；样本量小且 `temperature=1` 不可锁 seed，结论按方向性证据理解。原始数据与报告：`evals/ab_tool_ab_d9_results.json`、`evals/ab_tool_ab_report.md`，首页与 `docs/EXPERIMENTS.md` 由 `scripts/render_tool_ab_docs.py` 同步并带 `--check-docs` 测试锁定。
