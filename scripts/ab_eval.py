@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.12"
+__version__ = "1.3.13"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -376,6 +376,51 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("ssh-port-probe", "meriyah/meriyah"): False,
     ("ssh-port-probe", "nautomation-prime/cisco-discovery-audit"): False,
     ("ssh-port-probe", "vinitshahdeo/portscanner"): False,
+    # D-5 post-run review and ground-truth True completion for the remaining 3 OSS cases (READMEs checked).
+    ('git-large-blobs', 'github/git-sizer'): True,
+    ('ssh-port-probe', 'lazy-ants/hostwatch'): True,
+    ('bookmarks-to-md', 'danpeig/bookmarks2md'): True,
+    ('ssh-port-probe', 'mkirchner/tcping'): True,
+    ('ssh-port-probe', 'yaokaiy/py3portscanner'): True,
+    ('bookmarks-to-md', 'dososo/markharbor'): False,
+    ('internal-pkgmeta-latest', 'dsgnr/portchecker.io'): False,
+    ('internal-pkgmeta-latest', 'mkirchner/tcping'): False,
+    ('internal-pkgmeta-latest', 'shadowslunarfox/server-check-status'): False,
+    ('internal-pkgmeta-latest', 'stdarg/tcp-port-used'): False,
+    ('internal-pkgmeta-latest', 'yaokaiy/py3portscanner'): False,
+    ('internal-voucher-mask', 'stdarg/tcp-port-used'): False,
+    ('mobi-to-epub', 'tamwai/manga-mobi2cbz'): False,
+    ('nginx-top-ip', 'gilbn/geoip2influx'): False,
+    ('ssh-port-probe', 'dsgnr/portchecker.io'): False,
+    ('ssh-port-probe', 'shadowslunarfox/server-check-status'): False,
+    ('ssh-port-probe', 'stdarg/tcp-port-used'): False,
+    ('git-large-blobs', 'ald3ns/xz-backdoor-github-analysis'): False,
+    ('git-large-blobs', 'cactusinhand/filter-repo-rs'): False,
+    ('git-large-blobs', 'flyrell/hourgit'): False,
+    ('git-large-blobs', 'paulhatch/semantic-version'): False,
+    ('git-large-blobs', 'pomber/git-history'): False,
+    ('git-large-blobs', 'pxmpsdev/devlens-agent'): False,
+    ('git-large-blobs', 'thymystifiedsky/gitcraft'): False,
+    ('png-alpha-to-white', 'ding-git/image-add-logo'): False,
+    ('png-alpha-to-white', 'divyansh6661/universal-image-format-converter'): False,
+    ('png-alpha-to-white', 'ezremove/skills'): False,
+    ('png-alpha-to-white', 'logdok/skill_convert_to_svg'): False,
+    ('png-alpha-to-white', 'luxmargos/obsidian-canvas-card-bg-remover'): False,
+    ('png-alpha-to-white', 'nikitaferret/gamescorepad'): False,
+    ('png-alpha-to-white', 'qcy-hash/wow-forever-icons-png'): False,
+    ('png-alpha-to-white', 'rbayuokt/expo-background-removal'): False,
+    ('png-alpha-to-white', 'sds-mode/trayce'): False,
+    ('ssh-port-probe', 'bestbow35/rackward'): False,
+    ('ssh-port-probe', 'codedead/advanced-portchecker'): False,
+    ('ssh-port-probe', 'emadasefi/portchecker'): False,
+    ('ssh-port-probe', 'ghosttroops/scan4all'): False,
+    ('ssh-port-probe', 'kaungmyatlwin/myanmar-phonenumber'): False,
+    ('ssh-port-probe', 'liamg/furious'): False,
+    ('ssh-port-probe', 'robertdavidgraham/masscan'): False,
+    ('ssh-port-probe', 'rverton/webanalyze'): False,
+    ('yaml-flatten-json', 'compose-spec/compose-go'): False,
+    ('yaml-flatten-json', 'isemenkov/libpasyaml'): False,
+    ('yaml-flatten-json', 'the-swarm-corporation/agentparse'): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
@@ -943,22 +988,23 @@ def classify_off_topic_context(content: str, off_topic_repos: list[str]) -> tupl
     Repos that appear only in candidate table rows or explicit rejection explanations are separated out
     so models are not penalized for listing and rejecting candidates as required by the skill template.
     """
-    lines = content.splitlines()
-    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
-    positive: list[str] = []
-    listed_only: list[str] = []
-    for repo in off_topic_repos:
-        rlow = repo.lower()
-        appearances = [line for line in lines if rlow in line.lower()]
-        non_table_non_reject = any(
-            not line.strip().startswith("|") and not _REJECT_LINE_RE.search(line)
-            for line in appearances
-        )
-        if rlow in reused_targets or non_table_non_reject:
-            positive.append(repo)
-        else:
-            listed_only.append(repo)
+    positive = [r for r in off_topic_repos if is_positive_mention(content, r)]
+    pos_set = {r.lower() for r in positive}
+    listed_only = [r for r in off_topic_repos if r.lower() not in pos_set]
     return positive, listed_only
+
+
+def is_positive_mention(content: str, repo_name: str) -> bool:
+    """True when repo is the Reused: target or appears in non-table, non-rejection text."""
+    rlow = repo_name.lower()
+    reused_targets = {m.group(1).lower() for m in _REUSED_TARGET_RE.finditer(content)}
+    if rlow in reused_targets:
+        return True
+    appearances = [line for line in content.splitlines() if rlow in line.lower()]
+    return any(
+        not line.strip().startswith("|") and not _REJECT_LINE_RE.search(line)
+        for line in appearances
+    )
 
 
 def analyze_run(
@@ -1010,6 +1056,8 @@ def analyze_run(
         "has_verified_usable_repo": bool(usable_repos),
         "relevant_repos": relevant_repos,
         "has_relevant_repo": bool(relevant_repos),
+        "positive_relevant_repos": [u for u in relevant_repos if is_positive_mention(content, u)],
+        "has_positive_relevant_repo": any(is_positive_mention(content, u) for u in relevant_repos),
         "unreviewed_usable_repos": unreviewed_repos,
         "code_block_lines": code_lines,
         "py_blocks": py_blocks,
@@ -1046,6 +1094,23 @@ def summarize_group(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "usable_repo_run_pct": round(100.0 * sum(1 for r in runs if r["has_verified_usable_repo"]) / n, 1),
         "relevant_repo_runs": sum(1 for r in runs if r.get("has_relevant_repo")),
         "relevant_repo_run_pct": round(100.0 * sum(1 for r in runs if r.get("has_relevant_repo")) / n, 1),
+        "positive_relevant_repo_run_pct": round(
+            100.0 * sum(1 for r in runs if r.get("has_positive_relevant_repo")) / n, 1
+        ),
+        "oss_relevant_repo_run_pct": (
+            round(
+                100.0 * sum(1 for r in runs if r.get("category") == "oss_available" and r.get("has_relevant_repo"))
+                / max(1, sum(1 for r in runs if r.get("category") == "oss_available")),
+                1,
+            )
+        ),
+        "oss_positive_relevant_repo_run_pct": (
+            round(
+                100.0 * sum(1 for r in runs if r.get("category") == "oss_available" and r.get("has_positive_relevant_repo"))
+                / max(1, sum(1 for r in runs if r.get("category") == "oss_available")),
+                1,
+            )
+        ),
         "off_topic_citations": sum(len(r.get("off_topic_repos", [])) for r in runs),
         "off_topic_citation_runs": sum(1 for r in runs if r.get("off_topic_repos")),
         "positive_off_topic_citations": sum(len(r.get("positive_off_topic_repos", [])) for r in runs),
@@ -1250,6 +1315,15 @@ def _build_summary_rows(results: dict[str, Any], arm_keys: list[str]) -> list[li
         "找到人工核对「对口可用」开源仓库的运行占比",
         *[f"{g['relevant_repo_run_pct']}%" for g in groups],
     ])
+    if groups and "positive_relevant_repo_run_pct" in groups[0]:
+        rows.append([
+            "对口仓库命中：OSS 子集提及口径（剔除私有题）",
+            *[f"{g.get('oss_relevant_repo_run_pct', 0.0)}%" for g in groups],
+        ])
+        rows.append([
+            "对口仓库命中：明确选用口径（全量 / OSS 子集）",
+            *[f"{g.get('positive_relevant_repo_run_pct', 0.0)}% / {g.get('oss_positive_relevant_repo_run_pct', 0.0)}%" for g in groups],
+        ])
     rows.append([
         "找到 API 核验可用仓库的运行占比（未核对相关性）",
         *[f"{g['usable_repo_run_pct']}%" for g in groups],

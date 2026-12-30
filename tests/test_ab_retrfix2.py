@@ -88,6 +88,24 @@ class TestRetrfix2CommittedResults(unittest.TestCase):
                 self.assertEqual(r.get("unreviewed_usable_repos", []), [])
             self.assertEqual(ab.check_docs(d), [], f"docs out of sync for {kind}")
 
+    def test_all_oss_cases_have_true_and_new_hitrate_fields(self):
+        cases = json.loads((ROOT / "evals" / "ab_holdout_v2_cases.json").read_text(encoding="utf-8"))["cases"]
+        for c in cases:
+            if c["category"] != "oss_available":
+                continue
+            cid = c["id"]
+            self.assertTrue(
+                any(k[0] == cid and v is True for k, v in ab.HUMAN_REPO_RELEVANCE.items()),
+                f"OSS case {cid} missing True label",
+            )
+        for fn in ("ab_holdout_v2_retrfix2_3b_results.json", "ab_holdout_v2_retrfix2_7b_results.json"):
+            d = json.loads((ROOT / "evals" / fn).read_text(encoding="utf-8"))
+            for arm in ("baseline", "hint", "skill"):
+                g = d["summary"]["overall"][arm]
+                for key in ("oss_relevant_repo_run_pct", "positive_relevant_repo_run_pct", "oss_positive_relevant_repo_run_pct"):
+                    self.assertIn(key, g)
+                self.assertAlmostEqual(g["relevant_repo_run_pct"] * 1.5, g["oss_relevant_repo_run_pct"], delta=0.2)
+
 
 if __name__ == "__main__":
     unittest.main()
