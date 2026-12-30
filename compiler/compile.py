@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -359,6 +360,48 @@ def validate_safe_out_dir(out_dir: Path, repo_root: Path) -> Path:
     return resolved_out
 
 
+def _merge_scoped_manifest(
+    manifest_path: Path,
+    new_manifest_raw: bytes,
+    scoped_slugs: set[str],
+) -> dict | None:
+    """Merge freshly compiled entries for scoped slugs into an existing manifest.
+
+    Top-level canonical_digest is left at its prior value because hosts outside
+    scoped_slugs were not rebuilt on disk by this invocation.
+    """
+    try:
+        new_manifest = json.loads(new_manifest_raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    new_entries = new_manifest.get("entries") if isinstance(new_manifest, dict) else None
+    if not isinstance(new_entries, list):
+        return None
+
+    existing: dict = {}
+    if manifest_path.is_file():
+        try:
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            existing = {}
+    old_entries = existing.get("entries")
+    if not isinstance(old_entries, list):
+        return None
+
+    merged_entries = [
+        e for e in old_entries if isinstance(e, dict) and e.get("slug") not in scoped_slugs
+    ]
+    merged_entries.extend(
+        e for e in new_entries if isinstance(e, dict) and e.get("slug") in scoped_slugs
+    )
+    merged_entries.sort(key=lambda e: str(e.get("slug", "")))
+    merged = dict(existing)
+    merged["entries"] = merged_entries
+    return merged
+
+
 def write_output(
     out_dir: Path,
     files: dict[str, bytes],
@@ -404,6 +447,16 @@ def write_output(
             target = _safe_output_target(resolved_out, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
+        new_manifest_raw = files.get("manifest.json")
+        if new_manifest_raw is not None:
+            manifest_target = _safe_output_target(resolved_out, "manifest.json")
+            merged_manifest = _merge_scoped_manifest(
+                manifest_target, new_manifest_raw, scoped_slugs
+            )
+            if merged_manifest is not None:
+                manifest_target.write_text(
+                    serialize_manifest(merged_manifest), encoding="utf-8", newline="\n"
+                )
         return
 
     if resolved_out.exists():

@@ -366,6 +366,54 @@ class TestReview2BatchA(unittest.TestCase):
         for k, v in res.items():
             self.assertTrue(v, f"{k} failed: {res}")
 
+    def test_legacy_draft_missing_dirty_treated_dirty_and_quota_eviction_confirmed(self):
+        res = self.run_js(r"""
+  // A) Legacy draft from v1.3.4 without `dirty` field: must default to dirty=true so
+  // metaDirty regen does not silently overwrite hand-edited content on download.
+  const shared = {};
+  shared['rbb_studio_drafts_v1'] = JSON.stringify({
+    skill: {
+      name: 'renamed-meta-name', license: 'MIT', goal: 'changed goal',
+      archetype: 'workflow-skill', activeFile: 'SKILL.md',
+      files: { 'SKILL.md': '---\nname: legacy-draft\n---\nHAND_EDITED_LEGACY_BODY\n' },
+      metaDirty: true,
+      sourceKind: 'local'
+    }
+  });
+  const s = makeStudio(shared);
+  await sleep(30);
+  await s.getEl('ws-download-zip').click();
+  await sleep(50);
+  const status = s.getEl('ws-status').textContent;
+  const zip = await s.downloadLastZipFiles();
+  const zipText = Object.values(zip.files).join('\n');
+  const legacyDirtyProtected = status.includes('未自动重生成骨架') &&
+    zipText.includes('HAND_EDITED_LEGACY_BODY') && !status.includes('已按最新元信息刷新骨架');
+
+  // B) Quota-triggered eviction at UI level must ask before deleting and cancel cleanly.
+  // Seed 2 existing projects into shared store via a clean studio.
+  const sharedQ = {};
+  const sq0 = makeStudio(sharedQ);
+  const Cq = sq0.ctx.RBBStudioCore;
+  Cq.ProjectStore.save({ id: 'orig-a', name: 'orig-a', workbench: 'skill', files: { 'a.txt': 'keep-a' } });
+  Cq.ProjectStore.save({ id: 'orig-b', name: 'orig-b', workbench: 'skill', files: { 'b.txt': 'keep-b' } });
+  const sq = makeStudio(sharedQ, { failProjectWrites: true });
+  await sleep(20);
+  await setInput(sq, 'ws-name', 'brand-new-quota-project');
+  sq.ctx.__confirmAnswer = false;
+  sq.ctx.__confirmCalls = [];
+  await sq.getEl('ws-project-save').click();
+  await sleep(30);
+  const quotaCancelKeptOriginals = Cq.ProjectStore.list().length === 2 &&
+    Boolean(Cq.ProjectStore.get('orig-a')) && Boolean(Cq.ProjectStore.get('orig-b')) &&
+    sq.ctx.__confirmCalls.some(m => m.includes('淘汰')) &&
+    sq.getEl('ws-status').textContent.includes('已取消保存');
+
+  process.stdout.write(JSON.stringify({ legacyDirtyProtected, quotaCancelKeptOriginals, status }));
+""")
+        self.assertTrue(res["legacyDirtyProtected"], f"legacyDirtyProtected failed: {res}")
+        self.assertTrue(res["quotaCancelKeptOriginals"], f"quotaCancelKeptOriginals failed: {res}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1075,9 +1075,52 @@
       .map(function (item) { return item.p; });
   }
 
-  function enforceBudgetAndPersist(projects) {
+  function estimateEvictionCount(sorted, limitCount, maxChars) {
+    var keep = sorted.slice();
+    while (keep.length > limitCount) keep.pop();
+    while (JSON.stringify(keep).length > maxChars && keep.length > 0) keep.pop();
+    var removed = sorted.length - keep.length;
+    return Math.max(1, removed);
+  }
+
+  function enforceBudgetAndPersist(projects, allowEvict) {
+    var canEvict = allowEvict !== false;
     var initialCount = projects.length;
     var sorted = sortNewestFirst(projects);
+    var storage = safeStorage("local");
+
+    if (!canEvict) {
+      // Never delete existing projects before the caller confirms eviction.
+      if (sorted.length > MAX_PROJECTS || JSON.stringify(sorted).length > MAX_STORE_CHARS) {
+        var estChars = estimateEvictionCount(sorted, MAX_PROJECTS, MAX_STORE_CHARS);
+        lastProjectsMeta = {
+          persisted: false, evicted: 0, storageFull: true, needsEvict: true, evictCount: estChars,
+          reason: "saving requires evicting oldest projects to fit limits"
+        };
+        return { ok: false, retained: [], needsEvict: true, evictCount: estChars };
+      }
+      var directSerialized = JSON.stringify(sorted);
+      if (storage) {
+        try {
+          storage.setItem(PROJECTS_STORAGE_KEY, directSerialized);
+        } catch (e0) {
+          var estQuota = Math.max(1, Math.min(sorted.length, estimateEvictionCount(sorted, Math.max(0, sorted.length - 1), directSerialized.length)));
+          lastProjectsMeta = {
+            persisted: false, evicted: 0, storageFull: true, needsEvict: true, evictCount: estQuota,
+            reason: "localStorage quota exceeded"
+          };
+          return { ok: false, retained: [], needsEvict: true, evictCount: estQuota };
+        }
+      }
+      memoryProjectsJson = directSerialized;
+      projectsStorageFailed = false;
+      lastProjectsMeta = {
+        persisted: Boolean(storage), evicted: 0, storageFull: false, needsEvict: false, evictCount: 0,
+        reason: storage ? "" : "localStorage unavailable (in-memory only)"
+      };
+      return { ok: true, retained: sorted };
+    }
+
     if (sorted.length > MAX_PROJECTS) {
       sorted = sorted.slice(0, MAX_PROJECTS);
     }
@@ -1088,14 +1131,11 @@
     }
     if (serialized.length > MAX_STORE_CHARS) {
       lastProjectsMeta = {
-        persisted: false,
-        evicted: 0,
-        storageFull: true,
+        persisted: false, evicted: 0, storageFull: true, needsEvict: false, evictCount: 0,
         reason: "project store exceeds max size limit"
       };
       return { ok: false, retained: [] };
     }
-    var storage = safeStorage("local");
     if (storage) {
       while (true) {
         try {
@@ -1106,6 +1146,8 @@
             persisted: true,
             evicted: Math.max(0, initialCount - sorted.length),
             storageFull: false,
+            needsEvict: false,
+            evictCount: 0,
             reason: ""
           };
           return { ok: true, retained: sorted };
@@ -1115,9 +1157,7 @@
             serialized = JSON.stringify(sorted);
           } else {
             lastProjectsMeta = {
-              persisted: false,
-              evicted: 0,
-              storageFull: true,
+              persisted: false, evicted: 0, storageFull: true, needsEvict: false, evictCount: 0,
               reason: "localStorage quota exceeded"
             };
             return { ok: false, retained: [] };
@@ -1130,6 +1170,8 @@
       persisted: false,
       evicted: Math.max(0, initialCount - sorted.length),
       storageFull: false,
+      needsEvict: false,
+      evictCount: 0,
       reason: "localStorage unavailable (in-memory only)"
     };
     return { ok: true, retained: sorted };
@@ -1145,6 +1187,8 @@
         persisted: lastProjectsMeta.persisted,
         evicted: lastProjectsMeta.evicted,
         storageFull: lastProjectsMeta.storageFull,
+        needsEvict: Boolean(lastProjectsMeta.needsEvict),
+        evictCount: lastProjectsMeta.evictCount || 0,
         reason: lastProjectsMeta.reason
       };
     },
@@ -1170,7 +1214,7 @@
       }
       return null;
     },
-    save: function (project) {
+    save: function (project, opts) {
       if (!isPlainObject(project)) {
         lastProjectsMeta = { persisted: false, evicted: 0, storageFull: false, reason: "invalid project" };
         return null;
@@ -1188,7 +1232,7 @@
       }
       var all = loadAllProjectsRaw().filter(function (p) { return p.id !== record.id; });
       all.unshift(record);
-      var res = enforceBudgetAndPersist(all);
+      var res = enforceBudgetAndPersist(all, !opts || opts.allowEvict !== false);
       if (!res || !res.ok) {
         return null;
       }
@@ -1241,7 +1285,7 @@
         projects: projects
       }, null, 2);
     },
-    importAllJson: function (jsonText) {
+    importAllJson: function (jsonText, opts) {
       if (typeof jsonText !== "string" || !jsonText.trim()) {
         return { ok: false, imported: 0, skipped: 0, evicted: 0, renamed: 0, error: "Empty JSON input" };
       }
@@ -1307,7 +1351,7 @@
         return { ok: true, imported: 0, skipped: skipped, evicted: 0, renamed: 0, error: "" };
       }
       var combined = existing.concat(toAdd);
-      var res = enforceBudgetAndPersist(combined);
+      var res = enforceBudgetAndPersist(combined, !opts || opts.allowEvict !== false);
       if (!res || !res.ok) {
         return {
           ok: false,
@@ -1315,7 +1359,11 @@
           skipped: skipped + toAdd.length,
           evicted: 0,
           renamed: renamed,
-          error: "存储空间不足，无法写入导入的项目"
+          needsEvict: Boolean(res && res.needsEvict),
+          evictCount: (res && res.evictCount) || 0,
+          error: (res && res.needsEvict)
+            ? "存储空间不足，继续导入需淘汰部分最旧项目"
+            : "存储空间不足，无法写入导入的项目"
         };
       }
       var actuallyImported = 0;
