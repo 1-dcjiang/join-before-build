@@ -16,7 +16,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
-__version__ = "1.3.7"
+__version__ = "1.3.8"
 
 
 def count_identical_arm(old: dict[str, Any], new: dict[str, Any], arm: str) -> tuple[int, int]:

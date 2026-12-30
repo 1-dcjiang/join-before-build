@@ -21,7 +21,7 @@ from server.cache import DiskCache
 
 API_BASE = "https://api.github.com"
 REPO_NAME_RE = re.compile(r"^(?!\.\.?/)[A-Za-z0-9_.-]+/(?!\.\.?\Z)[A-Za-z0-9_.-]+\Z")
-USER_AGENT = "reuse-before-build-evidence/1.3.7"
+USER_AGENT = "reuse-before-build-evidence/1.3.8"
 _CONTROL_AND_QUOTE_RE = re.compile(r"[\x00-\x1f\x7f\"']+")
 _LANG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+#.-]{0,31}\Z")
 
