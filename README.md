@@ -1,6 +1,6 @@
 # reuse-before-build
 
-**Version 1.3.19** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
+**Version 1.3.20** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -9,6 +9,12 @@ Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-
 **What it adds** — `discover → score → contribute → build last` as a procedure, plus a code gate in front of the reflex to start scaffolding.
 
 **Runs in** — Claude Skills · DeepSeek Harness (`dsh`) skill roots · any `AGENTS.md` / `CLAUDE.md` coding agent · ChatGPT, Claude, Gemini, Grok, DeepSeek, Doubao, Kimi · LangChain, CrewAI, Dify. 54 host placement templates in total.
+
+**Try it & send feedback (3 steps):**
+1. Open the workbench on the Evidence page: [Evidence Workbench (`#workbench-section`)](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section) — or click **「🔍 先查一下有没有现成的」** on the [homepage](https://1-dcjiang.github.io/reuse-before-build/).
+2. Enter **one real need you actually want to build** (e.g. `video highlight clipper`) and click **「三轮调研并打分」**.
+3. Click **「复制 verdict.md」** or **「下载 verdict.md」**, then post **`verdict.md` plus one line on「找得准不准」**(how accurate the matches were) to the community group or a [GitHub issue](https://github.com/1-dcjiang/reuse-before-build/issues).
+   - **GitHub Token is optional** — you can leave it blank (anonymous API quota is simply lower; keep it secret and never paste it into issues). **Without the local server running, the verdict is only ever `Unverified`** (deliberate conservative behavior, not a bug). For full verdicts, start locally (`start.cmd` on Windows, `./start.sh` on macOS/Linux) and open `http://127.0.0.1:8787/evidence.html#workbench-section`, or use the local MCP server.
 
 <details>
 <summary>All 54 host placement templates</summary>
@@ -167,9 +173,19 @@ MIT, see [LICENSE](LICENSE).
 
 # 先复用，再新建（中文）
 
-**版本 1.3.16** · MIT · [变更记录](CHANGELOG.md)
+**版本 1.3.20** · MIT · [变更记录](CHANGELOG.md)
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
+
+### 三步试一次，告诉我们「找得准不准」
+
+1. **打开哪一页**：打开「证据台」页面的「调研与裁决工作台」——线上直达 **[证据台 · 调研与裁决工作台](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section)**，或在[首页](https://1-dcjiang.github.io/reuse-before-build/)点主按钮 **「🔍 先查一下有没有现成的」** 直达（本机服务运行时也可打开 `http://127.0.0.1:8787/evidence.html#workbench-section`）。
+2. **填一个自己真想做的需求**：在「调研需求关键词」输入框里填一个你最近真想做的工具或功能（例如 `把长视频按静音剪成短视频` 或 `CSV 导入 SQLite 并汇总`），点击 **「三轮调研并打分」**。
+3. **把结果发回来**：点 **「复制 verdict.md」** 或 **「下载 verdict.md」**，把 **`verdict.md` 和一句「找得准不准」**（找到的仓库准不准、哪个跑偏了、漏掉了什么）发到群里，或者发到 [GitHub Issues](https://github.com/1-dcjiang/reuse-before-build/issues)。
+
+另外两点提前说清楚，免得大家以为坏了：
+- **GitHub Token 可以不填**：Token 框留空就能直接查（只是匿名 GitHub API 配额约每小时 60 次，填入后约 5000 次；Token 只存在你自己的浏览器里，发反馈时**不要**把 Token 贴出来）。
+- **不开本机服务时结论只会是 `Unverified`**：直接用线上静态网页，或者没启动本机服务用 `file://` 打开页面时，结论只会是 `Unverified`——这是刻意保守（信息不足时不贸然劝你新建或下最终判定），**不是坏了**。想要完整裁决（Build / Join 等），用本机一键启动（Windows 双击 `start.cmd`，macOS/Linux 运行 `./start.sh`）后访问 `http://127.0.0.1:8787/evidence.html#workbench-section`，或使用本地 MCP。
 
 提供 **54 种宿主落位模板**，覆盖 Claude Skills、`AGENTS.md` 系编码代理（Codex CLI、Cursor、Copilot、Gemini CLI、Windsurf、Cline、通义灵码、CodeGeeX、文心 Comate、腾讯 CodeBuddy 等）、聊天式 AI（ChatGPT、Claude、Gemini、Grok、DeepSeek、豆包、Kimi、通义千问、文心一言、腾讯元宝、智谱清言、讯飞星火）与自建 Agent（LangChain、LlamaIndex、CrewAI、AutoGen、Dify、Coze、n8n）。完整清单见 [`references/host-adapters.md`](references/host-adapters.md)。
 

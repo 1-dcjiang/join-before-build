@@ -63,7 +63,8 @@
         <div id="workbench-status" class="hint" aria-live="polite" style="margin:6px 0;font-size:12px;color:var(--muted)">
           页面加载零网络请求。点击「三轮调研并打分」后，本机服务（<code>http://127.0.0.1:8787</code>）优先调用 <code>/api/*</code>；离线打开（<code>file://</code>）或静态托管时自动切换为浏览器直连 GitHub / npm / HN 三轮调研。
         </div>
-        <p class="hint" style="margin:4px 0 8px;font-size:12px;color:var(--muted)">在线版说明：纯浏览器直连模式只提供候选项目与核对清单，判定保守给出 <code>Unverified</code>（归档仓库可能为 <code>Fork</code>），不会直接给出 Build / Join / Extend；需要完整判定请启动本机服务（<code>http://127.0.0.1:8787</code>）或使用本地 MCP。</p>
+        <p class="hint" style="margin:4px 0 8px;font-size:12px;color:var(--muted)">在线版说明：纯浏览器直连模式只提供候选与核对清单，<strong>不开本机服务时结论只会是 <code>Unverified</code></strong>（刻意保守、不直接给 Build / Join 结论，这是正常设计不是坏了）；需要完整判定请启动本机服务（Windows <code>start.cmd</code> / macOS·Linux <code>./start.sh</code>，然后访问 <code>http://127.0.0.1:8787/evidence.html#workbench-section</code>）或使用本地 MCP。<strong>GitHub Token 可以不填</strong>（下面留空即可匿名直连，仅每小时 API 配额较低；Token 只存本机浏览器，不要外发）。</p>
+        <p class="hint" style="margin:4px 0 8px;font-size:12.5px;color:var(--ink)"><strong>欢迎反馈：</strong>在这里填一个<strong>自己真想做的需求</strong>并点「三轮调研并打分」，然后把「复制 verdict.md」或「下载 verdict.md」得到的 <code>verdict.md</code> 和一句<strong>「找得准不准」</strong>发到群里，或提交到 <a href="https://github.com/1-dcjiang/reuse-before-build/issues" target="_blank" rel="noopener noreferrer" style="color:var(--sky)">GitHub Issues</a>。</p>
         <details class="trimmed" style="margin:8px 0">
           <summary>可选：配置本机保存的 GitHub Token（仅存浏览器本地，提升每小时 60 → 5000 次 API 配额）</summary>
           <div class="path-row" style="margin-top:8px;margin-bottom:0">

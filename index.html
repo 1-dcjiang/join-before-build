@@ -17,7 +17,8 @@
     .cta-btn { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 12px 20px; border-radius: 10px; font-size: 15px; font-weight: 600; border: 1px solid var(--line); color: var(--ink); background: var(--card); transition: border-color .15s ease, transform .15s ease; }
     .cta-btn:hover { border-color: var(--sky); transform: translateY(-1px); }
     .cta-btn.primary { background: linear-gradient(135deg, #38bdf8, #34d399); color: #07121f; border-color: transparent; }
-    .cta-note { margin: 0 0 22px; font-size: 12.5px; color: var(--muted); }
+    .cta-note { margin: 0 0 22px; font-size: 13px; color: var(--muted); }
+    .cta-note a { color: var(--sky); text-decoration: none; }
     .example-box { margin: 0 0 24px; padding: 18px 22px; background: rgba(17,24,39,.85); border: 1px solid var(--line); border-left: 3px solid var(--emerald); border-radius: 12px; }
     .example-box h2 { margin: 0 0 8px; font-size: 16px; }
     .example-box p { margin: 0 0 10px; font-size: 14px; color: #cbd5e1; }
@@ -59,10 +60,11 @@
     <p class="lead">AI 写代码最常见的毛病，是把已经有的东西重写一遍，还写得更差。装上这个技能，它会先搜开源、评估能不能用，能给上游提 PR 就不新建项目。</p>
 
     <div class="cta-row">
-      <a class="cta-btn primary" href="web/evidence.html">🔍 先查一下有没有现成的</a>
+      <a class="cta-btn primary" href="web/evidence.html#workbench-section">🔍 先查一下有没有现成的</a>
       <a class="cta-btn" href="web/index.html">📦 装到我的 AI 工具里</a>
     </div>
-    <p class="cta-note">提示：在线版只给候选和核对清单（保守给出 Unverified，不直接下 Build / Join 结论）；要完整裁决请用本机服务或本地 MCP。装到 Claude、Cursor 等工具后日常写作会自动触发规则。</p>
+    <p class="cta-note"><strong>三步试一次：</strong>① 点上面主按钮打开<strong>证据台「调研与裁决工作台」</strong>（直达 <code>web/evidence.html#workbench-section</code>）；② 填一个<strong>自己真想做的需求</strong>，点「三轮调研并打分」；③ 把「复制 verdict.md / 下载 verdict.md」得到的 <code>verdict.md</code> 和一句<strong>「找得准不准」</strong>发到群里，或者发 <a href="https://github.com/1-dcjiang/reuse-before-build/issues">GitHub issue</a>。装到 Claude、Cursor 等工具后日常写作也会自动触发规则。</p>
+    <p class="cta-note"><strong>两点说明（不是坏了）：</strong>① <strong>GitHub Token 可以不填</strong>，留空就能匿名查（配额低一些，Token 只存你自己浏览器，发反馈别贴出来）；② <strong>不开本机服务时结论只会是 <code>Unverified</code></strong>（刻意保守，不直接下 Build / Join 结论）；要完整裁决请用本机服务（Windows <code>start.cmd</code> / macOS·Linux <code>./start.sh</code> 后访问 <code>http://127.0.0.1:8787/evidence.html#workbench-section</code>）或本地 MCP。</p>
 
     <section class="example-box" aria-label="真实例子">
       <h2>选型示例（人工整理，非下方实验检索结果）：“把长视频切成短视频”可以先查这些仓库</h2>
