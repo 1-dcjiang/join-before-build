@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.13"
+__version__ = "1.3.14"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -97,6 +97,14 @@ AB_HOLDOUT_V2_RETRFIX2_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX2_3B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_3B:END -->"
 AB_HOLDOUT_V2_RETRFIX2_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:BEGIN -->"
 AB_HOLDOUT_V2_RETRFIX2_7B_END = "<!-- RBB:AB_HOLDOUT_V2_RETRFIX2_7B:END -->"
+AB_HOLDOUT_V2_QUICK_3B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_QUICK_3B:BEGIN -->"
+AB_HOLDOUT_V2_QUICK_3B_END = "<!-- RBB:AB_HOLDOUT_V2_QUICK_3B:END -->"
+AB_HOLDOUT_V2_QUICK_7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_QUICK_7B:BEGIN -->"
+AB_HOLDOUT_V2_QUICK_7B_END = "<!-- RBB:AB_HOLDOUT_V2_QUICK_7B:END -->"
+AB_QUICK_HOLDOUT_3B_BEGIN = "<!-- RBB:AB_QUICK_HOLDOUT_3B:BEGIN -->"
+AB_QUICK_HOLDOUT_3B_END = "<!-- RBB:AB_QUICK_HOLDOUT_3B:END -->"
+AB_QUICK_HOLDOUT_7B_BEGIN = "<!-- RBB:AB_QUICK_HOLDOUT_7B:BEGIN -->"
+AB_QUICK_HOLDOUT_7B_END = "<!-- RBB:AB_QUICK_HOLDOUT_7B:END -->"
 
 RESULT_KIND_INFO: dict[str, dict[str, str]] = {
     "adapt": {
@@ -161,6 +169,42 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
         "div": "ab-holdout-v2-retrfix2-7b-results",
         "title": "# 检索守卫 v2.1 复测（qwen2.5:7b，规则正文冻结）",
         "note": "本组与 holdout_v2_retrfix2_3b 在同一干净提交上运行，工具侧改动与 3B 组相同，规则正文逐字节未变；题集为 D-2 的 12 题（诊断集复测，非全新样本外），seed 配对与采样参数与 D-4 / D-3 一致。",
+    },
+    "holdout_v2_quick_3b": {
+        "begin": AB_HOLDOUT_V2_QUICK_3B_BEGIN,
+        "end": AB_HOLDOUT_V2_QUICK_3B_END,
+        "report": "ab_holdout_v2_quick_3b_report.md",
+        "json": "ab_holdout_v2_quick_3b_results.json",
+        "div": "ab-holdout-v2-quick-3b-results",
+        "title": "# 官方精简提示 QUICK_PROMPT 对照实验 D-6（qwen2.5:3b 四臂同场）",
+        "note": "本组在实验 D-2 的 12 题上同场跑 baseline / hint / quick / skill 四臂（144 次真实生成，同 seed 配对）。检索工具为 D-5 的 v2.1 实现，SKILL.md 规则正文未变。quick 组只额外注入根目录 QUICK_PROMPT.md（针对前几轮暴露的漏 owner/、幻觉仓库与假星数、工具报错甩给用户、只写摘要不交代码四个坑写的英文短提示）。样本外泛化请看下方全新 6 题实验 D-7；因 QUICK_PROMPT 的设计参考了前序失败模式，本组结果不作为纯样本外证据。",
+    },
+    "holdout_v2_quick_7b": {
+        "begin": AB_HOLDOUT_V2_QUICK_7B_BEGIN,
+        "end": AB_HOLDOUT_V2_QUICK_7B_END,
+        "report": "ab_holdout_v2_quick_7b_report.md",
+        "json": "ab_holdout_v2_quick_7b_results.json",
+        "div": "ab-holdout-v2-quick-7b-results",
+        "title": "# 官方精简提示 QUICK_PROMPT 对照实验 D-6（qwen2.5:7b 四臂同场）",
+        "note": "本组在实验 D-2 的 12 题上同场跑 baseline / hint / quick / skill 四臂（144 次真实生成，同 seed 配对），与 3B 组在同一干净提交上运行，检索工具与采样参数完全一致。QUICK_PROMPT 参考了前序失败模式，本组为同题对照；纯样本外泛化见实验 D-7。",
+    },
+    "quick_holdout_3b": {
+        "begin": AB_QUICK_HOLDOUT_3B_BEGIN,
+        "end": AB_QUICK_HOLDOUT_3B_END,
+        "report": "ab_quick_holdout_3b_report.md",
+        "json": "ab_quick_holdout_3b_results.json",
+        "div": "ab-quick-holdout-3b-results",
+        "title": "# 官方精简提示 QUICK_PROMPT 样本外检验（qwen2.5:3b，全新 6 题）",
+        "note": "本组 6 道题（4 道开源可得 + 2 道私有定制）在 QUICK_PROMPT.md 定稿前冻结，从未参与 QUICK_PROMPT 或 SKILL.md 的措辞设计与调优，不含任何 ZH_EN_HINTS 触发词，与历史所有题集零重叠，属于真正样本外检验。跑 baseline / hint / quick 三臂（54 次真实生成，同 seed 配对），检索工具为与 D-6 完全相同的 v2.1 实现。",
+    },
+    "quick_holdout_7b": {
+        "begin": AB_QUICK_HOLDOUT_7B_BEGIN,
+        "end": AB_QUICK_HOLDOUT_7B_END,
+        "report": "ab_quick_holdout_7b_report.md",
+        "json": "ab_quick_holdout_7b_results.json",
+        "div": "ab-quick-holdout-7b-results",
+        "title": "# 官方精简提示 QUICK_PROMPT 样本外检验（qwen2.5:7b，全新 6 题）",
+        "note": "同 quick_holdout_3b：6 道在 QUICK_PROMPT.md 定稿前冻结的全新题（4 开源 + 2 私有，0 个 ZH_EN_HINTS 触发词），跑 baseline / hint / quick 三臂（54 次真实生成，同 seed 配对），检验 QUICK_PROMPT 相比一句提示 hint 的样本外泛化能力。",
     },
 }
 
@@ -421,11 +465,65 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ('yaml-flatten-json', 'compose-spec/compose-go'): False,
     ('yaml-flatten-json', 'isemenkov/libpasyaml'): False,
     ('yaml-flatten-json', 'the-swarm-corporation/agentparse'): False,
+    # QUICK_PROMPT experiments (D-6 / D-7) human review: descriptions + READMEs checked via gh api.
+    ('avif-to-webp-batch', 'avaxerrr/converterx-image-converter'): True,
+    ('csv-into-sqlite', 'simonw/csvs-to-sqlite'): True,
+    ('markdown-toc-gen', 'thlorenz/doctoc'): True,
+    ('mobi-to-epub', 'kellanfan/mobi-converter'): True,
+    ('bookmarks-to-md', 'iamprashanta/porbi-apk'): False,
+    ('bookmarks-to-md', 'meteofurletov/remarkable-pdf'): False,
+    ('bookmarks-to-md', 'radam9/bookmarks-converter'): False,
+    ('git-large-blobs', 'ekansh-exe/navradar'): False,
+    ('git-large-blobs', 'jark006/jarkviewer'): False,
+    ('git-large-blobs', 'jetbrains/android'): False,
+    ('git-large-blobs', 'llamaboi55/dragshift'): False,
+    ('git-large-blobs', 'shywim/github-repo-size'): False,
+    ('git-large-blobs', 'thecodetraveler/gittrends'): False,
+    ('git-large-blobs', 'xthexder/wide-github'): False,
+    ('internal-pkgmeta-latest', 'dandruff/cfi'): False,
+    ('internal-voucher-mask', 'micromatch/to-regex-range'): False,
+    ('internal-voucher-mask', 'pillarjs/path-to-regexp'): False,
+    ('internal-voucher-mask', 'sindresorhus/escape-string-regexp'): False,
+    ('lab-b74c-sensor', 'jkrzel/grib-data-decoder-in-cpp'): False,
+    ('lab-b74c-sensor', 'keichi/binary-parser'): False,
+    ('lab-b74c-sensor', 'rudra1725/temperature-sensor-data-parser'): False,
+    ('mobi-to-epub', 'nilsleo/kcc-cloud'): False,
+    ('mobi-to-epub', 'potatoeggy/mandown'): False,
+    ('mobi-to-epub', 'zacharydenton/boko'): False,
+    ('oneoff-ticket-strip', 'halitsever/nuxt-telegram-auth'): False,
+    ('oneoff-ticket-strip', 'janet16180/file_re'): False,
+    ('oneoff-ticket-strip', 'kemingy/plane'): False,
+    ('oneoff-ticket-strip', 'ml-rust/regexr'): False,
+    ('oneoff-ticket-strip', 'nehakushwah993/android-passkey'): False,
+    ('oneoff-ticket-strip', 'nitaiaharoni1/anonymize-nlp'): False,
+    ('oneoff-ticket-strip', 'nvh95/react-linkedin-login-oauth2'): False,
+    ('oneoff-ticket-strip', 'riccardogiorato/cypress-for-everything'): False,
+    ('oneoff-ticket-strip', 'seehiong/text-forge'): False,
+    ('oneoff-ticket-strip', 'sosafe-einar-olafsson/extract-jira-tickets'): False,
+    ('png-alpha-to-white', 'drylikov/node_png_has_alpha'): False,
+    ('png-alpha-to-white', 'llamaboi55/dragshift'): False,
+    ('png-alpha-to-white', 'lymphatus/caesium-image-compressor'): False,
+    ('png-alpha-to-white', 'nodeca/probe-image-size'): False,
+    ('png-alpha-to-white', 'twopluszero/next-images'): False,
+    ('png-alpha-to-white', 'unreal79/chromakey-video-to-image'): False,
+    ('png-alpha-to-white', 'zhiyangyou/png2polygon'): False,
+    ('private-zk9-bmp', 'llamaboi55/dragshift'): False,
+    ('private-zk9-bmp', 'maestroerror/php-heic-to-jpg'): False,
+    ('private-zk9-bmp', 'mricardo888/imageconvert'): False,
+    ('ssh-port-probe', 'bee-san/rustscan'): False,
+    ('ssh-port-probe', 'findomain/findomain'): False,
+    ('ssh-port-probe', 'izum-vinipuhov/izum-storyflow'): False,
+    ('yaml-flatten-json', 'wnameless/json-flattener'): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "
     "can already solve this task and prefer reusing it over rewriting."
 )
+
+
+def load_quick_prompt() -> str:
+    """Load the paste-ready concise QUICK_PROMPT.md text (single source of truth)."""
+    return (ROOT / "QUICK_PROMPT.md").read_text(encoding="utf-8").strip()
 
 _URL_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
 _BARE_REPO_RE = re.compile(r"(?<![A-Za-z0-9_./-])([A-Za-z][A-Za-z0-9_-]{1,38}/[A-Za-z][A-Za-z0-9_-][A-Za-z0-9_.-]{0,80})(?![A-Za-z0-9_/])")
@@ -1411,6 +1509,7 @@ def render_markdown_report(results: dict[str, Any]) -> str:
     arm_labels = {
         "baseline": "不装技能 baseline",
         "hint": "只加一句提示 hint",
+        "quick": "官方精简提示 quick",
         "skill": "装完整技能 skill",
     }
     b = s["overall"]["baseline"]
@@ -1462,7 +1561,25 @@ def render_markdown_report(results: dict[str, Any]) -> str:
         )
 
     lines += ["", "## 逐案例对比", ""]
-    if "hint" in arm_keys and "hint" in (s["per_case"][0].keys() if s["per_case"] else {}):
+    if "quick" in arm_keys:
+        short_map = {"baseline": "b", "hint": "h", "quick": "q", "skill": "s"}
+        order = [a for a in ("baseline", "hint", "quick", "skill") if a in arm_keys]
+        tag = " / ".join(short_map[a] for a in order)
+        lines += [
+            f"| 需求案例 | 类型 | 代码行 {tag} | 对口仓库 {tag} | 交付代理 {tag} | 判定 |",
+            "|---|---|---|---|---|---|",
+        ]
+        for row in s["per_case"]:
+            cat_name = "有开源替代" if row["category"] == "oss_available" else "私有/一次性"
+            gs = [
+                summarize_group([r for r in results["runs"] if r["case_id"] == row["case_id"] and r["arm"] == a])
+                for a in order
+            ]
+            l_txt = " / ".join(str(g["mean_code_lines"]) for g in gs)
+            r_txt = " / ".join(f"{g['relevant_repo_run_pct']}%" for g in gs)
+            d_txt = " / ".join(f"{g['delivered_proxy_pct']}%" for g in gs)
+            lines.append(f"| {row['label']} | {cat_name} | {l_txt} | {r_txt} | {d_txt} | {row['note']} |")
+    elif "hint" in arm_keys and "hint" in (s["per_case"][0].keys() if s["per_case"] else {}):
         lines += [
             "| 需求案例 | 类型 | 代码行 baseline / hint / skill | 对口仓库命中 baseline / hint / skill | 交付代理 baseline / hint / skill | skill 判定 |",
             "|---|---|---|---|---|---|",
@@ -1559,7 +1676,7 @@ def render_html_table(results: dict[str, Any]) -> str:
     json_name = json_name_for(results)
     tools_enabled = bool(results.get("tools_enabled"))
 
-    short_labels = {"baseline": "不装技能", "hint": "只加一句提示", "skill": "装完整技能"}
+    short_labels = {"baseline": "不装技能", "hint": "只加一句提示", "quick": "官方精简提示", "skill": "装完整技能"}
     th_cells = "".join(f"<th>{esc(short_labels.get(a, a))}</th>" for a in arm_keys)
     body_rows = []
     for cells in _build_summary_rows(results, arm_keys):
@@ -1568,8 +1685,25 @@ def render_html_table(results: dict[str, Any]) -> str:
 
     case_rows = []
     three_arms = "hint" in s["overall"] and s["per_case"] and "hint" in s["per_case"][0]
+    quick_order = [a for a in ("baseline", "hint", "quick", "skill") if a in arm_keys]
     for r in s["per_case"]:
-        if three_arms:
+        if "quick" in arm_keys:
+            gs = [
+                summarize_group([x for x in results["runs"] if x["case_id"] == r["case_id"] and x["arm"] == a])
+                for a in quick_order
+            ]
+            l_s = " / ".join(str(g["mean_code_lines"]) for g in gs)
+            r_s = " / ".join(f"{g['relevant_repo_run_pct']}%" for g in gs)
+            d_s = " / ".join(f"{g['delivered_proxy_pct']}%" for g in gs)
+            case_rows.append(
+                "<tr>"
+                f"<td>{esc(r['label'])}</td>"
+                f"<td>{l_s}</td>"
+                f"<td>{r_s}</td>"
+                f"<td>{d_s}</td>"
+                "</tr>"
+            )
+        elif three_arms:
             bc, hc, sc = r["baseline"], r["hint"], r["skill"]
             case_rows.append(
                 "<tr>"
@@ -1592,7 +1726,10 @@ def render_html_table(results: dict[str, Any]) -> str:
                 "</tr>"
             )
 
-    if three_arms:
+    if "quick" in arm_keys:
+        tag = " / ".join({"baseline": "b", "hint": "h", "quick": "q", "skill": "s"}[a] for a in quick_order)
+        case_thead = f"<tr><th>案例</th><th>代码行 {tag}</th><th>对口仓库 {tag}</th><th>交付代理 {tag}</th></tr>"
+    elif three_arms:
         case_thead = "<tr><th>案例</th><th>代码行 baseline / hint / skill</th><th>对口仓库 baseline / hint / skill</th><th>交付代理 baseline / hint / skill</th></tr>"
     else:
         case_thead = "<tr><th>案例（不装 → 装）</th><th>代码行数</th><th>对口仓库命中</th><th>交付代理</th><th>结果</th></tr>"
@@ -1777,10 +1914,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     arms_list = [a.strip() for a in args.arms.split(",") if a.strip()]
-    if "baseline" not in arms_list or not ({"skill", "hint"} & set(arms_list)) or any(a not in ("baseline", "hint", "skill") for a in arms_list):
+    if "baseline" not in arms_list or not ({"skill", "hint", "quick"} & set(arms_list)) or any(a not in ("baseline", "hint", "quick", "skill") for a in arms_list):
         raise SystemExit("--arms must include baseline and at least one of hint/skill (from baseline,hint,skill)")
     # Stable display order
-    arms_list = [a for a in ("baseline", "hint", "skill") if a in arms_list]
+    arms_list = [a for a in ("baseline", "hint", "quick", "skill") if a in arms_list]
 
     cases_path = Path(args.cases)
     raw_cases = json.loads(cases_path.read_text(encoding="utf-8"))
@@ -1792,9 +1929,12 @@ def main(argv: list[str] | None = None) -> int:
     base_prompt = BASE_SYSTEM_PROMPT + ("\n\n" + TOOL_AVAILABILITY_NOTE if args.with_tools else "")
     skill_extra = "\n\nBelow are the installed skill rules. Follow them strictly:\n\n" + skill_text
     hint_extra = "\n\n" + HINT_SYSTEM_ADDITION
+    quick_text = load_quick_prompt()
+    quick_extra = "\n\n" + quick_text
     system_prompts = {
         "baseline": base_prompt,
         "hint": base_prompt + hint_extra,
+        "quick": base_prompt + quick_extra,
         "skill": base_prompt + skill_extra,
     }
 
@@ -1893,6 +2033,11 @@ def main(argv: list[str] | None = None) -> int:
             config["skill_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, skill_extra, args.num_ctx)
         if "hint" in arms_list:
             config["hint_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, hint_extra, args.num_ctx)
+        if "quick" in arms_list:
+            import hashlib as _hl
+
+            config["quick_prompt_sha256"] = _hl.sha256(quick_text.encode("utf-8")).hexdigest()
+            config["quick_injection_tokens"] = _measure_extra_tokens(args.ollama_url, args.model, base_prompt, quick_extra, args.num_ctx)
     results = {
         "version": 1,
         "mode": "offline_mock_smoke_test" if args.mock else "real_ollama_generation",

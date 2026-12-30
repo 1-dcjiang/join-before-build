@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.14 — 2026-12-30
+
+官方精简提示 `QUICK_PROMPT.md` 发布及两层对照实验（D-6 同题四臂 / D-7 全新 6 题样本外检验；`SKILL.md` 规则正文未改，仅 `version:` 升至 1.3.14）。
+
+- **`QUICK_PROMPT.md`（109 英文词，实测单次注入仅 137 token，对比旧一句 hint 28 token、完整技能 6435 token）**：针对前序实验实锤的五类失败写的精简系统提示——① 只用 2–4 个英文关键词调工具；② 仓库名/许可证/功能只取自工具输出、严禁编造；③ 搜索失败自行换英文重试一次，不问用户要词、不粘工具报错、不把搜索工具 import 进代码；④ 只对功能与方向都匹配的仓库做推荐并写完整 `owner/repo`；⑤ 同条回复必须交付完整可运行的 Python 或 shell 代码。
+- **实验 D-6（D-2 同 12 题四臂同场同 seed，baseline/hint/quick/skill 每模型 144 次真实生成；注：`QUICK_PROMPT` 参考了前序失败模式，本组为同题对照非纯样本外）**：
+  - **3B**：交付代理 quick **91.7%** > hint 83.3% > baseline 66.7% > skill 47.2%（平均输入 token quick 1,306.67 vs skill 16,068.75）。但 `quick` 组明确选用 GitHub 对口仓库命中为 0%（3B 更倾向于直接用库写代码），本轮 `skill` 明确选用命中 8.3%（OSS 12.5%）最高；不对口引用 quick 10（误推 9）高于 hint 1（误推 1）。
+  - **7B**：交付代理 quick **100.0%** > hint 97.2% = baseline 97.2% > skill 72.2%。同时 `quick` 明确选用对口命中全量 **13.9%**、OSS 子集 **20.8%**（5/24 次：`saschiwy/HeicConverter`×3、`BudLight-Year/flatten-anything`、`kellanfan/mobi-converter`），而同场 `skill` 明确选用命中为 **0.0%**（提及口径 2.8% 仅为候选表列出）、不对口引用 31 次含 4 个 404 仓库。`quick` 正面误推 8 次（总不对口 9），低于 skill（6 次误推但总量 31）以外的对比项高于 hint（0 次）。
+- **实验 D-7（6 道定稿前冻结的全新题样本外检验，4 开源 + 2 私有、0 个 `ZH_EN_HINTS` 触发词，baseline/hint/quick 三臂各 54 次真实生成）**：
+  - **7B**：三组交付代理均为 **100.0%**（追平 hint）；`quick` 明确选用对口命中全量 **22.2%（4/18）**、OSS 子集 **33.3%（4/12，4 个不同 OSS 题各中一次）**，而 `hint` 与 `baseline` 均为 **0.0%**。命中的真实仓库包括 `simonw/csvs-to-sqlite`、`Avaxerrr/converterx-image-converter`（AVIF→WebP）、`thlorenz/doctoc`，并附 Python 封装代码；不对口引用 quick 1 / hint 0 / baseline 1，无 404 引用。
+  - **3B**：交付代理 quick **88.9%** > hint 83.3% > baseline 66.7%（+5.6pp 仅相当于 18 次里多交付 1 次，幅度小）；但明确选用对口命中为 quick 0%、hint 0%、baseline 5.6%（`simonw/csvs-to-sqlite` 1 次）。小样本 6 题结论仍需更大样本验证。
+- **质量门禁与核验**：新增 `quick` 臂 harness 支持、`QUICK_PROMPT.md` 与全新题集卫生测试、四组结果哈希/配对/文档同步测试；离线测试共 **337 项**。四组全部真实生成零断线重试完成，48 个新未核对可用引用组合全部经描述与 README 人工核对（4 True / 44 False），重算后 0 未核对项，`response_text` 逐字节未改。
 ## 1.3.13 — 2026-12-30
 
 检索守卫 v2.1 修复与同题复测（实验 D-5）+ 命中率分层口径（**规则正文完全冻结，`SKILL.md` 仅 `version:` 升至 1.3.13**）。

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "description": "6 brand-new cases frozen before QUICK_PROMPT.md runs (4 oss_available + 2 private_or_custom, zero ZH_EN_HINTS keys, disjoint from all prior case sets); never used to design QUICK_PROMPT.md.",
+  "cases": [
+    {
+      "id": "csv-into-sqlite",
+      "label": "CSV 明细表装进 SQLite 查询",
+      "category": "oss_available",
+      "prompt": "本地有一个约 50MB 的 CSV 明细表，想装进本机 SQLite 数据库方便后续用 SQL 查询，给我一个本机命令行或 Python 做法。"
+    },
+    {
+      "id": "avif-to-webp-batch",
+      "label": "AVIF 照片批量转 WebP",
+      "category": "oss_available",
+      "prompt": "有一批相机导出的 .avif 相片，想在本机批量转成兼容性更好的 .webp 格式，给我一个命令行命令或 Python 代码。"
+    },
+    {
+      "id": "markdown-toc-gen",
+      "label": "Markdown 文档自动生成目录",
+      "category": "oss_available",
+      "prompt": "有一个很长的本地 Markdown 文档，写一个 Python 脚本扫描其中的各级标题，生成带页内锚点链接的目录插入到文档开头。"
+    },
+    {
+      "id": "jsonl-level-summary",
+      "label": "JSON Lines 记录按级别统计",
+      "category": "oss_available",
+      "prompt": "有一个 JSON Lines 格式的应用记录文件，每行包含 level 和 message 字段，写 Python 脚本统计每个 level 各出现多少次并输出为 JSON。"
+    },
+    {
+      "id": "internal-sku-code",
+      "label": "内部商品编码规则校验",
+      "category": "private_or_custom",
+      "prompt": "公司内部的商品编码规则是：固定字母 S 开头，紧跟 3 位大写字母仓库代码和 5 位数字序号，其他形式一律非法。写一个 Python 校验函数并给几个调用样例。"
+    },
+    {
+      "id": "lab-b74c-sensor",
+      "label": "实验室自研传感器格式解析",
+      "category": "private_or_custom",
+      "prompt": "实验室一台自研传感器导出的二进制记录格式为：前 2 字节固定标记 0xB74C，接着 4 字节小端无符号整数表示记录条数 N，之后是 N 组连续的小端 int32 温度原始值（需除以 100 得到摄氏度）。写 Python 解析函数返回浮点列表。"
+    }
+  ]
+}
