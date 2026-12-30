@@ -30,7 +30,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-__version__ = "1.3.13"
+__version__ = "1.3.14"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

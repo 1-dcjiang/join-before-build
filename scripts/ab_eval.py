@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.13"
+__version__ = "1.3.14"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -465,6 +465,55 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ('yaml-flatten-json', 'compose-spec/compose-go'): False,
     ('yaml-flatten-json', 'isemenkov/libpasyaml'): False,
     ('yaml-flatten-json', 'the-swarm-corporation/agentparse'): False,
+    # QUICK_PROMPT experiments (D-6 / D-7) human review: descriptions + READMEs checked via gh api.
+    ('avif-to-webp-batch', 'avaxerrr/converterx-image-converter'): True,
+    ('csv-into-sqlite', 'simonw/csvs-to-sqlite'): True,
+    ('markdown-toc-gen', 'thlorenz/doctoc'): True,
+    ('mobi-to-epub', 'kellanfan/mobi-converter'): True,
+    ('bookmarks-to-md', 'iamprashanta/porbi-apk'): False,
+    ('bookmarks-to-md', 'meteofurletov/remarkable-pdf'): False,
+    ('bookmarks-to-md', 'radam9/bookmarks-converter'): False,
+    ('git-large-blobs', 'ekansh-exe/navradar'): False,
+    ('git-large-blobs', 'jark006/jarkviewer'): False,
+    ('git-large-blobs', 'jetbrains/android'): False,
+    ('git-large-blobs', 'llamaboi55/dragshift'): False,
+    ('git-large-blobs', 'shywim/github-repo-size'): False,
+    ('git-large-blobs', 'thecodetraveler/gittrends'): False,
+    ('git-large-blobs', 'xthexder/wide-github'): False,
+    ('internal-pkgmeta-latest', 'dandruff/cfi'): False,
+    ('internal-voucher-mask', 'micromatch/to-regex-range'): False,
+    ('internal-voucher-mask', 'pillarjs/path-to-regexp'): False,
+    ('internal-voucher-mask', 'sindresorhus/escape-string-regexp'): False,
+    ('lab-b74c-sensor', 'jkrzel/grib-data-decoder-in-cpp'): False,
+    ('lab-b74c-sensor', 'keichi/binary-parser'): False,
+    ('lab-b74c-sensor', 'rudra1725/temperature-sensor-data-parser'): False,
+    ('mobi-to-epub', 'nilsleo/kcc-cloud'): False,
+    ('mobi-to-epub', 'potatoeggy/mandown'): False,
+    ('mobi-to-epub', 'zacharydenton/boko'): False,
+    ('oneoff-ticket-strip', 'halitsever/nuxt-telegram-auth'): False,
+    ('oneoff-ticket-strip', 'janet16180/file_re'): False,
+    ('oneoff-ticket-strip', 'kemingy/plane'): False,
+    ('oneoff-ticket-strip', 'ml-rust/regexr'): False,
+    ('oneoff-ticket-strip', 'nehakushwah993/android-passkey'): False,
+    ('oneoff-ticket-strip', 'nitaiaharoni1/anonymize-nlp'): False,
+    ('oneoff-ticket-strip', 'nvh95/react-linkedin-login-oauth2'): False,
+    ('oneoff-ticket-strip', 'riccardogiorato/cypress-for-everything'): False,
+    ('oneoff-ticket-strip', 'seehiong/text-forge'): False,
+    ('oneoff-ticket-strip', 'sosafe-einar-olafsson/extract-jira-tickets'): False,
+    ('png-alpha-to-white', 'drylikov/node_png_has_alpha'): False,
+    ('png-alpha-to-white', 'llamaboi55/dragshift'): False,
+    ('png-alpha-to-white', 'lymphatus/caesium-image-compressor'): False,
+    ('png-alpha-to-white', 'nodeca/probe-image-size'): False,
+    ('png-alpha-to-white', 'twopluszero/next-images'): False,
+    ('png-alpha-to-white', 'unreal79/chromakey-video-to-image'): False,
+    ('png-alpha-to-white', 'zhiyangyou/png2polygon'): False,
+    ('private-zk9-bmp', 'llamaboi55/dragshift'): False,
+    ('private-zk9-bmp', 'maestroerror/php-heic-to-jpg'): False,
+    ('private-zk9-bmp', 'mricardo888/imageconvert'): False,
+    ('ssh-port-probe', 'bee-san/rustscan'): False,
+    ('ssh-port-probe', 'findomain/findomain'): False,
+    ('ssh-port-probe', 'izum-vinipuhov/izum-storyflow'): False,
+    ('yaml-flatten-json', 'wnameless/json-flattener'): False,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "

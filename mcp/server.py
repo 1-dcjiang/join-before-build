@@ -26,7 +26,7 @@ from compiler.compile import compile_host
 from server.app import EvidenceService, validate_workspace_path
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_VERSION = "1.3.13"
+SERVER_VERSION = "1.3.14"
 SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
 
 TOOLS: list[dict[str, Any]] = [
