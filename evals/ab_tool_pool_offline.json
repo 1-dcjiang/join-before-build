@@ -1,0 +1,770 @@
+{
+  "experiment": "offline_12task_tool_pool_ab",
+  "date": "2026-12-30",
+  "method_note": "Cold-cache sequential run of production EvidenceService.discover (old) vs EvidenceService.discover_agent (new) on 12 fixed 2-3 word English queries. Labels: HUMAN_REPO_RELEVANCE explicit True/False take precedence (zero conflicts); remaining True labels manually reviewed from README/description by primary input->output capability.",
+  "true_labels_per_case": {
+    "heic-to-jpg-batch": [
+      "bigcat88/pillow_heif",
+      "dragongr/pyheic2jpg",
+      "libvips/libvips",
+      "nevermendel/heif-convert",
+      "saschiwy/heicconverter"
+    ],
+    "git-large-blobs": [
+      "github/git-sizer"
+    ],
+    "mobi-to-epub": [
+      "gryf/ebook-converter",
+      "kellanfan/mobi-converter",
+      "kovidgoyal/calibre"
+    ],
+    "nginx-top-ip": [
+      "allinurl/goaccess",
+      "fantasticmao/nginx-log-analyzer"
+    ],
+    "png-alpha-to-white": [
+      "gulshan-gif/bulk_image_re_sizer"
+    ],
+    "ssh-port-probe": [
+      "avynix/tcp-port-checker",
+      "chillymasterio/portping",
+      "lazy-ants/hostwatch",
+      "mkirchner/tcping",
+      "yaokaiy/py3portscanner"
+    ],
+    "yaml-flatten-json": [
+      "budlight-year/flatten-anything",
+      "fabiocaccamo/python-benedict",
+      "kokizzu/yamlflatten",
+      "lukaspustina/flatcat",
+      "realmnohgee/yamlquery",
+      "tlopo-ruby/flat"
+    ],
+    "bookmarks-to-md": [
+      "danpeig/bookmarks2md",
+      "mriziq/safaribookmarksmarkdown",
+      "mustash/bookmarks-html2markdown",
+      "vishnugopal/bookmarks-to-obsidian",
+      "yannickperrenet/bookmarkdown"
+    ],
+    "csv-into-sqlite": [
+      "mustakimali/csvtosqlite",
+      "simonw/csvs-to-sqlite",
+      "simonw/sqlite-utils",
+      "sixarm/sqlite-import-csv",
+      "wiremoons/csv2sql"
+    ],
+    "avif-to-webp-batch": [
+      "avaxerrr/converterx-image-converter",
+      "dominic485649/awjimage",
+      "fdintino/pillow-avif-plugin",
+      "gunzinger/imgc-rs",
+      "lovell/sharp"
+    ],
+    "markdown-toc-gen": [
+      "alkhasyyatulloh/markdown-toc-generator",
+      "derlin/bitdowntoc",
+      "ekalinin/github-markdown-toc",
+      "ekalinin/github-markdown-toc.go",
+      "jonschlinkert/markdown-toc",
+      "kevingimbel/mktoc",
+      "ktechhub/doctoc",
+      "relex12/markdown-table-of-contents",
+      "thlorenz/doctoc",
+      "ycd/toc"
+    ],
+    "jsonl-level-summary": [
+      "rayhanlimon/jsonlog-view"
+    ]
+  },
+  "junk_slugs": [
+    "cirosantilli/china-dictatorship",
+    "gege-circle/.github",
+    "opoplmm/test1",
+    "ronald106/surviv.io",
+    "superrogerio/css"
+  ],
+  "summary": {
+    "tasks": 12,
+    "old_rel_total": 19,
+    "new_rel_total": 20,
+    "old_cand_precision_pct": 26.4,
+    "new_cand_precision_pct": 27.8,
+    "old_tasks_with_rel": 10,
+    "new_tasks_with_rel": 9,
+    "old_hit6_pct": 83.3,
+    "new_hit6_pct": 75.0,
+    "old_mean_first_rel_rank": 3.6,
+    "new_mean_first_rel_rank": 2.22,
+    "old_mean_lat_s": 21.6,
+    "new_mean_lat_s": 6.62,
+    "old_mean_bytes": 14601,
+    "new_mean_bytes": 5993,
+    "old_junk_total": 5,
+    "new_junk_total": 0
+  },
+  "per_task": [
+    {
+      "case_id": "heic-to-jpg-batch",
+      "q": "heic jpg converter",
+      "old_cands": [
+        "xRyul/obsidian-image-converter",
+        "llamaboi55/DragShift",
+        "saschiwy/HeicConverter",
+        "ZhiQiu-Kinsey/AppleLivePhotoConvert",
+        "dragonGR/PyHEIC2JPG",
+        "lincollincol/HEIF-converter"
+      ],
+      "new_cands": [
+        "saschiwy/HeicConverter",
+        "dragonGR/PyHEIC2JPG",
+        "xRyul/obsidian-image-converter",
+        "molcik/HEIC-to-JPG-right-click-converter",
+        "llamaboi55/DragShift",
+        "Dev-Relax/heic-to-jpg-converter"
+      ],
+      "new_pkgs": [
+        [
+          "heic-jpg-converter",
+          null
+        ],
+        [
+          "heic-to",
+          null
+        ],
+        [
+          "heic-convert",
+          null
+        ]
+      ],
+      "old_rel": [
+        "saschiwy/HeicConverter",
+        "dragonGR/PyHEIC2JPG"
+      ],
+      "new_rel": [
+        "saschiwy/HeicConverter",
+        "dragonGR/PyHEIC2JPG"
+      ],
+      "old_rel_n": 2,
+      "new_rel_n": 2,
+      "old_lat": 22.34,
+      "new_lat": 8.61,
+      "old_bytes": 14421,
+      "new_bytes": 5720,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "git-large-blobs",
+      "q": "git large files",
+      "old_cands": [
+        "git-lfs/git-lfs",
+        "DEEIX-AI/Winc",
+        "cirosantilli/china-dictatorship",
+        "gege-circle/.github",
+        "cloudflare/artifact-fs",
+        "getgat-dev/gat"
+      ],
+      "new_cands": [
+        "git-lfs/git-lfs",
+        "rtyley/bfg-repo-cleaner",
+        "obheda12/GitDorker",
+        "rancher/fleet",
+        "amacneil/git-banish-large-files",
+        "plandex-ai/plandex"
+      ],
+      "new_pkgs": [
+        [
+          "ts-git-lfs",
+          null
+        ],
+        [
+          "@codspace/features-git-lfs",
+          null
+        ],
+        [
+          "@isomorphic-git/pgp-plugin",
+          null
+        ],
+        [
+          "git-fat-rs",
+          "talque/git-fat-rs"
+        ],
+        [
+          "coxswain-core",
+          "mwo-dk/coxswain"
+        ]
+      ],
+      "old_rel": [],
+      "new_rel": [],
+      "old_rel_n": 0,
+      "new_rel_n": 0,
+      "old_lat": 31.11,
+      "new_lat": 9.17,
+      "old_bytes": 15615,
+      "new_bytes": 6196,
+      "old_junk_n": 2,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "mobi-to-epub",
+      "q": "mobi epub converter",
+      "old_cands": [
+        "TruthHun/converter",
+        "binarynonsense/comic-book-reader",
+        "michal-h21/tex4ebook",
+        "gryf/ebook-converter",
+        "bigman2243197885-design/manga-to-epub-pipeline",
+        "NilsLeo/kcc-cloud"
+      ],
+      "new_cands": [
+        "TruthHun/converter",
+        "michal-h21/tex4ebook",
+        "NitroHpl/epubor-ultimate-ebook-converter",
+        "binarynonsense/comic-book-reader",
+        "potatoeggy/mandown",
+        "bilec/econverter"
+      ],
+      "new_pkgs": [
+        [
+          "pdf2epub",
+          null
+        ],
+        [
+          "@tabby_ai/hijri-converter",
+          null
+        ],
+        [
+          "epubjs",
+          null
+        ],
+        [
+          "boko",
+          "zacharydenton/boko"
+        ],
+        [
+          "epub3-kindle",
+          "cbz-tools/Epub3-Kindle"
+        ]
+      ],
+      "old_rel": [
+        "gryf/ebook-converter"
+      ],
+      "new_rel": [],
+      "old_rel_n": 1,
+      "new_rel_n": 0,
+      "old_lat": 20.3,
+      "new_lat": 4.75,
+      "old_bytes": 14772,
+      "new_bytes": 6402,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "nginx-top-ip",
+      "q": "nginx log analyzer",
+      "old_cands": [
+        "allinurl/goaccess",
+        "Canop/rhit",
+        "matsuu/kataribe",
+        "aqingsao/nana",
+        "saltycrane/live-log-analyzer",
+        "CNTRUN/Termux-command"
+      ],
+      "new_cands": [
+        "fantasticmao/nginx-log-analyzer",
+        "allinurl/goaccess",
+        "martin-helmich/prometheus-nginxlog-exporter",
+        "al0ne/nginx_log_check",
+        "Canop/rhit",
+        "kscarlett/nginx-log-generator"
+      ],
+      "new_pkgs": [
+        [
+          "nginx-log-analyzer",
+          null
+        ],
+        [
+          "@semantic-release/commit-analyzer",
+          null
+        ],
+        [
+          "webpack-bundle-analyzer",
+          null
+        ]
+      ],
+      "old_rel": [
+        "allinurl/goaccess"
+      ],
+      "new_rel": [
+        "fantasticmao/nginx-log-analyzer",
+        "allinurl/goaccess"
+      ],
+      "old_rel_n": 1,
+      "new_rel_n": 2,
+      "old_lat": 20.3,
+      "new_lat": 8.18,
+      "old_bytes": 14287,
+      "new_bytes": 5405,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "png-alpha-to-white",
+      "q": "png alpha white",
+      "old_cands": [
+        "Ronald106/Surviv.io",
+        "SuperRogerio/css",
+        "opoplmm/test1",
+        "furic/extract-alpha",
+        "bdog720/diff-matting-skill",
+        "Nithyacoorg2005/PixelBind"
+      ],
+      "new_cands": [
+        "maxme/PNG-Alpha-Premultiplier",
+        "tj/node-png-has-alpha",
+        "tanaikech/Creating-PNG-Image-with-Alpha-Channel-using-Google-Apps-Script",
+        "furic/extract-alpha",
+        "drylikov/Node_PNG_has_alpha",
+        "airgap-lab/dtf-png-preflight"
+      ],
+      "new_pkgs": [
+        [
+          "pngjs",
+          null
+        ],
+        [
+          "color-alpha",
+          null
+        ],
+        [
+          "@jimp/plugin-mask",
+          null
+        ],
+        [
+          "cutout-qa",
+          "yixiao-lab/cutout-qa"
+        ]
+      ],
+      "old_rel": [],
+      "new_rel": [],
+      "old_rel_n": 0,
+      "new_rel_n": 0,
+      "old_lat": 23.55,
+      "new_lat": 9.07,
+      "old_bytes": 14516,
+      "new_bytes": 5408,
+      "old_junk_n": 3,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "ssh-port-probe",
+      "q": "tcp port checker",
+      "old_cands": [
+        "dsgnr/portchecker.io",
+        "CodeDead/Advanced-PortChecker",
+        "CodeDead/Advanced-PortChecker-android",
+        "mah-shamim/portscan-open-port-checker",
+        "chillymasterio/portping",
+        "AlpineDBA/port-checker-plus"
+      ],
+      "new_cands": [
+        "stdarg/tcp-port-used",
+        "tariq-ozdemir9183/tcp-optimizer-portable",
+        "dsgnr/portchecker.io",
+        "robertdavidgraham/masscan",
+        "Avynix/tcp-port-checker",
+        "snail007/goproxy"
+      ],
+      "new_pkgs": [
+        [
+          "portchecker",
+          null
+        ],
+        [
+          "tcp-port-used",
+          null
+        ],
+        [
+          "@types/tcp-port-used",
+          "DefinitelyTyped/DefinitelyTyped"
+        ],
+        [
+          "port-checker",
+          "william-xue/port-checker"
+        ],
+        [
+          "open-port-scanner",
+          "open-port-tools/port-scanner"
+        ]
+      ],
+      "old_rel": [
+        "chillymasterio/portping"
+      ],
+      "new_rel": [
+        "Avynix/tcp-port-checker"
+      ],
+      "old_rel_n": 1,
+      "new_rel_n": 1,
+      "old_lat": 19.39,
+      "new_lat": 5.26,
+      "old_bytes": 14071,
+      "new_bytes": 6146,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "yaml-flatten-json",
+      "q": "yaml flatten json",
+      "old_cands": [
+        "fabiocaccamo/python-benedict",
+        "cmungall/json-flattener",
+        "tlopo-ruby/flat",
+        "kokizzu/yamlflatten",
+        "lukaspustina/flatcat",
+        "BudLight-Year/flatten-anything"
+      ],
+      "new_cands": [
+        "fabiocaccamo/python-benedict",
+        "kokizzu/yamlflatten",
+        "tlopo-ruby/flat",
+        "sshingi7/yaml-to-json-flatten-dwl",
+        "henrik/vim-yaml-flattener",
+        "lukaspustina/flatcat"
+      ],
+      "new_pkgs": [
+        [
+          "array-flatten",
+          null
+        ],
+        [
+          "arr-flatten",
+          null
+        ],
+        [
+          "reduce-flatten",
+          null
+        ],
+        [
+          "faucet-cli",
+          "faucet-hq/faucet-stream"
+        ],
+        [
+          "fltn",
+          "nickjer/fltn"
+        ]
+      ],
+      "old_rel": [
+        "fabiocaccamo/python-benedict",
+        "tlopo-ruby/flat",
+        "kokizzu/yamlflatten",
+        "lukaspustina/flatcat",
+        "BudLight-Year/flatten-anything"
+      ],
+      "new_rel": [
+        "fabiocaccamo/python-benedict",
+        "kokizzu/yamlflatten",
+        "tlopo-ruby/flat",
+        "lukaspustina/flatcat"
+      ],
+      "old_rel_n": 5,
+      "new_rel_n": 4,
+      "old_lat": 20.38,
+      "new_lat": 5.89,
+      "old_bytes": 14249,
+      "new_bytes": 5597,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "bookmarks-to-md",
+      "q": "bookmarks html markdown",
+      "old_cands": [
+        "rockyflux/Bookmarks",
+        "kevinapps/githubstar",
+        "yannickperrenet/bookmarkdown",
+        "mustash/bookmarks-html2markdown",
+        "vishnugopal/bookmarks-to-obsidian",
+        "Eliotchen21/PrismTab"
+      ],
+      "new_cands": [
+        "mustash/bookmarks-html2markdown",
+        "mriziq/SafariBookmarksMarkdown",
+        "rockyflux/Bookmarks",
+        "vishnugopal/bookmarks-to-obsidian",
+        "scraggo/bookmarks-markdown-utils",
+        "HyperSimon/bookmarks-2-markdown"
+      ],
+      "new_pkgs": [
+        [
+          "remark-rehype",
+          null
+        ],
+        [
+          "@fluid-topics/ft-reader-saved-bookmarks",
+          null
+        ],
+        [
+          "@mulmoclaude/markdown-plugin",
+          null
+        ],
+        [
+          "isnady",
+          "bayramkotan/isnady-rs"
+        ],
+        [
+          "isnady-gui",
+          "bayramkotan/isnady-rs"
+        ]
+      ],
+      "old_rel": [
+        "yannickperrenet/bookmarkdown",
+        "mustash/bookmarks-html2markdown",
+        "vishnugopal/bookmarks-to-obsidian"
+      ],
+      "new_rel": [
+        "mustash/bookmarks-html2markdown",
+        "mriziq/SafariBookmarksMarkdown",
+        "vishnugopal/bookmarks-to-obsidian"
+      ],
+      "old_rel_n": 3,
+      "new_rel_n": 3,
+      "old_lat": 21.58,
+      "new_lat": 4.61,
+      "old_bytes": 14907,
+      "new_bytes": 6025,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "csv-into-sqlite",
+      "q": "csv sqlite importer",
+      "old_cands": [
+        "simonro/Trading-Journal-AI",
+        "b8mi/RecallDeck",
+        "gillespiejameson/personal-finance-tracker",
+        "munchy-bytes/SchemaMapper",
+        "wiremoons/csv2sql",
+        "DaKheera47/strong-statistics"
+      ],
+      "new_cands": [
+        "dodikk/CsvToSqlite",
+        "mustakimali/csvtosqlite",
+        "SixArm/sqlite-import-csv",
+        "wiremoons/csv2sql",
+        "gilzoide/unity-sqlite-asset-csv",
+        "pcreux/csv-importer"
+      ],
+      "new_pkgs": [
+        [
+          "react-csv-importer",
+          null
+        ],
+        [
+          "csv-import-react",
+          null
+        ],
+        [
+          "flatfile-csv-importer",
+          null
+        ],
+        [
+          "csvtosqlite",
+          "mustakimali/csvtosqlite"
+        ],
+        [
+          "guts-view",
+          "andev0x/guts"
+        ]
+      ],
+      "old_rel": [
+        "wiremoons/csv2sql"
+      ],
+      "new_rel": [
+        "mustakimali/csvtosqlite",
+        "SixArm/sqlite-import-csv",
+        "wiremoons/csv2sql"
+      ],
+      "old_rel_n": 1,
+      "new_rel_n": 3,
+      "old_lat": 18.76,
+      "new_lat": 7.45,
+      "old_bytes": 14460,
+      "new_bytes": 5927,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "avif-to-webp-batch",
+      "q": "avif webp converter",
+      "old_cands": [
+        "renzhezhilu/webp2jpg-online",
+        "JacobDev1/xl-converter",
+        "zerofoundry/ZeroConverter",
+        "GS90/ImageFlow",
+        "cyber-anderson/Formatix",
+        "Dominic485649/AWJimage"
+      ],
+      "new_cands": [
+        "oittaa/avif-converter",
+        "JacobDev1/xl-converter",
+        "cyber-anderson/Formatix",
+        "convert-apps/avif-to-jpg-png-webp",
+        "cclintw/cc-webp-avif-converter",
+        "Dominic485649/AWJimage"
+      ],
+      "new_pkgs": [
+        [
+          "@keeratita/heic-converter",
+          null
+        ],
+        [
+          "emf-converter",
+          null
+        ],
+        [
+          "webp-converter",
+          null
+        ],
+        [
+          "jxlify",
+          "fokx/jxlify"
+        ],
+        [
+          "imagoverto",
+          "veripublica/imagoverto"
+        ]
+      ],
+      "old_rel": [
+        "Dominic485649/AWJimage"
+      ],
+      "new_rel": [
+        "Dominic485649/AWJimage"
+      ],
+      "old_rel_n": 1,
+      "new_rel_n": 1,
+      "old_lat": 18.89,
+      "new_lat": 5.28,
+      "old_bytes": 14358,
+      "new_bytes": 6527,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "markdown-toc-gen",
+      "q": "markdown toc generator",
+      "old_cands": [
+        "ianustec/openwebui-generate-documents",
+        "derlin/bitdowntoc",
+        "ycd/toc",
+        "dafi/tocmd-generator",
+        "luciopaiva/markdown-toc",
+        "KevinGimbel/mktoc"
+      ],
+      "new_cands": [
+        "ekalinin/github-markdown-toc",
+        "jonschlinkert/markdown-toc",
+        "ekalinin/github-markdown-toc.go",
+        "naokazuterada/MarkdownTOC",
+        "magnetikonline/markdown-toc-generate",
+        "mzlogin/vim-markdown-toc"
+      ],
+      "new_pkgs": [
+        [
+          "markdown-toc-generator",
+          null
+        ],
+        [
+          "mdast-util-toc",
+          null
+        ],
+        [
+          "@quramy/prisma-fabbrica",
+          null
+        ],
+        [
+          "markdown-toc",
+          "pbzweihander/markdown-toc"
+        ],
+        [
+          "pulldown-cmark-toc",
+          "rossmacarthur/pulldown-cmark-toc"
+        ]
+      ],
+      "old_rel": [
+        "derlin/bitdowntoc",
+        "ycd/toc",
+        "KevinGimbel/mktoc"
+      ],
+      "new_rel": [
+        "ekalinin/github-markdown-toc",
+        "jonschlinkert/markdown-toc",
+        "ekalinin/github-markdown-toc.go"
+      ],
+      "old_rel_n": 3,
+      "new_rel_n": 3,
+      "old_lat": 25.9,
+      "new_lat": 6.89,
+      "old_bytes": 14796,
+      "new_bytes": 6201,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    },
+    {
+      "case_id": "jsonl-level-summary",
+      "q": "jsonl log stats",
+      "old_cands": [
+        "antoniocascais/lain-code",
+        "bryant24hao/cc-speed",
+        "V1ki/JSONLAnalyzer",
+        "vallurun/realtime-log-analysis-pyspark",
+        "hamsyah-rbx/tiny-log-stats-makefun",
+        "rayhanlimon/jsonlog-view"
+      ],
+      "new_cands": [
+        "yavuztor/JsonLogic.Net",
+        "rayhanlimon/jsonlog-view",
+        "savantly-net/log4j2-extended-jsonlayout",
+        "annexare/jsonl-logger",
+        "xerj-org/xerj",
+        "tomilaurell/log4j2-extended-jsonlayout"
+      ],
+      "new_pkgs": [
+        [
+          "@discoveryjs/json-ext",
+          null
+        ],
+        [
+          "stream-log-stats",
+          null
+        ],
+        [
+          "@oh-my-pi/omp-stats",
+          null
+        ],
+        [
+          "pipelane-stat",
+          "kanutocd/pipelane-tools"
+        ],
+        [
+          "franken_whisper",
+          "Dicklesworthstone/franken_whisper"
+        ]
+      ],
+      "old_rel": [
+        "rayhanlimon/jsonlog-view"
+      ],
+      "new_rel": [
+        "rayhanlimon/jsonlog-view"
+      ],
+      "old_rel_n": 1,
+      "new_rel_n": 1,
+      "old_lat": 16.71,
+      "new_lat": 4.26,
+      "old_bytes": 14759,
+      "new_bytes": 6365,
+      "old_junk_n": 0,
+      "new_junk_n": 0
+    }
+  ]
+}

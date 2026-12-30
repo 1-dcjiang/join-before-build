@@ -34,7 +34,7 @@ if str(ROOT) not in sys.path:
 
 from scripts import ab_eval  # noqa: E402
 
-__version__ = "1.3.16"
+__version__ = "1.3.17"
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 DEFAULT_MCP_TOOLS = ("rbb_candidates", "rbb_verdict", "rbb_audit")

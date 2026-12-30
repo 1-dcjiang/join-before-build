@@ -54,6 +54,7 @@ from server.providers.github import (
 )
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.research import run_three_round_research, search_hacker_news
+from server.retrieval import run_agent_discovery
 from server.scoring import (
     build_verdict_record,
     check_verdict_staleness,
@@ -247,6 +248,9 @@ class EvidenceService:
         crates_search=search_crates,
         pypi_lookup=lookup_pypi,
         hn_search=search_hacker_news,
+        gh_readme=None,
+        gh_repo_meta=None,
+        gh_pool_fetcher=None,
     ) -> None:
         self.root = Path(root)
         env_ws = os.environ.get("RBB_WORKSPACE", "").strip()
@@ -272,6 +276,28 @@ class EvidenceService:
         self._crates_search = crates_search
         self._pypi_lookup = pypi_lookup
         self._hn_search = hn_search
+        self._gh_readme = gh_readme
+        self._gh_repo_meta = gh_repo_meta
+        self._gh_pool_fetcher = gh_pool_fetcher
+
+    def discover_agent(self, need: str, lang: str = "", limit: int = 6) -> dict[str, Any]:
+        """Compact README-grounded retrieval for MCP/LLM agents (Evidence UI uses discover())."""
+        is_default_gh = self._gh_search is search_repositories
+        readme_fetcher = self._gh_readme
+        if readme_fetcher is None and not is_default_gh:
+            readme_fetcher = lambda url: ({}, "no_readme_fetcher_injected")  # noqa: E731
+        return run_agent_discovery(
+            need,
+            lang=lang,
+            limit=limit,
+            cache=self.cache,
+            gh_search=None if is_default_gh else self._gh_search,
+            pool_fetcher=self._gh_pool_fetcher,
+            readme_fetcher=readme_fetcher,
+            repo_fetcher=self._gh_repo_meta,
+            npm_search=self._npm_search,
+            crates_search=self._crates_search,
+        )
 
     def discover(self, need: str, lang: str = "", limit: int = 6) -> dict[str, Any]:
         return run_three_round_research(
