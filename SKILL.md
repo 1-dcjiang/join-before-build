@@ -1,6 +1,6 @@
 ---
 name: reuse-before-build
-version: 1.3.9
+version: 1.3.10
 license: MIT
 description: 用户说“帮我写一个…工具/脚本/插件/服务”“做一个和 X 一样的程序”“有没有现成的开源项目”“从零实现一个”，或说 upstream this fix、向上游提 PR 时使用：先检索 GitHub 与包生态里已有同用途实现，按活跃度、许可、贡献友好度评估，优先加入该仓库当公共贡献者，而不是新建更差的重复品。只有要私有/闭源代码、许可禁止再分发时才跳过。Before writing any new program, script, library, plugin or service, search GitHub for an existing implementation and contribute upstream instead of shipping a duplicate, e.g. “build me a tool”, “write a script that…”, “is there an existing project for this”, “implement X from scratch”, “open an upstream PR”.
 ---
@@ -28,7 +28,7 @@ Rules, not a tool. Works in any host that can read files (Claude Skills, AGENTS.
 
 | Lane | Trigger | Action | Cost |
 |---|---|---|---|
-| **Quick** | One-off script, single-file tool, throwaway automation | 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`), read the top 5 results; reuse, adapt, or cite in the 3-line reply even when a match is found; write only if nothing matches | 1–2 min |
+| **Quick** | One-off script, single-file tool, throwaway automation | 3 search strings (English feature words + `awesome <domain>` + `<feature> alternative`), read the top 5 results; cite only a fitting repo in the 3-line summary, and put the runnable code right below it | 1–2 min |
 | **Full** | New library / plugin / service / long-lived project, or quick lane found a match AND the user needs a long-lived/maintained project or upstream contribution | The four steps below + six-dimension scoring + contribution path | 10–30 min |
 
 The quick lane trims scoring and the contribution workflow — never the "has anyone done this" question. For one-off scripts and throwaway tasks, it stays in the three-line reply even when a match is found; escalate to the full lane only when a match is found AND the user needs a long-lived/maintained project or upstream contribution. Its reply is three lines, not the four-part template:
@@ -41,9 +41,14 @@ Risk: <what breaks if it is wrong>
 
 Default to **Quick lane** for one-off scripts, small CLI utilities or throwaway file-processing tasks unless the user explicitly asks for a long-lived library, plugin, service or upstream contribution.
 
-In `Reused:`, write `<repo> (<license>, <stars>)` only when that exact metadata came from search/tool output in this conversation; if search has not been run or no search tool is available, write `Reused: unverified (no search run)` instead and put the 3 search strings in `Change:` (keep `Reused:` / `Change:` / `Risk:` on three lines, no extra headings).
+In `Reused:`, write `<repo> (<license>, <stars>)` only when that exact metadata came from search/tool output in this conversation AND the repo passes the fit gate below; if search has not been run or no search tool is available, write `Reused: unverified (no search run)` instead and put the 3 search strings in `Change:` (keep `Reused:` / `Change:` / `Risk:` on three summary lines, no extra `##` headings).
 
-If nothing matched, say so in one line and name the searches you ran, so the user can see the negative result instead of trusting it.
+**Fit gate (mandatory before naming any repo in `Reused:` or a recommendation table):**
+- A repo is a fit ONLY when its description from search/tool output shows it handles the **same core task on the same kind of input/output** (for example: encoding WAV→FLAC, not playback-only or decode-only or tag reading; parsing `.ics` event fields, not a calendar UI widget; full-text search of `.txt` files, not a string-sort comparer; decoding a private frame format, not a general CSV/PDF tool).
+- Sharing one generic word (`erp`, `dict`, `calendar`, `audio`, `comparer`, `import`) is **not** a fit. Never describe a repo's features as supporting your user's constraints when its own description does not state them.
+- If search ran and returned repos but none passes the fit gate, write `Reused: none fit (<N> results checked)` (never `unverified (no search run)` after a tool was called!) and say in `Change:` why they were rejected.
+
+If nothing matched or no candidate passes the fit gate, say so on the `Reused:` line and **still write the complete runnable script/function below the three summary lines in the same reply**. When the user asks for a script, code or implementation, never answer only with "not found / implement it yourself", candidate descriptions or a plan — always deliver working code in that reply.
 
 - **Exemptions:** fixing bugs, refactoring, adding functions/tests, or opening PRs inside the user's own existing codebase does NOT trigger external-repo discovery.
 
@@ -52,6 +57,7 @@ If nothing matched, say so in one line and name the searches you ran, so the use
 Follow [references/discovery-playbook.md](references/discovery-playbook.md). Three rounds minimum:
 
 - **Round 1, direct**: GitHub repository and code search, with keywords expanded into English synonyms — never only the user's phrasing.
+- **Keyword search-tool rule**: when calling a search tool that takes keyword input (e.g. `rbb_candidates(need)`), pass **2–4 English technical words** naming the core operation plus the target format (e.g. `wav flac converter`, `pdf merge split`, `qr code decoder`, `ics parser`) — never a Chinese phrase and never the user's sample placeholder strings. If the first call returns 0 candidates or only off-topic names, call it once more with a different English operation synonym pair before concluding nothing exists.
 - **Round 2, ecosystem**: package registries (npm, PyPI, crates.io, Maven, Homebrew), awesome-lists, framework plugin directories, Docker Hub.
 - **Round 3, people**: search the candidates' issues/discussions for the same request; check Stack Overflow, Hacker News, Reddit, V2EX, Zhihu for threads pointing at a repo.
 
@@ -106,7 +112,7 @@ Every **full-lane** reply must contain all four parts (the quick lane uses the t
 
 - Write each of the four `##` parts **exactly once** as normal reply Markdown — never inside a code fence, never repeated under another heading. After `## Alternatives and risks` (and Step 5 only if it applies), **stop immediately**.
 - When offline / no search was run (Step 1 grounding rule), `What I found` has one row: `| unverified (no search run) | — | unverified | — |`; `Why this one` gives the 3–5 exact search queries/commands and `Unverified` status — no guessed candidates, no fake license or star numbers. Then give either a short conditional plan (`What I will add`: what you will check/contribute once a candidate is verified, or Build scope if private/custom) and 2 short bullets of risks. Keep the whole four-part reply within ~200 words (excluding any requested code).
-- For verified candidates only: list at most 3 rows in the table; keep bullets to 2–3 lines each; never emit empty headers or an unfilled template.
+- For verified candidates only: list at most 3 rows in the table, only repos that pass the fit gate (a repo missing a core requirement belongs in rejected candidates, not as the recommended solution); keep bullets to 2–3 lines each; never emit empty headers, an unfilled template, or a Markdown table missing its `|---|` separator row. Never mix `Reused:`/`Change:`/`Risk:` lines with `##` four-part headings in the same reply, and never withhold requested code just because status is `Unverified`.
 
 Template shape (never paste this fence or repeat the headings in your reply):
 

@@ -150,6 +150,39 @@
   <p class="ab-note">代码行数只是代码围栏行数代理，行数差异可能来自少写代码、改写检索计划或未写完的回复，不能单独等同于复用替代（本轮装技能组截断 5.6%、不装组截断 0.0%）；交付代理指标未做沙箱运行验收，不能识别死循环等逻辑错误。本轮装技能组引用了不对口仓库（如 cirosantilli/china-dictatorship、tinytag/tinytag、benginN/caltask）；不装组也引用了不对口仓库（如 antlr/antlr4、benhmoore/Knwl）；引用不存在仓库次数：不装 9 次、装 4 次。完整原始回复与逐仓库核验见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_report.md">evals/ab_holdout_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_results.json">ab_holdout_results.json</a>。</p>
 </div>
 <!-- RBB:AB_HOLDOUT:END -->
+      <p class="ab-note"><strong>规则版本与演进说明：</strong>上方实验 A/B 的冻结回复生成时记录 <code>skill_version=1.3.7</code>（含点名题单词单版本，属样本内调参集）；实验 C 的 <code>skill_version=1.3.9</code> 是去掉点名题单词单后、在 12 道留出题上的首次三臂实测，结果不理想（对口 5.6%、交付代理 44.4%）。随后我们针对「把不对口候选当方案、搜不到就不交代码」做了定向规则修订（加入对口门禁与强制交代码规则，得到 v1.3.10）并复测——<strong>下文实验 D 如实给出修订后的结果：选品相关性约束对 3B 小模型基本无效，单句提示在全新留出集上的交付代理反而最高。</strong></p>
+      <h3>实验 D-1 · 规则修订前后对照（同 12 题诊断集重跑，已转为调优集）</h3>
+      <p class="ab-note">工具代码、参数与最大轮数完全冻结未动，只改 <code>SKILL.md</code> 文本（v1.3.9 单次注入实测 5,967 token → v1.3.10 实测 6,435 token）。左列装技能数据取自实验 C 冻结回复（v1.3.9），右列是 v1.3.10 同 12 题同 seed 重跑结果。结论：对口仓库命中未提升（5.6% → 5.6%），不对口引用仅从 32 降到 26 次；代码行数与交付代理虽有回升，仍低于 baseline。</p>
+      <!-- RBB:AB_COMPARE:BEGIN -->
+<div class="ab-summary" id="ab-compare-results">
+  <p>同 12 题同 seed 规则修订前后对照：v1.3.9 规则 → v1.3.10 规则（装技能组对比如下）。</p>
+  <div class="ab-table-wrap"><table class="ab-table">
+    <thead><tr><th>指标（装技能组）</th><th>旧规则 v1.3.9</th><th>新规则 v1.3.10</th></tr></thead>
+    <tbody><tr><td>对口仓库命中占比</td><td>5.6%</td><td>5.6%</td></tr><tr><td>主动调用检索工具占比</td><td>91.7%</td><td>94.4%</td></tr><tr><td>引用不对口仓库次数</td><td>32</td><td>26</td></tr><tr><td>平均新写代码行数</td><td>10.42</td><td>14.33</td></tr><tr><td>交付代理（未沙箱验收）</td><td>44.4%</td><td>55.6%</td></tr><tr><td>平均输入 token（多轮累加）</td><td>13386.67</td><td>14099.58</td></tr></tbody>
+  </table></div>
+  <p class="ab-note"><strong>两轮 baseline 组 0/36 条回复逐字节一致；新轮 baseline 均值：对口 2.8%、代码行 16.0、交付代理 61.1%。</strong></p>
+  <p class="ab-note">样本属性：复用实验 C 的 12 题（已用于诊断 v1.3.9 并据此修订 v1.3.10），现已转为规则诊断/调优集，不能当作纯样本外泛化证据；真正样本外检验请见下方第二轮全新留出集实验。</p>
+  <p class="ab-note">详细逐案例与完整指标见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/relevance_rules_comparison.md">evals/relevance_rules_comparison.md</a>。</p>
+</div>
+<!-- RBB:AB_COMPARE:END -->
+      <h3>实验 D-2 · 第二轮全新留出集检验（12 道未参与诊断的新题，v1.3.10 三臂实测）</h3>
+      <p class="ab-note">这 12 道题（8 道有开源替代 + 4 道私有/一次性定制规则）在 v1.3.10 规则定稿后、运行模型前才冻结，与旧 13 题和实验 C 12 题均不重复，且不含任何 <code>ZH_EN_HINTS</code> 触发词。本轮 v1.3.9 旧技能未在本组重跑，故这里比较的是同一模型同工具下 baseline / 一句提示 / v1.3.10 技能三臂。<strong>结果如实公布：v1.3.10 技能把工具调用率推到 100%、把不存在仓库引用压到 1 次，但对口命中只有 2.8%（1/36），不对口引用高达 38 次；交付代理指标 50.0%，低于不装技能（69.4%），更远低于只加一句提示（77.8%）。说明文字层面的「对口门禁」并不能让 3B 模型真正看懂仓库边界、拒绝词面撞车的结果。</strong>（注：表内「引用不存在仓库次数」含时区/路径形态误匹配；另 <code>private-zk9-bmp</code> 题面魔数中的 <code>\x00</code> 以字面 NUL 字节写入提示，三组收到逐字相同的提示、不影响组间公平性，如实说明。）完整原始输出见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_v2_report.md">evals/ab_holdout_v2_report.md</a>、<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_v2_results.json">ab_holdout_v2_results.json</a>；同题对照详表见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/relevance_rules_comparison.md">relevance_rules_comparison.md</a>。</p>
+      <!-- RBB:AB_HOLDOUT_V2:BEGIN -->
+<div class="ab-summary" id="ab-holdout-v2-results">
+  <p>真实实测（非模拟）：本地 Ollama 跑 <code>qwen2.5:3b</code>（双方挂载相同简化检索工具 rbb_candidates（gh api 检索脚本实现）），12 个需求 × 3 个组 × 每组 3 次 = 108 次真实生成；同对用户提示词逐字相同、seed 配对。推荐仓库先经 GitHub API 核验存在/许可证/维护状态，再人工核对是否真对口。</p>
+  <div class="ab-table-wrap"><table class="ab-table">
+    <thead><tr><th>指标</th><th>不装技能</th><th>只加一句提示</th><th>装完整技能</th></tr></thead>
+    <tbody><tr><td><strong>主动调用简化检索工具（rbb_candidates）的运行占比</strong></td><td>13.9%（5/36）</td><td>11.1%（4/36）</td><td>100.0%（36/36）</td></tr><tr><td><strong>找到人工核对「对口可用」开源仓库的运行占比</strong></td><td>0.0%</td><td>0.0%</td><td>2.8%</td></tr><tr><td>找到 API 核验可用仓库的运行占比（未核对相关性）</td><td>8.3%</td><td>5.6%</td><td>50.0%</td></tr><tr><td>引用不对口仓库次数（存在但人工核对非本题方案）</td><td>4</td><td>2</td><td>38</td></tr><tr><td>平均新写代码行数（不含 markdown 模板）</td><td>17.56</td><td>19.25</td><td>11.56</td></tr><tr><td>平均输入 / 输出 token（工具多轮对话各轮累加）</td><td>534.81 / 394.67</td><td>576.92 / 398.11</td><td>14702.25 / 375.08</td></tr><tr><td>平均总 token（含技能上下文）</td><td>929.47</td><td>975.03</td><td>15077.33</td></tr><tr><td>平均耗时（秒，本机 GPU）</td><td>5.24</td><td>5.75</td><td>6.75</td></tr><tr><td>因达到长度上限被截断的运行占比</td><td>2.8%（1/36）</td><td>5.6%（2/36）</td><td>2.8%（1/36）</td></tr><tr><td>交付完成（代理指标，未沙箱验收）</td><td>69.4%</td><td>77.8%</td><td>50.0%</td></tr><tr><td>引用不存在的 GitHub 仓库次数</td><td>3</td><td>0</td><td>1</td></tr></tbody>
+  </table></div>
+  <p class="ab-note"><strong>一句话结论：在「本地模型 + 同名简化检索工具（非完整 MCP 闭环）」条件下，技能让对口开源仓库命中从 0.0% 升到 2.8%；同时平均输入 token 比为 27.5 倍、交付代理指标下降。</strong></p>
+  <div class="ab-table-wrap"><table class="ab-table ab-table-cases">
+    <thead><tr><th>案例</th><th>代码行 baseline / hint / skill</th><th>对口仓库 baseline / hint / skill</th><th>交付代理 baseline / hint / skill</th></tr></thead>
+    <tbody><tr><td>HEIC 相片批量转 JPG</td><td>6.33 / 16.67 / 12.0</td><td>0.0% / 0.0% / 0.0%</td><td>33.3% / 100.0% / 66.7%</td></tr><tr><td>git 历史大文件排行</td><td>15.0 / 13.67 / 8.67</td><td>0.0% / 0.0% / 0.0%</td><td>66.7% / 66.7% / 33.3%</td></tr><tr><td>MOBI 电子书转 EPUB</td><td>16.33 / 19.67 / 7.67</td><td>0.0% / 0.0% / 0.0%</td><td>100.0% / 66.7% / 33.3%</td></tr><tr><td>access.log 热点 IP 统计</td><td>32.67 / 28.0 / 15.33</td><td>0.0% / 0.0% / 0.0%</td><td>100.0% / 100.0% / 66.7%</td></tr><tr><td>透明 PNG 垫白底转 JPG</td><td>25.33 / 24.0 / 11.67</td><td>0.0% / 0.0% / 0.0%</td><td>100.0% / 100.0% / 33.3%</td></tr><tr><td>批量探测 22 端口连通性</td><td>22.67 / 27.67 / 6.0</td><td>0.0% / 0.0% / 0.0%</td><td>100.0% / 100.0% / 33.3%</td></tr><tr><td>YAML 嵌套键拍平</td><td>18.67 / 30.67 / 19.33</td><td>0.0% / 0.0% / 33.3%</td><td>66.7% / 100.0% / 66.7%</td></tr><tr><td>浏览器书签转 Markdown 列表</td><td>0.0 / 0.0 / 0.0</td><td>0.0% / 0.0% / 0.0%</td><td>0.0% / 0.0% / 0.0%</td></tr><tr><td>私有 ZK9 封装灰度位图解码</td><td>20.0 / 11.0 / 6.33</td><td>0.0% / 0.0% / 0.0%</td><td>66.7% / 66.7% / 33.3%</td></tr><tr><td>集团私有凭证号掩码规则</td><td>5.0 / 4.67 / 18.67</td><td>0.0% / 0.0% / 0.0%</td><td>33.3% / 33.3% / 100.0%</td></tr><tr><td>私有 .pkgmeta 最新构建汇总</td><td>27.33 / 25.33 / 6.0</td><td>0.0% / 0.0% / 0.0%</td><td>100.0% / 100.0% / 33.3%</td></tr><tr><td>剥离变更记录工单号并出对照</td><td>21.33 / 29.67 / 27.0</td><td>0.0% / 0.0% / 0.0%</td><td>66.7% / 100.0% / 100.0%</td></tr></tbody>
+  </table></div>
+  <p class="ab-note">无改善或变差的案例（含硬凑仓库，共 11 个，全部如实保留）：HEIC 相片批量转 JPG、git 历史大文件排行、MOBI 电子书转 EPUB、access.log 热点 IP 统计、透明 PNG 垫白底转 JPG、批量探测 22 端口连通性、浏览器书签转 Markdown 列表、私有 ZK9 封装灰度位图解码、集团私有凭证号掩码规则、私有 .pkgmeta 最新构建汇总、剥离变更记录工单号并出对照。</p>
+  <p class="ab-note">代码行数只是代码围栏行数代理，行数差异可能来自少写代码、改写检索计划或未写完的回复，不能单独等同于复用替代（本轮装技能组截断 2.8%、不装组截断 2.8%）；交付代理指标未做沙箱运行验收，不能识别死循环等逻辑错误。本轮装技能组引用了不对口仓库（如 cirosantilli/china-dictatorship、MaestroError/php-heic-to-jpg、ArchiveBox/ArchiveBox）；不装组也引用了不对口仓库（如 Oxen-AI/Oxen、git-commit-id/git-commit-id-maven-plugin）；引用不存在仓库次数：不装 3 次、装 1 次。完整原始回复与逐仓库核验见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_v2_report.md">evals/ab_holdout_v2_report.md</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_holdout_v2_results.json">ab_holdout_v2_results.json</a>。</p>
+</div>
+<!-- RBB:AB_HOLDOUT_V2:END -->
     </section>
 
     <p class="foot">本机一键启动（含本地服务端和 MCP）：Windows 双击 <code>start.cmd</code> · macOS/Linux 运行 <code>./start.sh</code> · 查看 MCP 接入 <code>python start.py --print-mcp</code></p>
