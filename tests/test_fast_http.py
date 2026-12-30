@@ -45,8 +45,11 @@ class _FakeConn:
 
 class TestFastHttp(unittest.TestCase):
     def setUp(self):
-        # Clear thread-local pool between tests.
+        # Clear thread-local pool between tests and pin direct connection path (no ambient proxy).
         fast_http._LOCAL.conns = {}
+        p = mock.patch.object(fast_http, "_proxy_url_for", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_rejects_non_https(self):
         data, err = fast_http.get_json("http://api.github.com/repos/a/b")

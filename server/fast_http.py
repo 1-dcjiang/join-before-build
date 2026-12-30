@@ -14,10 +14,74 @@ import os
 import socket
 import ssl
 import threading
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Any
 
 _TLS_CTX = ssl.create_default_context()
 _LOCAL = threading.local()
+
+
+def _proxy_url_for(host: str) -> str | None:
+    """Return configured HTTPS/HTTP proxy for `host` unless bypassed (env + system proxy aware)."""
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception:
+        return None
+    proxy = proxies.get("https") or proxies.get("http")
+    if not proxy:
+        return None
+    try:
+        if urllib.request.proxy_bypass(host):
+            return None
+    except Exception:
+        pass
+    return str(proxy)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects while never forwarding GitHub credentials to other hosts."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and urllib.parse.urlsplit(newurl).hostname != "api.github.com":
+            new_req.headers.pop("Authorization", None)
+            new_req.headers.pop("authorization", None)
+            if hasattr(new_req, "unredirected_hdrs"):
+                new_req.unredirected_hdrs.pop("Authorization", None)
+                new_req.unredirected_hdrs.pop("authorization", None)
+        return new_req
+
+
+def _get_json_via_proxy(url: str, headers: dict[str, str], timeout: float) -> tuple[Any | None, str | None]:
+    """urllib fallback honoring HTTPS_PROXY/system proxy with CONNECT tunneling and token scoping."""
+    # Build opener per call so ProxyHandler picks up current env/system proxy settings.
+    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read()
+            if status != 200:
+                return None, f"http_{status}"
+            try:
+                return json.loads(body.decode("utf-8")), None
+            except ValueError:
+                return None, "invalid_json"
+    except urllib.error.HTTPError as exc:
+        try:
+            code = exc.code
+            remaining = exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
+        finally:
+            exc.close()
+        if code in (403, 429) and remaining == "0":
+            return None, "rate_limited(http 403)"
+        if code == 404:
+            return None, "http_404"
+        return None, f"http_{code}"
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        return None, f"network_error({type(exc).__name__})"
 
 
 def _ipv4_first_connection(host: str, port: int, timeout: float) -> http.client.HTTPSConnection:
@@ -50,9 +114,12 @@ def _pool() -> dict[tuple[str, int], http.client.HTTPSConnection]:
 
 
 def get_json(url: str, *, timeout: float = 10.0) -> tuple[Any | None, str | None]:
-    """GET a GitHub API HTTPS URL returning (json_or_None, err_or_None). Never logs tokens."""
-    import urllib.parse
+    """GET a GitHub API HTTPS URL returning (json_or_None, err_or_None). Never logs tokens.
 
+    Uses keep-alive IPv4-first direct connections when no proxy applies, and falls back to urllib
+    (env/system proxy + CONNECT tunnel) when a proxy is configured for the target host.
+    Authorization is attached ONLY for api.github.com, never for npm/crates/other hosts.
+    """
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
         return None, "unsupported_url"
@@ -64,13 +131,17 @@ def get_json(url: str, *, timeout: float = 10.0) -> tuple[Any | None, str | None
 
     token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
     headers = {
-        "Accept": "application/vnd.github+json",
+        "Accept": "application/vnd.github+json" if host == "api.github.com" else "application/json",
         "User-Agent": "reuse-before-build-mcp/1.0",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "Connection": "keep-alive",
     }
-    if token:
+    if host == "api.github.com":
+        headers["X-GitHub-Api-Version"] = "2022-11-28"
+    if token and host == "api.github.com":
         headers["Authorization"] = f"Bearer {token}"
+
+    if _proxy_url_for(host):
+        return _get_json_via_proxy(url, headers, timeout)
+    headers["Connection"] = "keep-alive"
 
     key = (host, port)
     conns = _pool()
