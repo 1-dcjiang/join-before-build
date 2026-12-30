@@ -15,7 +15,7 @@
 
   var EXTERNAL_CDN_RE = /(<(?:script|img|iframe)\b[^>]*[\s"'/]src\s*=\s*["']?\s*(?:https?:)?\/\/|<link\b[^>]*[\s"'/]href\s*=\s*["']?\s*(?:https?:)?\/\/|@import\s+(?:url\s*\(\s*)?["']?\s*(?:https?:)?\/\/|\burl\s*\(\s*["']?\s*(?:https?:)?\/\/|\bimport\b\s*(?:\(\s*["'`]|["'`]|[A-Za-z0-9_$*,\s{}]+\bfrom\s*["'`])\s*(?:https?:)?\/\/)/gi;
   var UNSAFE_EVAL_RE = /(\beval\s*\(|\bFunction\s*\(|\bdocument\.write(?:ln)?\s*\(|\bset(?:Timeout|Interval)\s*\(\s*["'`])/;
-  var SECRET_TOKEN_RE = /(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])/;
+  var SECRET_TOKEN_RE = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?|live|test)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-]))/;
   var SECRET_ASSIGN_RE = /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
 
   var ARCHETYPES = [
@@ -397,15 +397,15 @@
     html = html.replace(/<link\b[^>]*\bhref\s*=\s*(?:["'](?:\.\/)?styles\.css["']|(?:\.\/)?styles\.css(?=[\s/>]))[^>]*>\s*/gi, "");
     html = html.replace(/<script\b[^>]*\bsrc\s*=\s*(?:["'](?:\.\/)?app\.js["']|(?:\.\/)?app\.js(?=[\s/>]))[^>]*>[\s\S]*?<\/script\s*>\s*/gi, "");
 
-    var cspMeta = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\';">';
-    var hasCsp = /<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?/i.test(html);
+    var cspMeta = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\'; object-src \'none\'; base-uri \'none\';">';
     var hasHeadOpen = /<head\b[^>]*>/i.test(html);
     var hasHeadClose = /<\/head\s*>/i.test(html);
     var hasBodyClose = /<\/body\s*>/i.test(html);
 
-    if (!hasCsp && hasHeadOpen) {
+    // Always inject our strict CSP: multiple CSP policies are intersected by browsers,
+    // so a permissive CSP shipped by the generated HTML cannot weaken sandbox isolation.
+    if (hasHeadOpen) {
       html = html.replace(/<head\b[^>]*>/i, function (m) { return m + "\n  " + cspMeta; });
-      hasCsp = true;
     }
 
     if (css.trim()) {
@@ -417,7 +417,7 @@
       html = withStyle !== null ? withStyle : prependPreservingDoctype(html, styleBlock);
     }
 
-    if (!hasCsp) {
+    if (!hasHeadOpen) {
       html = prependPreservingDoctype(html, cspMeta + "\n");
     }
 

@@ -281,11 +281,18 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
         filtered_ascii = [t for t in selected_ascii if not _is_prose_stopword(t)]
         selected_ascii = filtered_ascii or selected_ascii
     translated: list[str] = []
-    for zh, en_list in ZH_EN_HINTS.items():
-        if zh in raw:
-            for word in en_list:
-                if word not in translated and word not in selected_ascii:
-                    translated.append(word)
+    # Expand Chinese hints in the order they appear in the user's query (not dict order),
+    # so "图片压缩" puts image/photo before compress/archive in the top-3 core query.
+    matched_hints = [
+        (raw.find(zh), -len(zh), dict_order, en_list)
+        for dict_order, (zh, en_list) in enumerate(ZH_EN_HINTS.items())
+        if raw.find(zh) >= 0
+    ]
+    matched_hints.sort(key=lambda item: (item[0], item[1], item[2]))
+    for _pos, _neg_len, _order, en_list in matched_hints:
+        for word in en_list:
+            if word not in translated and word not in selected_ascii:
+                translated.append(word)
 
     base_terms = list(dict.fromkeys([*selected_ascii, *translated]))
     core_terms = base_terms[:3]
@@ -412,11 +419,17 @@ def run_three_round_research(
         raise ValueError(msg)
     warnings: list[str] = []
 
-    # Round 1: GitHub repositories + awesome-lists
+    # Round 1: GitHub repositories (primary + narrow backoff + plugin/cli mechanism query when present)
     merged_repos: dict[str, dict[str, Any]] = {}
     provenance: dict[str, list[str]] = {}
     total_errors = 0
-    for q in expanded["queries"][:3]:
+    all_queries = expanded["queries"]
+    round1_queries = (
+        [all_queries[0], all_queries[1], all_queries[-1]]
+        if len(all_queries) >= 4
+        else all_queries[:3]
+    )
+    for q in round1_queries:
         rows, err = gh_search(q, limit=cap, cache=cache)
         if err:
             total_errors += 1

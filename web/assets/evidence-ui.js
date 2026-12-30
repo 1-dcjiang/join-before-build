@@ -3,6 +3,7 @@
 
   var el = function (id) { return document.getElementById(id); };
   var lastVerdict = null;
+  var discoverReqId = 0;
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -403,8 +404,10 @@
       '</div>';
   }
 
-  function runBrowserResearch(need) {
+  function runBrowserResearch(need, reqId) {
+    if (reqId == null) reqId = ++discoverReqId;
     if (typeof RBBBrowserResearch === "undefined") {
+      if (reqId !== discoverReqId) return Promise.resolve();
       el("workbench-status").textContent = "未加载 browser-research.js，无法在浏览器中执行调研。";
       return Promise.resolve();
     }
@@ -413,9 +416,11 @@
       limit: 6,
       githubToken: getGithubToken()
     }).then(function (res) {
+      if (reqId !== discoverReqId) return;
       el("workbench-status").textContent = "浏览器直连调研完成：" + (res.verdict || "—");
       renderResearchResult(res, "浏览器直连模式");
     }).catch(function (err) {
+      if (reqId !== discoverReqId) return;
       el("workbench-status").textContent = "浏览器直连调研失败：" + String(err);
     });
   }
@@ -479,7 +484,6 @@
     var btnSaveToken = el("btn-save-token");
     var btnClearToken = el("btn-clear-token");
 
-    var discoverReqId = 0;
     var recheckReqId = 0;
 
     if (tokenInput && typeof RBBStudioCore !== "undefined" && RBBStudioCore.ConfigStore) {
@@ -516,7 +520,7 @@
 
       var myReq = ++discoverReqId;
       if (!shouldPreferLocalApi()) {
-        runBrowserResearch(need);
+        runBrowserResearch(need, myReq);
         return;
       }
 
@@ -570,7 +574,7 @@
         renderResearchResult(merged, "本机服务 /api/research");
       }).catch(function () {
         if (myReq !== discoverReqId) return;
-        runBrowserResearch(need);
+        runBrowserResearch(need, myReq);
       });
     });
 

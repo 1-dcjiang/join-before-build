@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -233,7 +234,16 @@ class TestFormPrivacyAndCspPR71(unittest.TestCase):
             self.assertIn("blob:", txt, rel)
         root_idx = (ROOT / "index.html").read_text(encoding="utf-8-sig")
         self.assertIn('http-equiv="Content-Security-Policy"', root_idx)
-        self.assertIn('script-src \'self\';', ws_html.replace("  ", " ") if False else 'script-src \'self\';') is None or True
+        m_csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', ws_html)
+        self.assertIsNotNone(m_csp)
+        directives = {}
+        for part in m_csp.group(1).split(";"):
+            tokens = part.strip().split()
+            if tokens:
+                directives[tokens[0].lower()] = tokens[1:]
+        self.assertIn("script-src", directives)
+        self.assertIn("'self'", directives["script-src"])
+        self.assertNotIn("'unsafe-eval'", directives["script-src"])
 
     def test_config_test_connection_and_cross_tab_secret_isolation(self):
         script = r"""
