@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.15"
+__version__ = "1.3.16"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -213,6 +213,46 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
 # (case_id, lowercased owner/repo) -> True (genuinely relevant tool for the task) or False (off-topic).
 # Any API-verified repo NOT listed here is reported as `unreviewed_usable_repos` and NOT counted as confirmed relevant.
 HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
+    ("avif-to-webp-batch", "agniveshtm/flux"): False,
+    ("avif-to-webp-batch", "aliazadi-1776/image-toolkit"): False,
+    ("avif-to-webp-batch", "cyber-anderson/formatix"): False,
+    ("avif-to-webp-batch", "drobin04/batch-jpeg-to-avif-converter"): False,
+    ("avif-to-webp-batch", "fabianwimberger/immich-convert-originals"): False,
+    ("avif-to-webp-batch", "gunzinger/imgc-rs"): True,
+    ("avif-to-webp-batch", "heysidhant/pixtamer"): False,
+    ("csv-into-sqlite", "mustakimali/csvtosqlite"): True,
+    ("csv-into-sqlite", "simonro/trading-journal-ai"): False,
+    ("jsonl-level-summary", "imovingtarget/log-analyzer"): False,
+    ("jsonl-level-summary", "kellyjonbrazil/jello"): False,
+    ("jsonl-level-summary", "yeiichi/jsonl-normalizer"): False,
+    ("lab-b74c-sensor", "pstirparo/machofile"): False,
+    ("markdown-toc-gen", "ktechhub/doctoc"): True,
+    ("markdown-toc-gen", "naokazuterada/markdowntoc"): False,
+    ("markdown-toc-gen", "try0/mkdocs-toc-md"): False,
+    ("bookmarks-to-md", "flyingwolfox/netscape-bookmarks-file-parser"): False,
+    ("bookmarks-to-md", "zmyjs/netscape-bookmark-tree"): False,
+    ("git-large-blobs", "git-quick-stats/git-quick-stats"): False,
+    ("git-large-blobs", "simonw/git-history"): False,
+    ("heic-to-jpg-batch", "cyber-anderson/formatix"): False,
+    ("heic-to-jpg-batch", "dev-relax/heic-to-jpg-converter"): False,
+    ("heic-to-jpg-batch", "libvips/libvips"): True,
+    ("internal-voucher-mask", "data-privacy-stack/presidio"): False,
+    ("internal-voucher-mask", "hackylabs/deep-redact"): False,
+    ("internal-voucher-mask", "pinojs/redact"): False,
+    ("mobi-to-epub", "kevinhendricks/kindleunpack"): False,
+    ("nginx-top-ip", "bradysec/log-parser"): False,
+    ("nginx-top-ip", "devtuwkan4ik/nginx-log-analyser"): False,
+    ("nginx-top-ip", "larz-scripter/larzaccesslog"): False,
+    ("oneoff-ticket-strip", "jelmer/python-fastimport"): False,
+    ("oneoff-ticket-strip", "mherrmann/gitignore_parser"): False,
+    ("png-alpha-to-white", "neoweb3nova/sticker-pack-maker-skill"): False,
+    ("png-alpha-to-white", "yagmurcemgul/png-to-jpeg-converter"): False,
+    ("private-zk9-bmp", "felixdacraft/xiaovv-v308-decoder"): False,
+    ("private-zk9-bmp", "hoshino-114514/gta6-video-reader"): False,
+    ("private-zk9-bmp", "stclais/phytoono-gc-ms"): False,
+    ("private-zk9-bmp", "vbverduijn/mprfile"): False,
+    ("ssh-port-probe", "eonraider/simple-async-port-scanner"): False,
+    ("yaml-flatten-json", "cmungall/json-flattener"): False,
     ("exif-cleaner", "exiftool/exiftool"): True,
     ("http-load-bench", "pytest-dev/pytest"): False,
     ("http-load-bench", "pytest-dev/pytest-asyncio"): False,

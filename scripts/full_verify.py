@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.3.15"
+__version__ = "1.3.16"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

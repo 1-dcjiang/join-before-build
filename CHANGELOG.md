@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.16 — 2026-12-30
+
+发布大模型接入真实 MCP 工具的对照实验（实验 D-8，规则不变块与 4 个哈希锁定章节正文未动，`SKILL.md` 仅版本号升至 1.3.16）：
+
+- **真实 MCP 接入（非直接函数调用）**：评测脚本 `scripts/ab_mcp_eval.py` 作为 MCP 客户端，为每个并发线程启动独立 `python -m mcp.server` stdio 子进程，经 JSON-RPC 走 `initialize` → `tools/list` → `tools/call` 调用 `rbb_candidates` / `rbb_verdict` / `rbb_audit`。模型 `k2d8-preview` 通过 OpenAI 兼容 `chat/completions` 发起原生工具调用；四臂（含 `baseline`）开放完全相同的 MCP 工具与说明，工具上限 4 轮、单次输出上限 8192 token（网关强制 `temperature=1`，不可锁 seed）。`skill` 臂注入的是 v1.3.15 瘦身后 `SKILL.md`（实测注入 4,468 token，sha256 `4e19460f…`）。
+- **实验 D-8a（D-2 同 12 题四臂，144 次真实生成；同题对照非纯样本外）**：
+  - 交付代理：baseline **100.0%**、hint 97.2%、quick **94.4%**、skill **94.4%**。baseline 工具调用仅 11.1%，直接写代码就能交付；quick/skill 把工具调用推到 100%/97.2%，但出现了两类新失败：4 次 `finish_reason=stop` 空正文返回（按未交付计入，未剔除重跑）和 1 次真按 Join 规则只给上游贡献方案不交脚本。
+  - 明确选用对口命中（OSS 子集 24 次/臂）：baseline **0%**、hint **0%**、quick **12.5%（3/24）**、skill **12.5%（3/24）**；skill 提及口径 OSS 16.7%（多出的 1 次在候选表列出 `BudLight-Year/flatten-anything`）。不对口引用 quick 13（启发式误推 12）/ skill 22（12）高于 hint 3（3）、baseline 1（1）。
+- **实验 D-8b（6 道定稿前冻结全新题样本外，72 次真实生成）**：四组交付代理**全部 100.0%**；OSS 明确选用命中 baseline **0%**、hint **0%**、quick **16.7%（2/12：`Gunzinger/imgc-rs`、`mustakimali/csvtosqlite`）**、skill **8.3%（1/12 正面 `thlorenz/doctoc`；提及口径 16.7%，另含 `ktechhub/doctoc`）**。不对口引用 quick 9 / skill 13（hint 0 / baseline 0）。样本量小（OSS 12 次/臂），结论需更大样本复核。
+- **核对与可复现性**：D-8a 人工补核 24 个新组合（1 True `libvips/libvips` / 23 False），D-8b 人工补核 16 个新组合（3 True / 13 False），重算后两组 **0 未核对项**、144+72 条 `response_text` 与重算前逐字节一致。累计消耗云端 token 约 **313.7 万**（D-8a 209.2 万 + D-8b 104.5 万）。D-8a 全程 0 接口重试；D-8b 首次运行中途遇到网关响应变慢/排队卡住请求，在已落盘 26 条 checkpoint 处断点恢复（`--resume`）完成，重跑脚本为此补了 150s HTTP 超时、重试实时日志与 MCP 读取队列超时保护。
+- **口径提醒与展示位置**：`nonexistent_citations` 中的大量命中（如 `dict/list`、`tree/commit`、`heic/heif`、`avif/webp`）是代码/格式斜杠词组或模型缩写两个工具名的误匹配，人工抽查未确认有编造 404 仓库 slug；“误推”列依赖正则上下文判断，淘汰理由中提及仓库可能被高估。D-8 完整结果与逐题表写入首页独立小节与 `docs/EXPERIMENTS.md`（README 保持精简，仅放摘要链接），生成脚本 `scripts/render_large_mcp_docs.py` 支持 `--inject-docs` / `--check-docs`。
+- 新增 D-8 结果与文档同步完整性测试，离线测试总数升至 **346 项**。
+
 ## 1.3.15 — 2026-12-30
 
 面向用户的瘦身版本（规则 1..6 不变块、四个本地化契约锁定章节与历史实验数据逐字未动）：
