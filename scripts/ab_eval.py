@@ -86,6 +86,8 @@ AB_ADAPT_BEGIN = "<!-- RBB:AB_ADAPT:BEGIN -->"
 AB_ADAPT_END = "<!-- RBB:AB_ADAPT:END -->"
 AB_HOLDOUT_V2_BEGIN = "<!-- RBB:AB_HOLDOUT_V2:BEGIN -->"
 AB_HOLDOUT_V2_END = "<!-- RBB:AB_HOLDOUT_V2:END -->"
+AB_HOLDOUT_V2_QWEN7B_BEGIN = "<!-- RBB:AB_HOLDOUT_V2_QWEN7B:BEGIN -->"
+AB_HOLDOUT_V2_QWEN7B_END = "<!-- RBB:AB_HOLDOUT_V2_QWEN7B:END -->"
 
 RESULT_KIND_INFO: dict[str, dict[str, str]] = {
     "adapt": {
@@ -105,6 +107,15 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
         "div": "ab-holdout-v2-results",
         "title": "# 第二轮全新留出集泛化对照实验结果（未参与规则诊断/调优）",
         "note": "本组为第二轮全新留出测试集（12 题均未参与 v1.3.9/v1.3.10 规则诊断与调优，与实验 C 及旧 13 题不重复，且提示词不含 ZH_EN_HINTS 触发词），用于检验当前 SKILL.md 的真实样本外泛化表现。",
+    },
+    "holdout_v2_qwen7b": {
+        "begin": AB_HOLDOUT_V2_QWEN7B_BEGIN,
+        "end": AB_HOLDOUT_V2_QWEN7B_END,
+        "report": "ab_holdout_v2_qwen7b_report.md",
+        "json": "ab_holdout_v2_qwen7b_results.json",
+        "div": "ab-holdout-v2-qwen7b-results",
+        "title": "# 实验 D-2 题集跨模型规模对照（规则完全冻结，换更大一档本地模型）",
+        "note": "本组复用实验 D-2 的 12 道题与完全相同的三臂提示、工具 schema/实现、seed 配对、temperature、num_predict 与 num_ctx，SKILL.md 规则正文逐字节未变（仅模型由 qwen2.5:3b 换为本文件 config.model 指定的更大模型），用于检验「选不准仓库」是规则文本问题还是 3B 模型能力边界。",
     },
 }
 
@@ -1580,6 +1591,8 @@ def main(argv: list[str] | None = None) -> int:
     }
     import hashlib
     config["skill_sha256"] = hashlib.sha256(skill_text.encode("utf-8")).hexdigest()
+    skill_norm_version = re.sub(r"(?m)^version:\s*[^\s#]+", "version: __NORMALIZED__", skill_text)
+    config["skill_rules_sha256"] = hashlib.sha256(skill_norm_version.encode("utf-8")).hexdigest()
     if args.result_kind in RESULT_KIND_INFO:
         results["in_sample_note"] = RESULT_KIND_INFO[args.result_kind]["note"]
     elif args.holdout:
