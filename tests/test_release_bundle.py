@@ -154,14 +154,14 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
         root_dir = tmp / "extracted" / f"reuse-before-build-{version}"
         proc = subprocess.run(
             [sys.executable, str(root_dir / "scripts" / "verify_localized.py"), str(root_dir / "SKILL.md"), "--canonical"],
-            capture_output=True, text=True, check=False, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
         # Bundled prompt_digest.py --verify passes inside the skill package
         proc2 = subprocess.run(
             [sys.executable, str(root_dir / "scripts" / "prompt_digest.py"), "--verify"],
-            capture_output=True, text=True, check=False, timeout=60, cwd=str(root_dir),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, cwd=str(root_dir),
         )
         self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
 
