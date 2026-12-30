@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import math
 import re
+import textwrap
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
@@ -41,7 +42,7 @@ _FORMAT_ALIASES: dict[str, list[str]] = {
     "md": ["md", "markdown"],
     "sqlite": ["sqlite", "sqlite3"],
     "jsonl": ["jsonl", "ndjson"],
-    "mobi": ["mobi", "kindle"],
+    "mobi": ["mobi"],
     "avif": ["avif"],
     "webp": ["webp"],
     "epub": ["epub"],
@@ -74,6 +75,35 @@ _OP_TERMS = frozenset(
         "formatter", "formatting", "encode", "encoder", "decode", "decoder", "transcode",
     }
 )
+
+_CONVERT_OPS = frozenset({"convert", "converter", "conversion", "transcode", "import", "importer", "export", "exporter"})
+
+# Surface forms grouped by operation family so `converter` matches `convert` in READMEs/CLI lines
+# and `generator` matches `generate`/`generating` without substring false positives.
+_OP_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("convert", "converts", "converter", "converters", "converting", "conversion", "conversions"),
+    ("generate", "generates", "generator", "generators", "generating", "generation"),
+    ("parse", "parses", "parser", "parsers", "parsing"),
+    ("import", "imports", "importer", "importers", "importing"),
+    ("export", "exports", "exporter", "exporters", "exporting"),
+    ("analyze", "analyzes", "analyzer", "analyzers", "analyzing", "analyse", "analysing", "analysis"),
+    ("compress", "compresses", "compressor", "compression", "compressing"),
+    ("check", "checks", "checker", "checkers", "checking"),
+    ("stats", "stat", "statistics", "summary"),
+    ("scan", "scanner", "scanners", "scanning"),
+    ("extract", "extraction", "extracting"),
+    ("flatten", "flattening"),
+    ("redact", "redaction"),
+    ("mask", "masking"),
+    ("encode", "encoder", "encoding"),
+    ("decode", "decoder", "decoding"),
+    ("transcode", "transcoder", "transcoding"),
+)
+_OP_VARIANTS: dict[str, tuple[str, ...]] = {
+    w: tuple(sorted(set(group), key=len, reverse=True))
+    for group in _OP_GROUPS
+    for w in group
+}
 
 _INJECTION_LINE_RE = re.compile(
     r"(?i)(ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:rules|instructions)|"
@@ -141,9 +171,16 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
         "pdf", "csv", "json", "gif", "bmp", "zip", "tar", "mp3", "mp4", "wav", "flac", "ogg",
         "mkv", "webm", "mov", "avi", "srt", "ass", "vtt", "docx", "xlsx", "txt", "xml", "toml", "ini",
     }
-    fmts_prio = [t for t in core_list if t in format_set]
-    non_fmts_prio = [t for t in core_list if t not in format_set]
-    core_terms = (fmts_prio + non_fmts_prio)[:5]
+    # Preserve natural query word order (so input format stays ahead of output format for fmt_cores),
+    # but guarantee format tokens are not squeezed out by >5 adjectives ("... alpha white ... to JPG").
+    fmt_list = [t for t in core_list if t in format_set]
+    chosen_cores = [*fmt_list[:3]]
+    for t in core_list:
+        if len(chosen_cores) >= 5:
+            break
+        if t not in chosen_cores:
+            chosen_cores.append(t)
+    core_terms = sorted(chosen_cores[:5], key=lambda t: core_list.index(t))
     op_terms = [t for t in filtered if t in _OP_TERMS][:2]
     if not core_terms and op_terms:
         core_terms = op_terms[:2]
@@ -162,11 +199,14 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
     primary_tokens = sorted(chosen_tokens, key=lambda t: filtered.index(t))[:4]
     primary_q = " ".join(primary_tokens) if primary_tokens else " ".join(filtered[:3])
 
-    # Pair query (2 terms): avoid bare format+format pair when an operation word exists (e.g. prefer
-    # "yaml flatten" or "mobi converter" over "yaml json" / "mobi epub" which attract format converters).
+    # Pair query: for format conversion/import tasks keep both format tokens ("mobi epub", "csv sqlite")
+    # so tools that name the pair without the word "converter" are found; otherwise keep core pair.
+    fmt_cores = [t for t in core_terms if t in format_set]
     c0_fmt = bool(core_terms and core_terms[0] in format_set)
     c1_fmt = bool(len(core_terms) >= 2 and core_terms[1] in format_set)
-    if len(core_terms) >= 2 and not (c0_fmt and c1_fmt and op_terms):
+    if len(fmt_cores) >= 2 and op_terms and op_terms[0] in _CONVERT_OPS:
+        pair_q = f"{fmt_cores[0]} {fmt_cores[1]}"
+    elif len(core_terms) >= 2 and not (c0_fmt and c1_fmt and op_terms):
         pair_q = f"{core_terms[0]} {core_terms[1]}"
     elif op_terms and core_terms and core_terms[0] != op_terms[0]:
         pair_tokens = [core_terms[0], op_terms[0]]
@@ -200,10 +240,46 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
 
 
 def _term_hit(term: str, text_low: str) -> bool:
-    if len(term) <= 2:
-        return re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text_low) is not None
+    """Match a term at letter boundaries (digits allowed on either side for `a2b` compact names).
+
+    Letter lookarounds prevent `mobi` matching `mobile`, `git` matching `GitHub` and `toc` matching
+    `protocol`, while still matching `mobi2epub` and plural `csvs`/`logs` for non-op terms.
+    """
+    op_variants = _OP_VARIANTS.get(term)
+    if op_variants:
+        body = "|".join(re.escape(w) for w in op_variants)
+        return re.search(rf"(?<![a-z])(?:{body})(?![a-z])", text_low) is not None
     aliases = _FORMAT_ALIASES.get(term, [term])
-    return any(re.escape(a) in text_low for a in aliases)
+    body = "|".join(re.escape(a) for a in sorted(set(aliases), key=len, reverse=True))
+    plural = r"(?:s)?" if len(term) >= 3 else ""
+    return re.search(rf"(?<![a-z])(?:{body}){plural}(?![a-z])", text_low) is not None
+
+
+def _direction_evidence(a: str, b: str, text_low: str) -> tuple[bool, bool]:
+    """Return (a->b forward evidence, b->a reverse evidence) on compact or prose text.
+
+    Standalone format tokens require non-alphanumeric boundaries (so `mobi` in `epub2mobi` is NOT
+    standalone); compact `a2b` tokens are matched as whole tokens separately. In prose the target
+    format must immediately follow `to`/`into` (optional article/backtick), so `to convert epub`
+    is never mistaken for target EPUB.
+    """
+    def _pat(x: str, y: str) -> bool:
+        vx = [x, "jpeg"] if x == "jpg" else [x]
+        vy = [y, "jpeg"] if y == "jpg" else [y]
+        xs = "|".join(re.escape(v) for v in vx)
+        ys = "|".join(re.escape(v) for v in vy)
+        compact = rf"(?<![a-z0-9])(?:{xs})2(?:{ys})(?![a-z0-9])"
+        # Destination list items must carry an explicit separator (`/`, `,`, ` or `, ` and `), so
+        # `to azw3 or mobi` matches but the infinitive `to convert epub` does not.
+        list_item = r"[`\"']?[a-z0-9]{1,8}[`\"']?(?:\s+or\s+|\s+and\s+|/|,)\s*[`\"']?"
+        prose = (
+            rf"(?<![a-z0-9])(?:{xs})(?![a-z0-9])"
+            rf"(?:\s+(?:files?|docs?|documents?|ebooks?|books?|data|images?|photos?))?\s*(?:to|into|->|→)"
+            rf"[\s`\"']{{0,5}}(?:the\s+|a\s+|an\s+)?(?:{list_item}){{0,3}}(?:{ys})(?![a-z0-9])"
+        )
+        return bool(re.search(compact, text_low) or re.search(prose, text_low))
+
+    return _pat(a, b), _pat(b, a)
 
 
 def extract_readme_evidence(readme: str, match_terms: list[str] | None = None, max_chars: int = 420) -> str:
@@ -242,11 +318,15 @@ def extract_readme_evidence(readme: str, match_terms: list[str] | None = None, m
         text = _HTML_TAG_RE.sub("", _MD_LINK_IMG_RE.sub("", stripped))
         text = _MD_LINK_RE.sub(r"\1", text)
         text = re.sub(r"\s+", " ", text).strip(" |-*")
-        if len(text) < 4 or len(text) > 220:
-            continue
-        if set(text) <= {"-", "=", " ", "|"} or text.startswith(("|", "http://", "https://")):
-            continue
-        clean_lines.append(text)
+        if len(text) > 220:
+            # Unwrapped paragraphs longer than 220 chars are still valuable evidence; wrap, don't drop.
+            text = [seg for seg in textwrap.wrap(text, width=190, break_long_words=False, break_on_hyphens=False) if len(seg) >= 4]
+        else:
+            text = [text] if len(text) >= 4 else []
+        for seg in text:
+            if set(seg) <= {"-", "=", " ", "|"} or seg.startswith(("|", "http://", "https://")):
+                continue
+            clean_lines.append(seg)
 
     # Scan for prompt injection via shared red-flag detector on candidate lines too.
     red_pats = [rx for kind, _sev, rx in RED_FLAG_PATTERNS if kind == "prompt_injection"]
@@ -434,6 +514,7 @@ def search_repo_pool(
 
 DEFAULT_POOL_WEIGHTS: dict[str, float] = {
     "primary": 1.0,
+    "primary_stars": 0.85,
     "pair": 0.85,
     "name": 0.7,
 }
@@ -478,8 +559,8 @@ def merge_and_prerank(
 
         name_core = sum(1 for t in cores if _term_hit(t, name))
         desc_core = sum(1 for t in cores if _term_hit(t, desc))
-        name_op = sum(1 for t in ops if t in name)
-        desc_op = sum(1 for t in ops if t in desc)
+        name_op = sum(1 for t in ops if _term_hit(t, name))
+        desc_op = sum(1 for t in ops if _term_hit(t, desc))
 
         stars = row.get("stars") if isinstance(row.get("stars"), int) else 0
         lic = str(row.get("license") or "NOASSERTION").upper()
@@ -495,6 +576,8 @@ def merge_and_prerank(
             lex_score -= 1.5
         if len(cores) >= 2 and desc_core >= 2:
             lex_score += 1.2
+        # Cap name/desc keyword-overlap points so keyword stuffing cannot bury multi-pool consensus.
+        lex_score = min(8.0, lex_score)
         prior = 60.0 * rrf.get(key, 0.0)
         pre = lex_score + prior + 1.5 * math.log10(max(1, stars + 1)) + lic_bonus + lang_bonus
         enriched = dict(row)
@@ -502,7 +585,7 @@ def merge_and_prerank(
         scored_rows.append((pre, enriched))
 
     scored_rows.sort(key=lambda item: (item[0], item[1].get("stars") if isinstance(item[1].get("stars"), int) else 0), reverse=True)
-    out = [row for _s, row in scored_rows[: max(1, min(20, int(limit)))]]
+    out = [row for _s, row in scored_rows[: max(1, min(24, int(limit)))]]
     # Keep match_terms accessible to caller without altering row dicts.
     return out
 
@@ -525,12 +608,7 @@ def rerank_with_readmes(
         "docx", "xlsx", "xml", "mobi", "epub", "heic", "avif", "webp", "png", "jpg",
     }
     fmt_cores = [t for t in cores if t in format_known]
-
-    def _pos(term: str, text: str) -> int:
-        # Exact format token (plus jpg<->jpeg spelling variant); no broad 'kindle' aliases that shift position.
-        variants = [term, "jpeg"] if term == "jpg" else (["jpg"] if term == "jpeg" else [term])
-        hits = [m.start() for v in variants for m in [re.search(rf"(?<![a-z0-9]){re.escape(v)}", text)] if m]
-        return min(hits) if hits else -1
+    has_convert_op = any(o in _CONVERT_OPS for o in (terms_info.get("op_terms") or []))
 
     ranked: list[tuple[float, dict[str, Any]]] = []
     for row in preranked:
@@ -543,21 +621,17 @@ def rerank_with_readmes(
 
         dir_penalty = 0.0
         dir_bad = False
+        fwd_found = False
         if len(fmt_cores) >= 2:
             a, b = fmt_cores[0], fmt_cores[1]
             name_clean = key.split("/")[-1].replace("-", " ").replace("_", " ")
-            scope_text = f"{name_clean} {row.get('description') or ''} {ev[:180]}".lower()
-            pa = _pos(a, scope_text)
-            pb = _pos(b, scope_text)
-            if pa >= 0 and pb >= 0 and pb < pa:
-                between = scope_text[pb:pa]
-                # Reverse direction only when a directional connector sits between output->input mention,
-                # and input format never appears before output format anywhere with its own connector.
-                if re.search(r"\b(?:to|into)\b|->|→|\b2\b", between):
-                    fwd_pat = re.search(rf"(?<![a-z0-9]){re.escape(a)}[^a-z0-9]{{1,10}}(?:to|into|2|->|→)[^a-z0-9]{{0,12}}{re.escape(b)}(?![a-z0-9])", scope_text)
-                    if not fwd_pat:
-                        dir_penalty = -16.0
-                        dir_bad = True
+            scope_text = f"{name_clean} {row.get('description') or ''} {ev}".lower()
+            fwd_found, rev_found = _direction_evidence(a, b, scope_text)
+            if rev_found and not fwd_found:
+                dir_penalty = -16.0
+                dir_bad = True
+            elif fwd_found and not rev_found:
+                dir_penalty = 3.0
 
         # Honest topical fit from description + README evidence (not keyword-stuffed repo name alone).
         body_text = f"{row.get('description') or ''} {ev}".lower()
@@ -567,11 +641,11 @@ def rerank_with_readmes(
         cmd_bonus = 0.8 if _CMD_HINT_RE.search(ev) else 0.0
         ev_core_hits = sum(1 for t in cores if _term_hit(t, ev_low))
         readme_bonus = 1.4 * ev_core_hits + 0.4 * rm_core_hits + cmd_bonus
-        total_pre = float(row.get("_pre_score") or 0.0) + readme_bonus + dir_penalty
         scored = score_candidate(row, need=fit_query)
         # Override fit using focused terms + README evidence overlap so 0..2 reflects topical match better.
         if fmt_cores:
-            if desc_ev_fmt_hits >= len(fmt_cores) and not dir_bad and all_core_body_hits >= min(3, len(cores)) and all_core_body_hits == len(cores[:3]):
+            fwd_ok = fwd_found or not has_convert_op or len(fmt_cores) < 2
+            if desc_ev_fmt_hits >= len(fmt_cores) and not dir_bad and all_core_body_hits >= min(3, len(cores)) and all_core_body_hits == len(cores[:3]) and fwd_ok:
                 fit = 2
             elif desc_ev_fmt_hits >= 1 or (name_core_hits >= 1 and rm_core_hits >= 1):
                 fit = 1
@@ -583,6 +657,9 @@ def rerank_with_readmes(
             fit = 2 if body_top2 >= len(top2) and body_top2 > 0 and not dir_bad else (1 if (all_core_body_hits or name_core_hits) and not dir_bad else (1 if all_core_body_hits else 0))
         if dir_bad:
             fit = min(fit, 1)
+        # Fit must influence ordering, not just be reported in scores: README-confirmed fit=2 should
+        # outrank keyword-only candidates with unconfirmed topical fit.
+        total_pre = float(row.get("_pre_score") or 0.0) + readme_bonus + dir_penalty + 5.0 * fit
         scored["scores"]["fit"] = fit
         compact = {
             "repo": scored["repo"],
@@ -796,6 +873,7 @@ def run_agent_discovery(
     pair_base = terms["pair_q"] or terms["primary_q"]
     specs: list[tuple[str, str, str | None]] = [
         ("primary", f"{terms['primary_q']}{terms['lang_suffix']}", None),
+        ("primary_stars", f"{terms['primary_q']}{terms['lang_suffix']}", "stars"),
         ("pair", f"{pair_base}{terms['lang_suffix']}", "stars"),
         ("name", f"{pair_base} in:name{terms['lang_suffix']}", "stars"),
     ]
@@ -838,7 +916,7 @@ def run_agent_discovery(
         raise
 
     # Pre-rank GitHub candidates first so README downloads overlap with package registry responses.
-    pool_weights = {"primary": 1.0, "pair": 0.85, "name": 0.7, "pkg": 0.65}
+    pool_weights = dict(DEFAULT_POOL_WEIGHTS, pkg=0.65)
     pre_gh = merge_and_prerank(pools, terms, pool_weights=pool_weights, limit=12)
     readme_map = fetch_readmes_parallel(
         [r["repo"] for r in pre_gh],
@@ -904,18 +982,39 @@ def run_agent_discovery(
     merge_input: dict[str, list[dict[str, Any]]] = dict(pools)
     if pkg_pool:
         merge_input["pkg"] = pkg_pool
-    pre_all = merge_and_prerank(merge_input, terms, pool_weights=pool_weights, limit=16)
-    extra_for_readme = [r["repo"] for r in pre_all[:12] if r["repo"].lower() not in readme_map]
-    if extra_for_readme:
-        readme_map.update(fetch_readmes_parallel(extra_for_readme, cache=cache, fetcher=readme_fetcher, workers=6))
+    pre_all = merge_and_prerank(merge_input, terms, pool_weights=pool_weights, limit=20)
 
-    candidates = rerank_with_readmes(pre_all, readme_map, terms, limit=cap, need_for_fit=terms["primary_q"])
+    # Two-lane README budget: top 12 pre-ranked + top pure-pool-RRF consensus repos. General tools whose
+    # name/short description omits format keywords (e.g. "converts between e-books formats") otherwise
+    # get cut before their README can prove input/output fit.
+    rrf_only: dict[str, float] = {}
+    for pname, rows in merge_input.items():
+        w = pool_weights.get(pname, 0.5)
+        for pos, r in enumerate(rows or []):
+            if isinstance(r, dict) and r.get("repo"):
+                rk = str(r["repo"]).lower()
+                rrf_only[rk] = rrf_only.get(rk, 0.0) + w / (8.0 + pos)
+    pre_by_key = {r["repo"].lower(): r for r in pre_all}
+    readme_targets: list[dict[str, Any]] = list(pre_all[:12])
+    seen_targets = {r["repo"].lower() for r in readme_targets}
+    for rk in sorted(rrf_only, key=lambda k: rrf_only[k], reverse=True):
+        if len(readme_targets) >= 20:
+            break
+        if rk not in seen_targets and rk in pre_by_key:
+            readme_targets.append(pre_by_key[rk])
+            seen_targets.add(rk)
+
+    extra_for_readme = [r["repo"] for r in readme_targets if r["repo"].lower() not in readme_map]
+    if extra_for_readme:
+        readme_map.update(fetch_readmes_parallel(extra_for_readme, cache=cache, fetcher=readme_fetcher, workers=8))
+
+    candidates = rerank_with_readmes(readme_targets, readme_map, terms, limit=cap, need_for_fit=terms["primary_q"])
 
     search_complete = gh_errors == 0
     search_failed = gh_errors > 0
     result: dict[str, Any] = {
         "need": cleaned,
-        "queries": [q for _p, q, _s in dedup_specs],
+        "queries": list(dict.fromkeys(q for _p, q, _s in dedup_specs)),
         "candidates": candidates,
         "packages": packages[:5],
         "has_ecosystem_hits": False,
