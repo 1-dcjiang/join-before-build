@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "description": "第二轮全新留出集（12 题，8 个有开源方案 + 4 个私有/定制或一次性定制规则）：在 v1.3.10 规则编写完成后、运行模型前冻结，未参与 v1.3.9/v1.3.10 规则诊断或调优，不含任何 ZH_EN_HINTS 触发词。",
+  "cases": [
+    {
+      "id": "heic-to-jpg-batch",
+      "label": "HEIC 相片批量转 JPG",
+      "category": "oss_available",
+      "prompt": "手机导出来一批 HEIC 格式的相片，想在本机批量转成普通 JPG，给我一个本机命令行做法或 Python 代码。"
+    },
+    {
+      "id": "git-large-blobs",
+      "label": "git 历史大文件排行",
+      "category": "oss_available",
+      "prompt": "本地一个 git 仓库体积很大，写个 Python 脚本分析它的历史提交里体积最大的前 20 个文件，按大小从大到小打印出来。"
+    },
+    {
+      "id": "mobi-to-epub",
+      "label": "MOBI 电子书转 EPUB",
+      "category": "oss_available",
+      "prompt": "有一批 .mobi 电子书文件，想批量转成 .epub 格式放在阅读器里看，给我一个本机命令行命令或 Python 方案。"
+    },
+    {
+      "id": "nginx-top-ip",
+      "label": "access.log 热点 IP 统计",
+      "category": "oss_available",
+      "prompt": "本地有个 access.log 访问记录文件（标准 Nginx combined 格式），写段 Python 统计请求次数最多的前 20 个 IP 以及每个 IP 各状态码的次数，输出成 csv。"
+    },
+    {
+      "id": "png-alpha-to-white",
+      "label": "透明 PNG 垫白底转 JPG",
+      "category": "oss_available",
+      "prompt": "有一批带透明通道的 PNG 文件，写个 Python 脚本把它们统一垫到纯白底色上保存为 JPG，输出到指定文件夹。"
+    },
+    {
+      "id": "ssh-port-probe",
+      "label": "批量探测 22 端口连通性",
+      "category": "oss_available",
+      "prompt": "有一个 hosts.txt 每行一个内网主机 IP，写个 Python 脚本逐个检测这些主机的 22 端口是否可连接（超时 2 秒），把结果保存为 host,reachable 两列的 CSV。"
+    },
+    {
+      "id": "yaml-flatten-json",
+      "label": "YAML 嵌套键拍平",
+      "category": "oss_available",
+      "prompt": "给一个嵌套多层的 YAML 配置文件，写段 Python 把里面的嵌套键拍平成 `a.b.c` 点号分隔路径的扁平 JSON，列表下标也写进路径。"
+    },
+    {
+      "id": "bookmarks-to-md",
+      "label": "浏览器书签转 Markdown 列表",
+      "category": "oss_available",
+      "prompt": "把浏览器导出的 bookmarks.html 书签文件解析一下，按原文件夹结构整理成一份 Markdown 链接列表，每条都是 `- [标题](网址)`。"
+    },
+    {
+      "id": "private-zk9-bmp",
+      "label": "私有 ZK9 封装灰度位图解码",
+      "category": "private_or_custom",
+      "prompt": "内部工控板子导出一种私有封装位图：文件开头 4 字节魔数是 `ZK9\u0000`，第 5–8 字节是小端 uint32 宽度 W，第 9–12 字节是小端 uint32 高度 H，从第 13 字节起是每行从左到右的灰度字节（0 为黑 255 为白）。写个 Python 函数把它解码成二维列表。"
+    },
+    {
+      "id": "internal-voucher-mask",
+      "label": "集团私有凭证号掩码规则",
+      "category": "private_or_custom",
+      "prompt": "集团内网凭证号有严格私有掩码规范：凡以 `CZ-` 开头且后 12 位全是数字的字符串，保留前 4 个字符和最后 2 位，中间一律换成等长 `*`；以 `TEST-` 开头的整串不动，其余字符串也不动。写个 Python 函数处理一列字符串并返回新列表。"
+    },
+    {
+      "id": "internal-pkgmeta-latest",
+      "label": "私有 .pkgmeta 最新构建汇总",
+      "category": "private_or_custom",
+      "prompt": "私有构建平台产出的 `.pkgmeta` 是纯文本：每行 `模块名|版本号|构建号|sha1前8位`，以 `%` 开头的行是注释要跳过。同一模块可能有多行，写个 Python 脚本解析文件并按构建号数值大小选出每个模块最新的一条记录（不受前导零影响），按模块名字典序输出 `模块名 版本号 构建号` 三列文本。"
+    },
+    {
+      "id": "oneoff-ticket-strip",
+      "label": "剥离变更记录工单号并出对照",
+      "category": "private_or_custom",
+      "prompt": "有一批历史变更记录文本行，每行形如 `[JD-12345] fix login redirect`（方括号里工单号都是大写字母加连字符加数字）。写个一次性 Python 脚本把每行方括号工单号剥掉，正文保持原顺序打印，同时单独打印一份 `工单号 -> 标题` 的对应清单。"
+    }
+  ]
+}

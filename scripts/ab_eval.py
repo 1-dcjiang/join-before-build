@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.9"
+__version__ = "1.3.10"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -82,6 +82,31 @@ AB_TOOLS_BEGIN = "<!-- RBB:AB_TOOLS:BEGIN -->"
 AB_TOOLS_END = "<!-- RBB:AB_TOOLS:END -->"
 AB_HOLDOUT_BEGIN = "<!-- RBB:AB_HOLDOUT:BEGIN -->"
 AB_HOLDOUT_END = "<!-- RBB:AB_HOLDOUT:END -->"
+AB_ADAPT_BEGIN = "<!-- RBB:AB_ADAPT:BEGIN -->"
+AB_ADAPT_END = "<!-- RBB:AB_ADAPT:END -->"
+AB_HOLDOUT_V2_BEGIN = "<!-- RBB:AB_HOLDOUT_V2:BEGIN -->"
+AB_HOLDOUT_V2_END = "<!-- RBB:AB_HOLDOUT_V2:END -->"
+
+RESULT_KIND_INFO: dict[str, dict[str, str]] = {
+    "adapt": {
+        "begin": AB_ADAPT_BEGIN,
+        "end": AB_ADAPT_END,
+        "report": "ab_adapt_report.md",
+        "json": "ab_adapt_results.json",
+        "div": "ab-adapt-results",
+        "title": "# 诊断集规则修订前后对照（同 12 题重跑，已转为调优集）",
+        "note": "本组复用实验 C 的 12 道题：这 12 题已用于诊断 v1.3.9 的失败模式并据此修订 SKILL.md，现已转为规则诊断/调优集，不再是纯样本外留出集。样本外泛化请以全新留出集（实验 D 等）为准。",
+    },
+    "holdout_v2": {
+        "begin": AB_HOLDOUT_V2_BEGIN,
+        "end": AB_HOLDOUT_V2_END,
+        "report": "ab_holdout_v2_report.md",
+        "json": "ab_holdout_v2_results.json",
+        "div": "ab-holdout-v2-results",
+        "title": "# 第二轮全新留出集泛化对照实验结果（未参与规则诊断/调优）",
+        "note": "本组为第二轮全新留出测试集（12 题均未参与 v1.3.9/v1.3.10 规则诊断与调优，与实验 C 及旧 13 题不重复，且提示词不含 ZH_EN_HINTS 触发词），用于检验当前 SKILL.md 的真实样本外泛化表现。",
+    },
+}
 
 # Human review of API-verified repos (2026-12-30): existence/license/activity via gh api is NOT enough
 # to prove a cited repo solves the requested task (e.g. model cited pytest for an HTTP load test).
@@ -856,6 +881,10 @@ def human_review_note(results: dict[str, Any]) -> str:
 
 
 def markers_for(results: dict[str, Any]) -> tuple[str, str]:
+    kind = str(results.get("result_kind") or "")
+    if kind in RESULT_KIND_INFO:
+        info = RESULT_KIND_INFO[kind]
+        return info["begin"], info["end"]
     if results.get("holdout"):
         return AB_HOLDOUT_BEGIN, AB_HOLDOUT_END
     if results.get("tools_enabled"):
@@ -864,18 +893,27 @@ def markers_for(results: dict[str, Any]) -> tuple[str, str]:
 
 
 def report_name_for(results: dict[str, Any]) -> str:
+    kind = str(results.get("result_kind") or "")
+    if kind in RESULT_KIND_INFO:
+        return RESULT_KIND_INFO[kind]["report"]
     if results.get("holdout"):
         return "ab_holdout_report.md"
     return "ab_tools_report.md" if results.get("tools_enabled") else "ab_report.md"
 
 
 def json_name_for(results: dict[str, Any]) -> str:
+    kind = str(results.get("result_kind") or "")
+    if kind in RESULT_KIND_INFO:
+        return RESULT_KIND_INFO[kind]["json"]
     if results.get("holdout"):
         return "ab_holdout_results.json"
     return "ab_tools_results.json" if results.get("tools_enabled") else "ab_results.json"
 
 
 def div_id_for(results: dict[str, Any]) -> str:
+    kind = str(results.get("result_kind") or "")
+    if kind in RESULT_KIND_INFO:
+        return RESULT_KIND_INFO[kind]["div"]
     if results.get("holdout"):
         return "ab-holdout-results"
     return "ab-tools-results" if results.get("tools_enabled") else "ab-results"
@@ -991,8 +1029,12 @@ def render_markdown_report(results: dict[str, Any]) -> str:
     cat_b = s["by_category"].get("oss_available", {}).get("baseline", {})
     cat_k = s["by_category"].get("oss_available", {}).get("skill", {})
     tools_enabled = bool(results.get("tools_enabled"))
-    holdout = bool(results.get("holdout"))
-    title = "# 留出题泛化对照实验结果" if holdout else ("# 装技能 vs 不装技能对照实验结果（带简化检索工具）" if tools_enabled else "# 装技能 vs 不装技能对照实验结果")
+    holdout = bool(results.get("holdout")) or str(results.get("result_kind") or "") in ("holdout_v2",)
+    kind_info = RESULT_KIND_INFO.get(str(results.get("result_kind") or ""))
+    if kind_info:
+        title = kind_info["title"]
+    else:
+        title = "# 留出题泛化对照实验结果" if holdout else ("# 装技能 vs 不装技能对照实验结果（带简化检索工具）" if tools_enabled else "# 装技能 vs 不装技能对照实验结果")
     model_note = (
         "本地 Ollama 推理，双方挂载相同简化检索工具 rbb_candidates（基于 server.research.expand_keywords + GitHub API 仓库搜索的脚本实现）"
         if tools_enabled
@@ -1311,6 +1353,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", default=str(CASES_PATH), help="JSON file with evaluation cases")
     parser.add_argument("--arms", default="baseline,skill", help="Comma-separated arms from baseline,hint,skill")
     parser.add_argument("--holdout", action="store_true", help="Use holdout markers/filenames (generalization set)")
+    parser.add_argument(
+        "--result-kind",
+        choices=sorted(RESULT_KIND_INFO.keys()),
+        default="",
+        help="Use a named result block (adapt = diagnostic set rerun; holdout_v2 = fresh round-2 holdout)",
+    )
     parser.add_argument("--with-tools", action="store_true", help="Attach live simplified rbb_candidates search tool to ALL arms")
     parser.add_argument("--max-tool-turns", type=int, default=2)
     parser.add_argument("--mock", action="store_true", help="Offline deterministic mock for smoke-testing the harness ONLY")
@@ -1456,7 +1504,8 @@ def main(argv: list[str] | None = None) -> int:
         "version": 1,
         "mode": "offline_mock_smoke_test" if args.mock else "real_ollama_generation",
         "tools_enabled": bool(args.with_tools),
-        "holdout": bool(args.holdout),
+        "holdout": bool(args.holdout) and not args.result_kind,
+        "result_kind": args.result_kind,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "skill_version": "unknown",
         "config": config,
@@ -1465,10 +1514,15 @@ def main(argv: list[str] | None = None) -> int:
         "summary": summary,
         "runs": runs,
     }
-    if args.holdout:
+    import hashlib
+    config["skill_sha256"] = hashlib.sha256(skill_text.encode("utf-8")).hexdigest()
+    if args.result_kind in RESULT_KIND_INFO:
+        results["in_sample_note"] = RESULT_KIND_INFO[args.result_kind]["note"]
+    elif args.holdout:
         results["in_sample_note"] = "本组题目为未参与 SKILL.md 措辞与 ZH_EN_HINTS 词表调优的留出测试集，用于检查样本外泛化表现。"
     sk_ver = re.search(r"(?m)^version:\s*([^\s#]+)", skill_text)
     results["skill_version"] = sk_ver.group(1) if sk_ver else "unknown"
+    config["skill_version"] = results["skill_version"]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     if not args.mock:
