@@ -15,7 +15,7 @@
   - 目标产物已存在时拒绝覆盖，和 repo_scan 的输出策略一致。
 
 用法：
-    python scripts/make_release_bundle.py --version 1.3.7 --out-dir release-out
+    python scripts/make_release_bundle.py --version 1.3.8 --out-dir release-out
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-__version__ = "1.3.7"
+__version__ = "1.3.8"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

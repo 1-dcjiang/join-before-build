@@ -25,7 +25,7 @@ from server.providers.github import _sanitize_lang, _sanitize_query, search_issu
 from server.providers.packages import lookup_pypi, search_crates, search_npm
 from server.scoring import score_candidate
 
-USER_AGENT = "reuse-before-build-evidence/1.3.7"
+USER_AGENT = "reuse-before-build-evidence/1.3.8"
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 ZH_EN_HINTS: dict[str, list[str]] = {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.8 — 2026-12-30
+
+新增带真实检索工具的配对 A/B 对照实验、核心检索引擎精度升级、报告脚本缺陷修复与 390px 移动端布局打磨（PR #82）：
+
+- **带检索工具（`rbb_candidates`）配对 A/B 实测**：在同一 `qwen2.5:3b` 本地模型与 13 案例 × 2 组 × 3 次 = 78 次运行（双方均接入同一实时检索工具、44 对 API 核验可用候选逐一源码核对）下，主动调用检索工具占比 28.2% → 100.0%，严格核对对口开源仓库命中占比 2.6% → 28.2%（成熟开源子集 3.3% → 36.7%）；实验 A 与离线纯提示实验 B 同步并列发布至首页（`index.html`）与 `README.md`。
+- **核心检索精度升级**：`server/research.py`、`web/assets/browser-research.js` 与 `scripts/ab_eval.py` 对短查询剔除英文连接词/停用词、扩展常见 CLI 日常需求中英概念提示词、新增 3→2 词渐进回退，并补充 `in:name,description,topics archived:false` 过滤条件以降低噪音与归档仓库干扰。
+- **报告脚本与 390px 移动端修复**：修复 `scripts/ab_eval.py` 中不可达的 GitHub API 核验分支及动态 token 倍率/零差值文案；修复移动端 390px 视口下 `.ab-table-cases` 纵向挤压，并同步打磨 `index.html`、`web/assets/app.css`、`web/assets/workshop.css` 与 `web/evidence.html` 的移动端展示。
+- 全仓同步至 `1.3.8` 并刷新编译产物与证据快照，离线测试从 276 项扩展至 **293 项**。
+
 ## 1.3.7 — 2026-12-29
 
 针对 v1.3.6 首轮实测暴露的「小模型照抄裁决模板循环截断、凭记忆编造仓库参数」问题收紧输出与核验纪律，并用同一套脚本与 seed 复跑验证（`RBB:INVARIANTS` 与 4 个哈希锁定小节保持不变）：
