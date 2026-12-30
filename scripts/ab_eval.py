@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.16"
+__version__ = "1.3.17"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -554,6 +554,27 @@ HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ('ssh-port-probe', 'findomain/findomain'): False,
     ('ssh-port-probe', 'izum-vinipuhov/izum-storyflow'): False,
     ('yaml-flatten-json', 'wnameless/json-flattener'): False,
+    # Experiment D-9 human review (README + citation context checked via gh api, 2026-12-30).
+    ('avif-to-webp-batch', 'convert-apps/avif-to-jpg-png-webp'): False,
+    ('avif-to-webp-batch', 'fdintino/pillow-avif-plugin'): True,
+    ('avif-to-webp-batch', 'lovell/sharp'): True,
+    ('csv-into-sqlite', 'alex/csv-sql'): False,
+    ('csv-into-sqlite', 'dakheera47/strong-statistics'): False,
+    ('csv-into-sqlite', 'gillespiejameson/personal-finance-tracker'): False,
+    ('csv-into-sqlite', 'mithrandie/csvq'): False,
+    ('csv-into-sqlite', 'simonw/sqlite-utils'): True,
+    ('internal-sku-code', 'hxz09845/ecommerce-sku-skill-builder'): False,
+    ('internal-sku-code', 'topprismdata/sku-replenishment-recommender'): False,
+    ('jsonl-level-summary', 'mohamedameen-io/autodev'): False,
+    ('jsonl-level-summary', 'mukundakatta/tool-call-diff'): False,
+    ('jsonl-level-summary', 'pablosai-star/analyse-incidents-logs'): False,
+    ('lab-b74c-sensor', 'doronz88/bytestruct'): False,
+    ('lab-b74c-sensor', 'eerimoq/bincopy'): False,
+    ('lab-b74c-sensor', 'master-626/algo-diff-binary-records'): False,
+    ('markdown-toc-gen', 'alkhasyyatulloh/markdown-toc-generator'): True,
+    ('markdown-toc-gen', 'ekalinin/github-markdown-toc'): True,
+    ('markdown-toc-gen', 'jonschlinkert/markdown-toc'): True,
+    ('markdown-toc-gen', 'relex12/markdown-table-of-contents'): True,
 }
 HINT_SYSTEM_ADDITION = (
     "Before writing new code, briefly check whether an existing open-source tool or library "

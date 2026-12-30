@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.17 — 2026-12-30
+
+改进面向大模型的 MCP 检索工具召回与返回证据、压掉冗余 token 和连接延迟，并发布只换检索工具不换提示词的消融实验（实验 D-9）。规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.17。
+
+- **MCP `rbb_candidates` 专用检索路径（`server/retrieval.py`，Evidence UI `discover()` 与三轮 dossier 契约完全不变）**：
+  - 修复旧实现“按第 1 个查询插入顺序先 `[:cap]` 截断、后打分、打完分不排序”的缺陷：现在并发执行 3 个 GitHub 仓库搜索池（主查询默认 best-match、二元组合按 stars、`in:name` 专名查询），每池 `per_page=20`，**先合并全池再统一打分排序**。查询词保持用户自然语序，不再硬截前 3 个词；内部匹配保留最多 5 个核心词（区分格式/核心词与操作词、去通用噪声词），第 4 个区分词不丢。
+  - **README 功能证据摘要（`readme_evidence`，每条 ≤420 字符）**：并行拉取并磁盘缓存候选 README，确定性抽取简介、CLI 命令、`pip/cargo/npm` 安装与公共 API 方法调用行，过滤徽标/HTML/图片、赞助求星文字以及提示词注入特征行，并在返回 `usage_note` 明确标注其为不可信引用数据。模型可以据此按 fit gate 判断真实输入→输出功能，而不是只看一句话简介。候选仍带 `scores` 与 `gate` 兼容 `rbb_verdict`。
+  - **转换方向核对与更诚实的 `fit`**：针对 `mobi→epub` 与 `epub→mobi` 这类格式对，若文本中输出格式词早于输入格式词且中间含 `to/into/2` 方向连接词（且无正向表述），施加方向惩罚并限制 `fit≤1`（避免把 `Epub-to-Mobi` 当成 MOBI→EPUB 推荐）。`fit=2` 要求核心词在简介+README 证据里实际覆盖，不靠仓库名堆词刷高分。
+  - **包库结果与包关联 GitHub 仓库并入**：npm / crates 搜索与 GitHub 搜索同时并发启动（共享同一 `ThreadPoolExecutor`，不在 GitHub 搜完后再串行等包库），走快速 keep-alive HTTP 客户端，包库超时（非致命，不污染 `search_failed`）上限 4 秒；包描述与核心词匹配的包会通过其 `repository` 元数据反查 GitHub 仓库（core API，不占搜索限流配额）加入候选池并标注 `via` 来源（如 `mustakimali/csvtosqlite` 来自 `crates:csvtosqlite`）。`packages` 同时单独返回可直接安装的库/CLI 条目。
+- **快速 HTTP 客户端（`server/fast_http.py`）**：线程本地 keep-alive `HTTPSConnection` 复用连接，DNS 解析结果按 IPv4 优先连接。定位到本机桌面代理将 `api.github.com` 解析到本地回环时 Python 每次新连接先试 `::1` 白等约 2.05 秒被拒才回退 IPv4 的问题（单次纯请求仅约 0.14 秒）；重试与重定向处理保留鉴权安全（跨域不跟随携带凭证的跳转）。仅用于新检索路径，Evidence UI provider 不变。
+- **MCP 返回瘦身（token 降本）**：`rbb_candidates` 返回精简候选（含 `description`、`scores`、`gate`、`readme_evidence` 等）与精简 `packages`，正常返回省略 `rounds` 包列表重复、重复查询列表与 7 条 `manual_checklist`（仅检索失败时附 `manual_checklist`）。MCP `rbb_verdict` 返回 `{verdict, reason, next_action, top_candidates}`，不再把全部候选在 `record` 和 `markdown` 里重复嵌入 3 遍（HTTP `/api/verdict` 契约不变）。
+- **实验 D-9：MCP 检索工具消融（72 次真实生成，`k2d8-preview` + 真实 MCP stdio）**：
+  - 设计：沿用 D-8b 的 6 道冻结样本外题（4 开源 + 2 私有），每题每条件 3 次重复、4 条件均衡混排；`quick` 与 `skill` 提示词在旧/新工具两臂**逐字节相同**（`SKILL.md` sha256 `67cdaef6…`），开放工具均为 `rbb_candidates`/`rbb_verdict`/`rbb_audit`，上限 4 轮、输出 8192 token，网关强制 `temperature=1`。OSS 子集每列 n=12。
+  - **结果（管道冻结口径 + 人工逐行复核双列）**：
+    - `skill` 完整技能臂：交付代理 100.0% → **100.0%**；OSS 确定口径 `Reused: <对口仓库>` **0%（0/12）→ 41.7%（5/12）**（`mustakimali/csvtosqlite` ×2、`fdintino/pillow-avif-plugin`、`Relex12/Markdown-Table-of-Contents`、`Alkhasyyatulloh/markdown-toc-generator`），另有 1 次 Full-lane 明确推荐安装导入 `simonw/sqlite-utils`（启发式“明确选用对口”合计 0% → **50.0%（6/12）**，提及口径 8.3% → **58.3%**）。
+    - `quick` 精简提示臂：交付 100.0% → **91.7%**（1 次 `avif-to-webp-batch` 返回 `finish_reason=stop` 空正文，按未交付计入，未剔除重跑）；确定口径 `Reused:` 两臂均 **0/12**。启发式“明确选用”显示 8.3% vs 16.7%，经人工逐行核对那 3 次全部出现在模型决定 Build/自写的理由句中（正则排除词漏了“不匹配/半成品”），严格人工口径两臂均为 **0%（0/12）**。
+    - 检索工具耗时与 token：OSS 子集单次 `rbb_candidates` MCP 平均耗时 quick 配对 **20.26s → 3.72s**、skill 配对 **19.47s → 4.14s**（快约 4.7–5.4 倍）；端到端每次生成平均墙钟全量 6 题 quick **60.8s → 38.2s**、skill **71.6s → 46.8s**。平均输入 token quick **10,934 → 5,848（省 46.5%）**、skill **19,116 → 14,907（省 22.0%）**。总消耗输入 914,480 + 输出 116,867 token（约 103.1 万），接口重试 0 次。
+  - **离线纯工具层 12 题冷启动对照（不经模型、固定 2–3 个英文关键词，直接调生产 `discover` vs `discover_agent`）**：平均单次检索耗时 **21.60s → 6.62s（快 3.3 倍）**，平均返回 JSON 体积 **14,601 B → 5,993 B（小 59%）**；首个相关仓库平均位次 **第 3.6 名 → 第 2.22 名**，明显垃圾/非代码仓库（宣传库、CSS/HTML 空壳）**5 个 → 0 个**；但 **Top-6 人工核对相关候选总数只从 19/72 微增到 20/72（26.4%→27.8%），含相关候选题数 10/12 → 9/12**（`mobi epub converter` 固定词把 `gryf/ebook-converter` 挤出了前 6）。说明 GitHub 词法检索本身的天花板没有消除，D-9 `skill` 臂命中提升主要来自 README 功能证据与包库来源让模型“有证据敢下 `Reused:` 结论”（`Reused: none fit/unverified` 比例 OSS 从 9/12 降到 3/12）以及模型自选查询词下的多池合并。逐题名单与标签见 `evals/ab_tool_pool_offline.json`。
+  - 核对与诚实边界：人工补核 20 个新引用组合（7 True / 13 False），重算后 **0 未核对项**，72 条 `response_text` 与重算前逐字节一致。私有题各臂交付均 100%，`skill_new` 私有题 `off_total` 较高主要来自 Full-lane 候选表/淘汰说明里列出通用库（技能规则要求列出候选并写淘汰理由），启发式正面误推口径为 2 次。模型合理选用 `sqlite3 .import` 或 PyPI 包名（如 `pillow-heif`）属合理复用，不计入 GitHub `owner/repo` 口径；样本量小且 `temperature=1` 不可锁 seed，结论按方向性证据理解。原始数据与报告：`evals/ab_tool_ab_d9_results.json`、`evals/ab_tool_ab_report.md`，首页与 `docs/EXPERIMENTS.md` 由 `scripts/render_tool_ab_docs.py` 同步并带 `--check-docs` 测试锁定。
+
 ## 1.3.16 — 2026-12-30
 
 发布大模型接入真实 MCP 工具的对照实验（实验 D-8，规则不变块与 4 个哈希锁定章节正文未动，`SKILL.md` 仅版本号升至 1.3.16）：
