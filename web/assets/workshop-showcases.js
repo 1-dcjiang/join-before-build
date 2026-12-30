@@ -37,7 +37,7 @@
             "# PR Security Review Checklist",
             "",
             "- [ ] Zero hardcoded API keys, tokens, or private keys in diff",
-            "- [ ] No `eval`, `new Function`, or `shell=True` sinks on untrusted input",
+            "- [ ] No `eval`, `new Function`, or shell-string exec sinks on untrusted input",
             "- [ ] Path inputs sanitized against `..` traversal",
             "- [ ] Least-privilege permissions and explicit error handling",
             ""

@@ -373,24 +373,46 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         self.assertIn("github.event.workflow_run.conclusion == 'success'", pages)
         self.assertNotIn("  push:\n    branches: [main]", pages)
 
-        # Extract actual `rm -f` exclusions from pages.yml staging script and apply THOSE rules
-        # to a freshly staged _site tree (no hardcoded unlink in the test).
-        rm_targets = re.findall(r"^\s*rm\s+-f\s+([^\s;#]+)\s*$", pages, flags=re.M)
-        self.assertIn("_site/web/evidence-handoff.md", rm_targets)
+        # Execute the real staging script from pages.yml in a clean temp dir, then package
+        # _site into a zip (what upload-pages-artifact uploads) and verify its members.
+        # No manual unlink of evidence-handoff.md in Python: exclusion comes from pages.yml.
+        m_stage = re.search(
+            r"- name: Stage static site[^\n]*\n\s+run: \|\n((?:[ ]{10}.*\n?)+)",
+            pages,
+        )
+        self.assertIsNotNone(m_stage)
+        stage_script = "\n".join(ln[10:] for ln in m_stage.group(1).splitlines())
+        self.assertIn("rm -f _site/web/evidence-handoff.md", stage_script)
+        upload_pos = pages.index("upload-pages-artifact@")
+        stage_pos = pages.index(m_stage.group(0))
+        self.assertLess(stage_pos, upload_pos)
+        self.assertIn("path: _site", pages[upload_pos:upload_pos + 200])
+        bash_exe = shutil.which("bash")
+        self.assertIsNotNone(bash_exe, "bash is required to execute the Pages staging script")
         with tempfile.TemporaryDirectory(prefix="rbb_pages_stage_") as tmp:
             t = Path(tmp)
-            (t / "_site").mkdir()
-            shutil.copy(ROOT / "index.html", t / "_site" / "index.html")
-            shutil.copytree(WEB, t / "_site" / "web")
-            self.assertTrue((t / "_site" / "web" / "evidence-handoff.md").is_file())
-            for rel_target in rm_targets:
-                target = (t / rel_target).resolve()
-                self.assertTrue(target.is_relative_to(t.resolve()))
-                target.unlink(missing_ok=True)
-            self.assertTrue((t / "_site" / "web" / "workshop.html").is_file())
-            self.assertTrue((t / "_site" / "index.html").is_file())
-            for rel_target in rm_targets:
-                self.assertFalse((t / rel_target).exists())
+            shutil.copy(ROOT / "index.html", t / "index.html")
+            shutil.copytree(WEB, t / "web")
+            self.assertTrue((t / "web" / "evidence-handoff.md").is_file())
+            proc = subprocess.run(
+                [bash_exe, "-e", "-c", stage_script],
+                cwd=t,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            zip_path = t / "pages-artifact.zip"
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                for f in sorted((t / "_site").rglob("*")):
+                    if f.is_file():
+                        zf.write(f, f.relative_to(t / "_site").as_posix())
+            with zipfile.ZipFile(zip_path) as zf:
+                names = set(zf.namelist())
+                self.assertNotIn("web/evidence-handoff.md", names)
+                self.assertIn("web/workshop.html", names)
+                self.assertIn("index.html", names)
+                self.assertEqual(zf.read("web/workshop.html"), (WEB / "workshop.html").read_bytes())
 
 
 class TestHostPageDelegationPR72(unittest.TestCase):

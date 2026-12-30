@@ -335,7 +335,7 @@
         : Object.keys(st.files)[0];
       var linkedId = (typeof d.projectId === "string" && d.projectId && Core.ProjectStore && Core.ProjectStore.get(d.projectId)) ? d.projectId : "";
       st.projectId = linkedId;
-      st.dirty = Boolean(d.dirty);
+      st.dirty = d.dirty === undefined ? true : Boolean(d.dirty);
       st.metaDirty = Boolean(d.metaDirty);
       st.nameDirty = Boolean(d.nameDirty);
       st.sourceKind = (typeof d.sourceKind === "string" && d.sourceKind) ? d.sourceKind : "draft";
@@ -2563,13 +2563,15 @@
       if (!overwrite) saveId = undefined;
     }
     var maxProjects = Core.ProjectStore.MAX_PROJECTS || 30;
+    var countApproved = false;
     if (!saveId && Core.ProjectStore.list().length >= maxProjects) {
       if (!confirmAction("本机项目库已满（" + maxProjects + " 个），继续保存将淘汰最旧的项目（建议先点「导出库」备份）。\n\n确定继续保存吗？")) {
         setStatus("已取消保存，项目库原有项目未发生变动。", "ok");
         return;
       }
+      countApproved = true;
     }
-    var saved = Core.ProjectStore.save({
+    var savePayload = {
       id: saveId,
       name: proposedName,
       slug: slug,
@@ -2579,8 +2581,18 @@
       license: st.license,
       activeFile: st.activeFile,
       files: st.files
-    });
+    };
+    var saved = Core.ProjectStore.save(savePayload, { allowEvict: countApproved });
     var storeMeta = typeof Core.ProjectStore.getLastMeta === "function" ? Core.ProjectStore.getLastMeta() : null;
+    if (!saved && storeMeta && storeMeta.needsEvict) {
+      var evictN = storeMeta.evictCount || 1;
+      if (!confirmAction("浏览器存储空间/配额不足，继续保存需要淘汰约 " + evictN + " 个最旧项目。\n\n建议先点「导出库」备份。确定继续保存吗？")) {
+        setStatus("已取消保存，项目库原有项目未发生变动。", "ok");
+        return;
+      }
+      saved = Core.ProjectStore.save(savePayload, { allowEvict: true });
+      storeMeta = typeof Core.ProjectStore.getLastMeta === "function" ? Core.ProjectStore.getLastMeta() : null;
+    }
     if (!saved) {
       var why = storeMeta && storeMeta.reason ? ("（" + storeMeta.reason + "）") : "";
       setStatus("保存失败：项目体积超出 500KB 限制或存储空间不足，原有项目库未被破坏" + why, "err");
@@ -2728,13 +2740,24 @@
         } catch (e) { incomingCount = 0; }
         var curCount = Core.ProjectStore.list().length;
         var maxP = Core.ProjectStore.MAX_PROJECTS || 30;
-        if (incomingCount > 0 && curCount + incomingCount > maxP &&
-            !confirmAction("当前项目库已有 " + curCount + " 个项目，本次导入包含 " + incomingCount + " 条记录；合并后将超过上限（" + maxP + " 个），将按最近更新保留并淘汰最旧项目（可能包含库内现有项目）。\n\n建议先点「导出库」备份。确定继续导入吗？")) {
-          setStatus("已取消项目库导入，本机原有项目未发生变动。", "ok");
-          return;
+        var countApproved = false;
+        if (incomingCount > 0 && curCount + incomingCount > maxP) {
+          if (!confirmAction("当前项目库已有 " + curCount + " 个项目，本次导入包含 " + incomingCount + " 条记录；合并后将超过上限（" + maxP + " 个），将按最近更新保留并淘汰最旧项目（可能包含库内现有项目）。\n\n建议先点「导出库」备份。确定继续导入吗？")) {
+            setStatus("已取消项目库导入，本机原有项目未发生变动。", "ok");
+            return;
+          }
+          countApproved = true;
         }
-        bumpWorkspaceEpoch();
-        var res = Core.ProjectStore.importAllJson(txt);
+        var res = Core.ProjectStore.importAllJson(txt, { allowEvict: countApproved });
+        if (!res.ok && res.needsEvict) {
+          var evictN = res.evictCount || 1;
+          if (!confirmAction("浏览器存储空间/配额不足，继续导入需要淘汰约 " + evictN + " 个最旧项目。\n\n建议先点「导出库」备份。确定继续导入吗？")) {
+            setStatus("已取消项目库导入，本机原有项目未发生变动。", "ok");
+            return;
+          }
+          res = Core.ProjectStore.importAllJson(txt, { allowEvict: true });
+        }
+        if (!res.ok || (res.evicted || 0) > 0 || countApproved) bumpWorkspaceEpoch();
         refreshProjectSelect(currentProjectId);
         if (res.ok) {
           var msg = "项目库导入完成：已导入 " + res.imported + " 个，跳过 " + res.skipped + " 个";

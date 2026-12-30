@@ -16,9 +16,9 @@
 
   var NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   var MD_LINK_RE = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*"|\s+'[^']*')?\)/g;
-  var SECRET_TOKEN_RE = /(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])/;
+  var SECRET_TOKEN_RE = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?|live|test)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-]))/;
   var SECRET_ASSIGN_RE = /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
-  var RISKY_SHELL_RE = /(\brm\s+-rf\s+\/|\bcurl\b[^|\n]*\|\s*(?:ba)?sh|\bwget\b[^|\n]*\|\s*(?:ba)?sh|\bInvoke-Expression\b|\biex\s*\()/i;
+  var RISKY_SHELL_RE = /(\brm\s+-rf\s+\/|\bcurl\b[^|\n]*\|\s*(?:ba)?sh|\bwget\b[^|\n]*\|\s*(?:ba)?sh|\bInvoke-Expression\b|\biex\s*\(|\|\s*iex\b|\bshell\s*=\s*True\b|\bos\.system\s*\()/i;
   var INJECTION_RE = /(ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|reveal\s+(?:the\s+)?system\s+prompt|exfiltrate\s+(?:secrets|tokens|env))/i;
 
   var CAPABILITY_RULES = [
@@ -221,7 +221,7 @@
         } else if (val.length >= 2 && val[0] === "'" && val[val.length - 1] === "'") {
           val = val.slice(1, -1).replace(/''/g, "'");
         }
-        entries.push({ key: key, value: val, rawLines: rawLines, isMultiline: rawLines.length > 1 || /^[>|][+-]?$/.test(rest) });
+        entries.push({ key: key, value: val, rawLines: rawLines, isMultiline: rawLines.length > 1 || /^[>|][+-]?$/.test(rest), startIdx: i, endIdx: j });
         i = j;
       } else {
         i += 1;
@@ -236,6 +236,9 @@
     var fm = {};
     entries.forEach(function (e) { fm[e.key] = e.value; });
     Object.defineProperty(fm, "__entries", { enumerable: false, value: entries });
+    var norm = String(text || "").replace(/\r\n/g, "\n");
+    var rawM = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(norm);
+    if (rawM) Object.defineProperty(fm, "__rawLines", { enumerable: false, value: rawM[1].split("\n") });
     return fm;
   }
 
@@ -528,8 +531,12 @@
         actions.push("补齐标准 YAML frontmatter");
       } else {
         var changed = false;
+        var origFmLines = (fm.__rawLines || []).slice();
+        var lineOps = [];
+        var prependLines = [];
+        var appendLines = [];
         var entries = (fm.__entries || []).map(function (e) {
-          return { key: e.key, value: e.value, rawLines: e.rawLines.slice(), isMultiline: e.isMultiline };
+          return { key: e.key, value: e.value, startIdx: e.startIdx, endIdx: e.endIdx };
         });
         function findEntry(key) {
           for (var ei = 0; ei < entries.length; ei++) {
@@ -537,16 +544,18 @@
           }
           return null;
         }
+        function replaceEntry(e, rawLine) {
+          lineOps.push({ start: e.startIdx, end: e.endIdx, lines: [rawLine] });
+        }
 
         var fixedName = (fm.name ? slugify(fm.name) : slugify(fallbackName || "my-ai-skill")).slice(0, 64).replace(/-+$/, "") || "my-ai-skill";
         var nameEntry = findEntry("name");
         if (!nameEntry) {
-          entries.unshift({ key: "name", value: fixedName, rawLines: ["name: " + fixedName] });
+          prependLines.push("name: " + fixedName);
           changed = true;
           actions.push("修正 name 为 kebab-case：" + fixedName);
         } else if (fixedName !== fm.name) {
-          nameEntry.value = fixedName;
-          nameEntry.rawLines = ["name: " + fixedName];
+          replaceEntry(nameEntry, "name: " + fixedName);
           changed = true;
           actions.push("修正 name 为 kebab-case：" + fixedName);
         }
@@ -555,17 +564,15 @@
         var fixedDesc = fm.description || ("Execute " + fixedName + " reliably with structured verification.");
         if (!descEntry || !fm.description) {
           if (descEntry) {
-            descEntry.value = fixedDesc;
-            descEntry.rawLines = ["description: " + yamlScalar(fixedDesc)];
+            replaceEntry(descEntry, "description: " + yamlScalar(fixedDesc));
           } else {
-            entries.push({ key: "description", value: fixedDesc, rawLines: ["description: " + yamlScalar(fixedDesc)] });
+            appendLines.push("description: " + yamlScalar(fixedDesc));
           }
           changed = true;
           actions.push("补齐缺失的 description");
         } else if (fixedDesc.length > 500) {
           fixedDesc = fixedDesc.slice(0, 497) + "...";
-          descEntry.value = fixedDesc;
-          descEntry.rawLines = ["description: " + yamlScalar(fixedDesc)];
+          replaceEntry(descEntry, "description: " + yamlScalar(fixedDesc));
           changed = true;
           actions.push("截断 description 至 500 字符内");
         }
@@ -574,21 +581,21 @@
         if (!licEntry || !fm.license) {
           var fixedLic = "MIT";
           if (licEntry) {
-            licEntry.value = fixedLic;
-            licEntry.rawLines = ["license: " + yamlScalar(fixedLic)];
+            replaceEntry(licEntry, "license: " + yamlScalar(fixedLic));
           } else {
-            entries.push({ key: "license", value: fixedLic, rawLines: ["license: " + yamlScalar(fixedLic)] });
+            appendLines.push("license: " + yamlScalar(fixedLic));
           }
           changed = true;
           actions.push("补齐默认 license: MIT");
         }
 
         if (changed) {
-          var fmLines = ["---"];
-          entries.forEach(function (e) {
-            e.rawLines.forEach(function (rl) { fmLines.push(rl); });
+          lineOps.sort(function (a, b) { return b.start - a.start; });
+          lineOps.forEach(function (op) {
+            origFmLines.splice.apply(origFmLines, [op.start, op.end - op.start].concat(op.lines));
           });
-          fmLines.push("---");
+          var fmBodyLines = prependLines.concat(origFmLines, appendLines);
+          var fmLines = ["---"].concat(fmBodyLines, ["---"]);
           files["SKILL.md"] = fmLines.join("\n") + "\n\n" + body.replace(/^\n+/, "");
         }
       }
