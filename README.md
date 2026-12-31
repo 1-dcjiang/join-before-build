@@ -4,6 +4,8 @@
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
+*Note: formerly `reuse-before-build` — an independent project unrelated to the same-named repository `Ai-Eastern/reuse-before-build`.*
+
 Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-line framework. Three maintained repos already do that, and one has an issue saying *PRs welcome*.
 
 **What it adds** — `discover → score → contribute → build last` as a procedure, plus a code gate in front of the reflex to start scaffolding.
@@ -50,7 +52,12 @@ The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): 
 - DeepSeek Harness (`dsh`): `~/.dsh/skills/join-before-build/` (user) or `<repo>/.dsh/skills/` (project)
 - Or open **[web/index.html](https://1-dcjiang.github.io/join-before-build/web/index.html)** and pick your tool to copy the exact command or download the ready-made per-host `.zip` bundle.
 
-> Upgrading from `reuse-before-build` (skill renamed to `join-before-build`): remove or rename any old `~/.claude/skills/reuse-before-build/`, `~/.dsh/skills/reuse-before-build/` or `.cursor/rules/reuse-before-build.mdc` so your host does not load two copies of the rule.
+> **Upgrading from `reuse-before-build` (renamed to `join-before-build`):** clean up old installations so your host does not load duplicate rules or pull unrelated redirect-repo history:
+> - **User-level skill dirs:** remove or rename `~/.claude/skills/reuse-before-build/`, `~/.agents/skills/reuse-before-build/`, and `~/.dsh/skills/reuse-before-build/`.
+> - **Project-level skill dirs:** remove or rename `<repo>/.claude/skills/reuse-before-build/`, `<repo>/.agents/skills/reuse-before-build/`, and `<repo>/.dsh/skills/reuse-before-build/`.
+> - **Other host rule files:** remove `.cursor/rules/reuse-before-build.mdc` and replace old compiled sections in `AGENTS.md`, `CLAUDE.md`, or other host rule files.
+> - **Old MCP config entries:** remove legacy `reuse-before-build` / `reuse_before_build` server entries in `.mcp.json`, `~/.cursor/mcp.json` (and project `.cursor/mcp.json`), and `~/.codex/config.toml` (replaced by `join-before-build`).
+> - **Existing git clones:** run `git remote set-url origin https://github.com/1-dcjiang/join-before-build.git` before `git pull` (otherwise pulling from the old `1-dcjiang/reuse-before-build` redirect repo will fetch unrelated history).
 
 Other placements in brief (exact rule-file names and character budgets: [`references/host-adapters.md`](references/host-adapters.md); full details in the [Developer guide](docs/DEVELOPMENT.md#install-options--localization-checks)):
 
@@ -179,6 +186,8 @@ MIT, see [LICENSE](LICENSE).
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 
+*说明：本项目原名 `reuse-before-build`，与同名仓库 `Ai-Eastern/reuse-before-build` 无关，为独立维护项目。*
+
 ### 三步试一次，告诉我们「找得准不准」
 
 1. **打开哪一页**：打开「证据台」页面的「调研与裁决工作台」——线上直达 **[证据台 · 调研与裁决工作台](https://1-dcjiang.github.io/join-before-build/web/evidence.html#workbench-section)**，或在[首页](https://1-dcjiang.github.io/join-before-build/)点主按钮 **「🔍 先查一下有没有现成的」** 直达（本机服务运行时也可打开 `http://127.0.0.1:8787/evidence.html#workbench-section`）。
@@ -228,6 +237,13 @@ Join 提 PR 进上游 → Extend 做官方插件 → Fork 改完回提 → Build
 - **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/join-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 226，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
 - **自适配**：装到清单里没列过的宿主也没关系——skill 内含自适配规则，会按那个宿主的格式（字段、布局、语言、工具）改包装，规则本身不动。
 - **给下游 vendor 与安装用户**：每个 tag 的 Release 附精简技能包 `join-before-build-v<版本>.zip`（只含技能运行文件，可直接放进 skills 目录）、`join-before-build-dist-v<版本>.zip`（54 宿主全量编译产物）、`manifest.json`、`integration-seam.md` 与 `SHA256SUMS`；完整源码请用 GitHub 自带 `Source code (zip)`。解压前可先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
+
+> **从旧名 `reuse-before-build` 升级到 `join-before-build`**：请清理所有旧版落位，避免宿主加载两份重复规则或拉到无关历史：
+> - **用户级 skills 目录**：删除或改名 `~/.claude/skills/reuse-before-build/`、`~/.agents/skills/reuse-before-build/`、`~/.dsh/skills/reuse-before-build/`。
+> - **项目级 skills 目录**：删除或改名 `<repo>/.claude/skills/reuse-before-build/`、`<repo>/.agents/skills/reuse-before-build/`、`<repo>/.dsh/skills/reuse-before-build/`。
+> - **其他宿主规则文件**：删除 `.cursor/rules/reuse-before-build.mdc`，并替换 `AGENTS.md`、`CLAUDE.md` 或其他宿主规则文件中的旧编译片段。
+> - **旧 MCP 配置条目**：清理 `.mcp.json`、`~/.cursor/mcp.json`（及项目 `.cursor/mcp.json`）、`~/.codex/config.toml` 中的旧 `reuse-before-build` / `reuse_before_build` 服务项（已改为 `join-before-build`）。
+> - **已克隆的 git 仓库**：在 `git pull` 前先执行 `git remote set-url origin https://github.com/1-dcjiang/join-before-build.git`（否则继续从旧 `1-dcjiang/reuse-before-build` 跳转仓库拉取会拿到无关提交历史）。
 
 ## 三条底线
 

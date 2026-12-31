@@ -199,9 +199,47 @@ _QUANTIFIER_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_QUANTIFIER_UNIT_ALT = (
+    r"b|byte|bytes|kb|mb|gb|tb|pb|kib|mib|gib|tib|"
+    r"ms|us|ns|s|sec|secs|second|seconds|min|mins|minute|minutes|"
+    r"hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|"
+    r"px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|"
+    r"p"
+)
+_SPACED_QUANTIFIER_RE = re.compile(
+    rf"(?<![A-Za-z0-9_.-])\d+(?:\.\d+)?\s+(?:{_QUANTIFIER_UNIT_ALT})\+?(?![A-Za-z0-9_-])",
+    re.IGNORECASE,
+)
+_DOMAIN_NUMERIC_TOKENS: frozenset[str] = frozenset({"2048", "360"})
+_PURE_DIGITS_RE = re.compile(r"^[0-9]+$")
+
 
 def _is_quantifier_token(token: str) -> bool:
     return bool(token) and _QUANTIFIER_TOKEN_RE.fullmatch(token) is not None
+
+
+def _is_bare_count_token(token: str) -> bool:
+    return bool(token) and _PURE_DIGITS_RE.fullmatch(token) is not None and token not in _DOMAIN_NUMERIC_TOKENS
+
+
+def _strip_spaced_quantifiers(text: str) -> str:
+    if not text:
+        return ""
+    return " ".join(_SPACED_QUANTIFIER_RE.sub(" ", text).split())
+
+
+def _extract_ascii_tokens(text: str) -> list[str]:
+    # Keep dot-splitting for filenames like bookmarks.html -> bookmarks + html; only skip pure-digit
+    # integer parts of decimal units ("44" in "44.1khz") so they aren't kept as topic numbers (A-3667 #4).
+    tokens: list[str] = []
+    for match in re.finditer(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", text):
+        tl = match.group(0).lower().lstrip("-")
+        if not tl:
+            continue
+        if _PURE_DIGITS_RE.fullmatch(tl) and re.match(r"\.\d+", text[match.end() :]):
+            continue
+        tokens.append(tl)
+    return tokens
 
 
 def _is_prose_stopword(token: str) -> bool:
@@ -284,21 +322,17 @@ def search_hacker_news(
 def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
     """Expand a user need into the 4 discovery-playbook categories + ZH->EN translations."""
     raw = " ".join(_CONTROL_RE.sub(" ", need if isinstance(need, str) else "").split())
-    # Keep dot-splitting for filenames like bookmarks.html -> bookmarks + html; only skip pure-digit
-    # integer parts of decimal units ("44" in "44.1khz") so they aren't kept as topic numbers (A-3667 #4).
-    raw_low = raw.lower()
-    ascii_tokens: list[str] = []
-    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw):
-        tl = tok.lower().lstrip("-")
-        if not tl:
-            continue
-        if tl.isdigit() and re.search(rf"(?<![a-z0-9]){re.escape(tl)}\.\d+", raw_low):
-            continue
-        ascii_tokens.append(tl)
-    non_quantifier = [t for t in ascii_tokens if not _is_quantifier_token(t)]
+    stripped = _strip_spaced_quantifiers(raw)
+    raw_ascii = _extract_ascii_tokens(raw)
+    stripped_ascii = _extract_ascii_tokens(stripped)
+    non_quantifier = [
+        t
+        for t in stripped_ascii
+        if not _is_quantifier_token(t) and not _is_bare_count_token(t)
+    ]
     connector_filtered = [t for t in non_quantifier if t not in _CONNECTOR_STOPWORDS]
-    selected_ascii = connector_filtered or non_quantifier or ascii_tokens
-    if len(raw.split()) > 6:
+    selected_ascii = connector_filtered
+    if len(raw.split()) > 6 and selected_ascii:
         filtered_ascii = [t for t in selected_ascii if not _is_prose_stopword(t)]
         selected_ascii = filtered_ascii or selected_ascii
     translated: list[str] = []
@@ -314,6 +348,9 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
         for word in en_list:
             if word not in translated and word not in selected_ascii:
                 translated.append(word)
+
+    if not selected_ascii and not translated:
+        selected_ascii = non_quantifier or stripped_ascii or raw_ascii
 
     base_terms = list(dict.fromkeys([*selected_ascii, *translated]))
     core_terms = base_terms[:3]

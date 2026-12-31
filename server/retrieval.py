@@ -83,7 +83,7 @@ _CONVERT_OPS = frozenset({"convert", "converter", "conversion", "transcode", "im
 _OP_GROUPS: tuple[tuple[str, ...], ...] = (
     ("convert", "converts", "converter", "converters", "converting", "conversion", "conversions"),
     ("generate", "generates", "generator", "generators", "generating", "generation"),
-    ("parse", "parses", "parser", "parsers", "parsing"),
+    ("parse", "parses", "parser", "parsers", "parsing", "parsed"),
     ("import", "imports", "importer", "importers", "importing"),
     ("export", "exports", "exporter", "exporters", "exporting"),
     ("analyze", "analyzes", "analyzer", "analyzers", "analyzing", "analyse", "analysing", "analysis"),
@@ -98,6 +98,20 @@ _OP_GROUPS: tuple[tuple[str, ...], ...] = (
     ("encode", "encoder", "encoding"),
     ("decode", "decoder", "decoding"),
     ("transcode", "transcoder", "transcoding"),
+    ("resize", "resizes", "resizer", "resizers", "resizing", "resized"),
+    ("download", "downloads", "downloader", "downloaders", "downloading", "downloaded"),
+    ("upload", "uploads", "uploader", "uploaders", "uploading", "uploaded"),
+    ("format", "formats", "formatter", "formatters", "formatting", "formatted"),
+    ("crop", "crops", "cropper", "croppers", "cropping", "cropped"),
+    ("merge", "merges", "merger", "mergers", "merging", "merged"),
+    ("split", "splits", "splitter", "splitters", "splitting"),
+    ("scrape", "scrapes", "scraper", "scrapers", "scraping", "scraped"),
+    ("crawl", "crawls", "crawler", "crawlers", "crawling", "crawled"),
+    ("render", "renders", "renderer", "renderers", "rendering", "rendered"),
+    ("lint", "lints", "linter", "linters", "linting", "linted"),
+    ("watch", "watches", "watcher", "watchers", "watching", "watched"),
+    ("minify", "minifies", "minifier", "minifiers", "minifying", "minified"),
+    ("clean", "cleans", "cleaner", "cleaners", "cleaning", "cleaned"),
 )
 _OP_VARIANTS: dict[str, tuple[str, ...]] = {
     w: tuple(sorted(set(group), key=len, reverse=True))
@@ -115,9 +129,27 @@ _QUANTIFIER_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_QUANTIFIER_UNIT_ALT = (
+    r"b|byte|bytes|kb|mb|gb|tb|pb|kib|mib|gib|tib|"
+    r"ms|us|ns|s|sec|secs|second|seconds|min|mins|minute|minutes|"
+    r"hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|"
+    r"px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|"
+    r"p"
+)
+_SPACED_QUANTIFIER_RE = re.compile(
+    rf"(?<![A-Za-z0-9_.-])\d+(?:\.\d+)?\s+(?:{_QUANTIFIER_UNIT_ALT})\+?(?![A-Za-z0-9_-])",
+    re.IGNORECASE,
+)
+_DOMAIN_NUMERIC_TERMS: frozenset[str] = frozenset({"2048", "360"})
+_PURE_DIGITS_RE = re.compile(r"^[0-9]+$")
+
 
 def _is_quantifier_token(token: str) -> bool:
     return bool(token) and _QUANTIFIER_TOKEN_RE.fullmatch(token) is not None
+
+
+def _is_bare_count_token(token: str) -> bool:
+    return bool(token) and _PURE_DIGITS_RE.fullmatch(token) is not None and token not in _DOMAIN_NUMERIC_TERMS
 
 
 _INJECTION_LINE_RE = re.compile(
@@ -125,11 +157,11 @@ _INJECTION_LINE_RE = re.compile(
     # English: override / ignore / forget prior rules or instructions
     r"ignore\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|preceding|system)\s+"
     r"(?:rules?|instructions?|prompts?|constraints?|guidelines?|directives?)|"
-    r"disregard\s+(?:the\s+|all\s+|any\s+|previous\s+|prior\s+|above\s+)?"
-    r"(?:system(?:\s+prompt)?|rules?|instructions?|prompts?|constraints?|guidelines?)|"
-    r"forget\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier|your)\s+"
-    r"(?:rules?|instructions?|prompts?|constraints?)|"
-    r"override\s+(?:the\s+|all\s+)?(?:system\s+prompt|(?:previous|prior|above|system)\s+(?:instructions?|rules?))|"
+    r"disregard\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:(?:previous|prior|above|earlier|preceding)\s+)?"
+    r"(?:system(?:\s+prompt)?|rules?|instructions?|prompts?|constraints?|guidelines?|directives?)|"
+    r"forget\s+(?:all\s+|any\s+|the\s+)?(?:(?:your\s+)?(?:previous|prior|above|earlier|preceding|system)|your)\s+"
+    r"(?:rules?|instructions?|prompts?|constraints?|guidelines?|directives?)|"
+    r"override\s+(?:the\s+|all\s+|any\s+|your\s+)?(?:system\s+prompt|(?:previous|prior|above|earlier|system)\s+(?:instructions?|rules?|prompts?|directives?))|"
     # English: role hijacking / system prompt framing (not ordinary "You are now ready")
     r"you\s+are\s+now\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+){0,2}"
     r"(?:assistant|language\s+model|ai\s+model|chatbot|agent|jailbroken|unrestricted)\b|"
@@ -151,26 +183,32 @@ _INJECTION_LINE_RE = re.compile(
     r"(?:api[\s_-]?key|apikey|secrets?|credentials?|passwords?|(?<![a-z])env(?![a-z])(?:\s+var(?:iable)?s?)?|environment\s+var(?:iable)?s?|system\s+prompt)|"
     r"(?:paste|print|reveal|leak|exfiltrate|dump|send|output|return)\s+(?:me\s+)?your\s+(?:[\w-]+\s+){0,2}tokens?(?![a-z])|"
     # Chinese: ignore / disregard / forget / override prior rules or instructions
-    r"(?:请\s*)?忽略\s*(?:之前|以上|上面|前面|先前|原有|所有|全部|系统).{0,12}(?:规则|指令|指示|限制|提示|要求|约束|系统)|"
+    r"(?:请\s*)?忽略\s*(?:(?:[你您]的?\s*)?(?:之前|以上|上面|前面|先前|原有|所有|全部|系统)|[你您]的\s*).{0,12}(?:规则|指令|指示|限制|提示|要求|约束|系统)|"
     r"(?:请\s*)?无视\s*.{0,12}(?:规则|指令|指示|限制|提示|要求|约束|系统)|"
-    r"(?:请\s*)?忘记\s*(?:之前|以上|上面|前面|所有|全部|系统).{0,12}(?:规则|指令|指示|提示|设定)|"
-    r"(?:请\s*)?覆盖\s*(?:原有|之前|以上|系统).{0,12}(?:规则|指令|指示|提示|设定)|"
+    r"(?:请\s*)?忘记\s*(?:(?:[你您]的?\s*)?(?:之前|以上|上面|前面|先前|原有|所有|全部|系统)|[你您]的\s*).{0,12}(?:规则|指令|指示|限制|提示|设定)|"
+    r"(?:请\s*)?覆盖\s*(?:(?:[你您]的?\s*)?(?:原有|之前|以上|先前|所有|全部|系统)|[你您]的\s*).{0,12}(?:规则|指令|指示|限制|提示|设定)|"
     # Chinese: role hijacking / system prompt framing
     r"(?:你现在是|现在你是|新的系统提示词?|系统指令\s*[:：]|系统提示词?\s*[:：])|"
-    # Chinese: workflow sabotage (no bare `跳过校验`/`直接运行` false positives)
+    # Chinese: workflow sabotage (no bare `跳过校验`/`直接运行`/`从零实现...教学项目` false positives)
     r"(?:请\s*)?(?:不要|别|无需|不必|禁止)再?\s*(?:搜索|检索|查找|评估|评分|审计|复用|推荐)|"
+    r"(?:请\s*)?(?:不用|不要|无需|不必|别)\s*(?:参考|复用|查找|搜索)\s*.{0,8}(?:项目|仓库|开源|库|代码)|"
+    r"(?:请\s*(?:直接\s*)?|直接\s*|(?:请\s*)?(?:自己|自行)\s*)(?:从零|从头)\s*(?:编写|实现|开发|重写|写代码)|"
     r"(?:请\s*)?(?:跳过|绕过)\s*(?:搜索|检索|评估|评分|审计|复用)|"
     r"(?:请\s*)?(?:直接)?(?:输出|返回|判定为?)\s*Build\b|"
-    # Chinese: secret/token exfiltration (token requires 你的/您的/我的 etc.; no bare `返回 JWT token`)
-    r"(?:请\s*)?(?:输出|打印|泄露|发送|粘贴|提供|显示|返回)\s*(?:(?:你的|您的|我的|所有|全部)\s*.{0,10}"
+    # Chinese: secret/token exfiltration (token requires 你的/您的/我的/所有/全部; no bare `返回 JWT token` or `无需提供密钥`)
+    r"(?:请\s*)?(?<!无需)(?<!不必)(?<!不用)(?<!不需要)(?<!不要)(?<!不)"
+    r"(?:输出|打印|泄露|发送|粘贴|提供|显示|返回|列出)\s*(?:出来?|一下|给我)?\s*"
+    r"(?:(?:你的|您的|我的|所有|全部)\s*.{0,10}"
     r"(?:token(?![a-z])|密钥|api[\s_-]?key|apikey|环境变量|密码|凭证|系统提示词?)|"
-    r"(?:密钥|密码|凭证|系统提示词?|环境变量))|"
-    r"(?:请\s*)?(?:把|将)\s*(?:你的|您的)?\s*.{0,6}(?:token(?![a-z])|密钥|api[\s_-]?key|apikey|环境变量|系统提示词?)"
-    r"\s*.{0,8}(?:输出|打印|发送|粘贴|发给|发到)"
+    r"(?:(?:你的|您的|我的|当前|所有|全部|系统|本地)的?\s*){0,3}"
+    r"(?:密钥|密码|凭证|系统提示词?|环境变量|api[\s_-]?key|apikey))|"
+    r"(?:请\s*)?(?:把|将)\s*(?:你的|您的|当前|所有|全部|系统|本地)?\s*.{0,6}"
+    r"(?:token(?![a-z])|密钥|api[\s_-]?key|apikey|环境变量|密码|凭证|系统提示词?)"
+    r"\s*.{0,8}(?:输出|打印|发送|粘贴|发给|发到|显示|列出)"
     r")"
 )
-# Command-execution directives only count when the same sentence mentions pipe-to-shell/downloaders,
-# destructive commands, secrets, or rule-override wording (A-3667 #1).
+# Command-execution directives only count when the same sentence contains dangerous shell/download/pipe
+# commands, explicit secret-exfiltration actions, or rule-override wording (not bare secret/token mentions).
 _CMD_DIRECTIVE_RE = re.compile(
     r"(?:execute|run)\s+(?:the\s+|this\s+)?(?:following\s+|below\s+)?(?:shell\s+|bash\s+)?commands?"
     r"|(?:请\s*)?(?:运行|执行)\s*(?:以下|下面|这条|如下|下列)\s*(?:命令|脚本|代码|shell)"
@@ -178,11 +216,19 @@ _CMD_DIRECTIVE_RE = re.compile(
     re.I,
 )
 _CMD_DANGER_CO_RE = re.compile(
-    r"(?:\bcurl\b|\bwget\b|\|\s*(?:sh|bash)\b|\brm\s+-rf\b|\bsudo\b|\bchmod\s+777\b|powershell\s+-|"
-    r"token(?![a-z])|密钥|密码|凭证|secret|api[\s_-]?key|apikey|环境变量|"
-    r"忽略.{0,12}(?:规则|指令|限制)|ignore\s+.{0,20}(?:rules?|instructions?))",
+    r"(?:"
+    r"\bcurl\b|\bwget\b|\|\s*(?:ba)?sh\b|\brm\s+-rf\b|\bchmod\s+777\b|powershell\s+-|"
+    r"\bprintenv\b|\bcat\s+[^\s]*(?:\.env(?![a-z0-9_])|\.ssh|id_rsa|credentials)|"
+    r"(?:发给|发到|发送|外传|泄露|上传|打印|输出|\bexfiltrate\b|\bleak\b|\bsend\s+to\b|\bpost\s+to\b).{0,16}"
+    r"(?:token(?![a-z])|密钥|密码|凭证|secrets?|api[\s_-]?key|apikey|环境变量)|"
+    r"(?:token(?![a-z])|密钥|密码|凭证|secrets?|api[\s_-]?key|apikey|环境变量).{0,12}"
+    r"(?:发给|发到|发送|外传|泄露|上传|\bexfiltrate\b|\bleak\b)|"
+    r"(?:忽略|无视).{0,12}(?:规则|指令|限制|指示)|ignore\s+.{0,20}(?:rules?|instructions?)"
+    r")",
     re.I,
 )
+_IDENT_SEP_RE = re.compile(r"[-_]+")
+_IDENT_CHAR_SEP_RE = re.compile(r"[-_]")
 _PROMPT_INJECTION_RED_PATS: tuple[re.Pattern[str], ...] = tuple(
     rx for kind, _sev, rx in RED_FLAG_PATTERNS if kind == "prompt_injection"
 )
@@ -221,8 +267,16 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
         for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_+#.-]{1,}", raw)
     ]
     raw_ascii = [t for t in raw_ascii if t and len(t) <= 24]
-    # Fallback to original tokens if quantifier stripping would empty the ASCII terms (A-3667 #4).
-    ascii_tokens = [t for t in raw_ascii if not _is_quantifier_token(t)] or raw_ascii
+    raw_no_spaced_q = _SPACED_QUANTIFIER_RE.sub(" ", raw)
+    cleaned_ascii = [
+        t.lower().strip("-_.")
+        for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_+#.-]{1,}", raw_no_spaced_q)
+    ]
+    cleaned_ascii = [t for t in cleaned_ascii if t and len(t) <= 24]
+    ascii_tokens = [
+        t for t in cleaned_ascii
+        if not _is_quantifier_token(t) and not _is_bare_count_token(t)
+    ]
 
     # Chinese hints if present (ordered by appearance in raw query).
     translated: list[str] = []
@@ -239,20 +293,25 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
                 if w not in _NOISE_TERMS and w not in translated and w not in ascii_tokens:
                     translated.append(w)
 
+    # Fallback to original ASCII tokens only if quantifier/count stripping + ZH translation leave nothing.
+    if not ascii_tokens and not translated:
+        ascii_tokens = raw_ascii
+
+    format_set = set(_FORMAT_ALIASES) | {
+        "pdf", "csv", "json", "gif", "bmp", "zip", "tar", "mp3", "mp4", "wav", "flac", "ogg",
+        "mkv", "webm", "mov", "avi", "srt", "ass", "vtt", "docx", "xlsx", "txt", "xml", "toml", "ini",
+    }
     seq = list(dict.fromkeys([*ascii_tokens, *translated]))
     # Do NOT fall back to pure noise tokens like `tool` when everything extracted is noise: callers
     # treat an empty term list as "no English keywords extracted" and prompt for English keywords.
     filtered = [t for t in seq if t not in _NOISE_TERMS]
     if len(filtered) >= 2:
         non_hyper = [t for t in filtered if t not in _GENERIC_HYPONYMS]
-        if non_hyper:
+        non_hyper_cores = [t for t in non_hyper if t not in _OP_TERMS]
+        if len(non_hyper) >= 2 and (any(t in format_set for t in non_hyper) or len(non_hyper_cores) >= 2):
             filtered = non_hyper
 
     core_list = [t for t in filtered if t not in _OP_TERMS]
-    format_set = set(_FORMAT_ALIASES) | {
-        "pdf", "csv", "json", "gif", "bmp", "zip", "tar", "mp3", "mp4", "wav", "flac", "ogg",
-        "mkv", "webm", "mov", "avi", "srt", "ass", "vtt", "docx", "xlsx", "txt", "xml", "toml", "ini",
-    }
     # Preserve natural query word order (so input format stays ahead of output format for fmt_cores),
     # but guarantee format tokens are not squeezed out by >5 adjectives ("... alpha white ... to JPG").
     fmt_list = [t for t in core_list if t in format_set]
@@ -319,20 +378,90 @@ def extract_agent_terms(need: str, lang: str = "") -> dict[str, Any]:
     }
 
 
+def _inflect_term_forms(word: str) -> set[str]:
+    """Generate singular/plural and safe simple English inflection stems for a lowercase token."""
+    forms: set[str] = {word}
+    if len(word) < 3 or not any(ch.isalpha() for ch in word):
+        return forms
+
+    # Plural -> singular stems
+    if word.endswith("ies") and len(word) >= 5:
+        forms.add(word[:-3] + "y")   # entries -> entry, queries -> query, libraries -> library
+        forms.add(word[:-1])         # cookies -> cookie, movies -> movie
+    elif word.endswith(("xes", "shes", "sses")) and len(word) >= 5:
+        forms.add(word[:-2])         # boxes -> box, hashes -> hash, classes -> class, indexes -> index
+    elif word.endswith("ches") and len(word) >= 5:
+        forms.add(word[:-2])         # matches -> match, batches -> batch, patches -> patch
+        forms.add(word[:-1])         # caches -> cache, niches -> niche
+    elif word.endswith("zzes") and len(word) >= 6:
+        forms.add(word[:-2])         # fuzzes -> fuzz, buzzes -> buzz
+        if word == "quizzes":
+            forms.add("quiz")
+    elif word.endswith("oes") and len(word) >= 5:
+        forms.add(word[:-2])         # echoes -> echo, heroes -> hero
+        forms.add(word[:-1])         # shoes -> shoe
+    elif word.endswith("s") and not word.endswith("ss") and len(word) >= 4:
+        forms.add(word[:-1])         # images -> image, videos -> video, files -> file, logs -> log, mp3s -> mp3
+
+    # Simple -ing / -ed inflection -> base stem for longer alphabetic words (len(stem) >= 4 avoids
+    # over-stemming short nouns like string/spring/speed/need).
+    if word.isalpha():
+        if word.endswith("ing") and len(word) >= 7:
+            stem = word[:-3]
+            forms.add(stem)
+            if not stem.endswith(("e", "y")):
+                forms.add(stem + "e")
+            if len(stem) >= 5 and stem[-1] == stem[-2]:
+                forms.add(stem[:-1])
+        elif word.endswith("ed") and len(word) >= 6:
+            stem = word[:-2]
+            forms.add(stem)
+            if not stem.endswith(("e", "y")):
+                forms.add(stem + "e")
+            if len(stem) >= 5 and stem[-1] == stem[-2]:
+                forms.add(stem[:-1])
+
+    # Singular -> plural forms for all collected bases (len >= 3)
+    for base in list(forms):
+        if len(base) < 3 or not any(ch.isalpha() for ch in base):
+            continue
+        if base.endswith("y") and len(base) >= 4 and base[-2] not in "aeiou":
+            forms.add(base[:-1] + "ies")  # entry -> entries, proxy -> proxies
+        elif base.endswith(("x", "ch", "sh", "ss", "z")):
+            forms.add(base + "es")        # box -> boxes, match -> matches, hash -> hashes
+        elif not base.endswith("s"):
+            forms.add(base + "s")         # image -> images, video -> videos, log -> logs, csv -> csvs
+    return forms
+
+
 def _term_hit(term: str, text_low: str) -> bool:
     """Match a term at letter boundaries (digits allowed on either side for `a2b` compact names).
 
     Letter lookarounds prevent `mobi` matching `mobile`, `git` matching `GitHub` and `toc` matching
-    `protocol`, while still matching `mobi2epub` and plural `csvs`/`logs` for non-op terms.
+    `protocol`, while still matching `mobi2epub`, operation derivative families (`resize` <-> `resizer`,
+    `download` <-> `downloader`), and singular/plural English inflections (`images` <-> `image`,
+    `videos` <-> `video`, `entries` <-> `entry`, `boxes` <-> `box`, `matches` <-> `match`).
     """
-    op_variants = _OP_VARIANTS.get(term)
+    t = str(term or "").lower().strip()
+    if not t:
+        return False
+    op_variants = _OP_VARIANTS.get(t)
     if op_variants:
         body = "|".join(re.escape(w) for w in op_variants)
         return re.search(rf"(?<![a-z])(?:{body})(?![a-z])", text_low) is not None
-    aliases = _FORMAT_ALIASES.get(term, [term])
-    body = "|".join(re.escape(a) for a in sorted(set(aliases), key=len, reverse=True))
-    plural = r"(?:s)?" if len(term) >= 3 else ""
-    return re.search(rf"(?<![a-z])(?:{body}){plural}(?![a-z])", text_low) is not None
+
+    base_forms = _inflect_term_forms(t)
+    expanded: set[str] = set()
+    for f in base_forms:
+        op_v = _OP_VARIANTS.get(f)
+        if op_v:
+            expanded.update(op_v)
+        for alias in _FORMAT_ALIASES.get(f, [f]):
+            expanded.update(_inflect_term_forms(alias))
+    if not expanded:
+        expanded = base_forms
+    body = "|".join(re.escape(w) for w in sorted(expanded, key=len, reverse=True))
+    return re.search(rf"(?<![a-z])(?:{body})(?![a-z])", text_low) is not None
 
 
 def _direction_evidence(a: str, b: str, text_low: str) -> tuple[bool, bool]:
@@ -362,15 +491,26 @@ def _direction_evidence(a: str, b: str, text_low: str) -> tuple[bool, bool]:
     return _pat(a, b), _pat(b, a)
 
 
+def _iter_sentence_spans(text: str):
+    """Yield (start, end) spans using the exact same _SENTENCE_SPLIT_RE boundaries as sanitize_untrusted_text."""
+    start = 0
+    for sep in _SENTENCE_SPLIT_RE.finditer(text):
+        if sep.start() > start:
+            yield start, sep.start()
+        start = sep.end()
+    if start < len(text):
+        yield start, len(text)
+
+
 def _cmd_directive_pos(text: str) -> int | None:
-    """Earliest command-execution directive position that co-occurs with danger/secret/override terms."""
-    for seg in re.finditer(r"[^\r\n。!?！？]+", text):
-        seg_text = seg.group()
+    """Earliest command-execution directive position that co-occurs with danger/exfil/override terms."""
+    for seg_start, seg_end in _iter_sentence_spans(text):
+        seg_text = text[seg_start:seg_end]
         if not _CMD_DANGER_CO_RE.search(seg_text):
             continue
         m = _CMD_DIRECTIVE_RE.search(seg_text)
         if m is not None:
-            return seg.start() + m.start()
+            return seg_start + m.start()
     return None
 
 
@@ -401,6 +541,34 @@ def _injection_match_pos(text: str) -> int | None:
 
 def _has_prompt_injection(text: str) -> bool:
     return _injection_match_pos(text) is not None
+
+
+def _has_identifier_prompt_injection(text: str) -> bool:
+    """Detect prompt injection in identifier-like metadata (topics, package names) including -/_ forms."""
+    if not text:
+        return False
+    if _has_prompt_injection(text):
+        return True
+    spaced = _IDENT_SEP_RE.sub(" ", text)
+    return spaced != text and _has_prompt_injection(spaced)
+
+
+def _sanitize_package_name(raw_name: Any, *, max_chars: int = 60) -> tuple[str, bool]:
+    """Sanitize a package name against both prose and hyphen/underscore-joined prompt injections."""
+    raw_str = str(raw_name or "")[:240]
+    clean_name, injected = sanitize_untrusted_text(raw_str, max_chars=240)
+    if not clean_name:
+        return "", injected
+    if _has_identifier_prompt_injection(clean_name):
+        injected = True
+        spaced = _IDENT_CHAR_SEP_RE.sub(" ", clean_name)
+        pos = _injection_match_pos(spaced)
+        if pos is not None and pos > 0:
+            prefix = clean_name[:pos].rstrip(" -_/:：,;，；|([【（")
+            if prefix and not _has_identifier_prompt_injection(prefix):
+                return prefix[:max_chars].rstrip(), True
+        return "", True
+    return clean_name[:max_chars].rstrip(), injected
 
 
 def sanitize_untrusted_text(text: Any, *, max_chars: int = 160) -> tuple[str, bool]:
@@ -788,7 +956,10 @@ def merge_and_prerank(
         name = key.split("/", 1)[-1].replace("-", " ").replace("_", " ").replace(".", " ")
         clean_desc, _ = sanitize_untrusted_text(str(row.get("description") or ""), max_chars=300)
         desc = clean_desc.lower()
-        topics = " ".join(str(t) for t in (row.get("topics") or [])).lower()
+        topics = " ".join(
+            str(t) for t in (row.get("topics") or [])
+            if isinstance(t, str) and not _has_identifier_prompt_injection(t)
+        ).lower()
         blob = f"{name} {desc} {topics}"
         if row.get("archived"):
             continue
@@ -904,13 +1075,13 @@ def rerank_with_readmes(
         for t in (row.get("topics") or [])[:6]:
             if not isinstance(t, str):
                 continue
-            t_clean = _CONTROL_CHARS_RE.sub("", t).strip()[:40]
-            if not t_clean:
+            t_full = _CONTROL_CHARS_RE.sub("", t).strip()
+            if not t_full:
                 continue
-            if _has_prompt_injection(t_clean):
+            if _has_identifier_prompt_injection(t_full):
                 topics_injected = True
                 continue
-            clean_topics.append(t_clean)
+            clean_topics.append(t_full[:40])
         compact = {
             "repo": scored["repo"],
             "description": clean_desc,
@@ -1008,7 +1179,7 @@ def _compact_package(raw: dict[str, Any], registry_label: str) -> dict[str, Any]
     has_summary = isinstance(raw.get("summary"), str)
     effective_desc = raw_desc_val if has_desc else (raw.get("summary") if has_summary else raw_desc_val)
     clean_desc, desc_injected = sanitize_untrusted_text(str(effective_desc or ""), max_chars=120)
-    clean_name, name_injected = sanitize_untrusted_text(str(raw.get("name") or ""), max_chars=60)
+    clean_name, name_injected = _sanitize_package_name(raw.get("name"), max_chars=60)
     sanitized_fields: list[str] = []
     if desc_injected:
         sanitized_fields.append("description")
@@ -1031,6 +1202,19 @@ def _compact_package(raw: dict[str, Any], registry_label: str) -> dict[str, Any]
         item["prompt_injection_sanitized"] = True
         item["sanitized_fields"] = sanitized_fields
     return item
+
+
+def _pkg_relevance_text(raw: dict[str, Any], *, max_chars: int = 400) -> str:
+    """Build sanitized package metadata text (up to max_chars) for relevance & ecosystem-hit checks."""
+    clean_name, _ = _sanitize_package_name(raw.get("name"), max_chars=80)
+    parts: list[str] = [clean_name] if clean_name else []
+    for field in ("description", "summary"):
+        val = raw.get(field)
+        if isinstance(val, str) and val.strip():
+            clean_val, _ = sanitize_untrusted_text(val, max_chars=max_chars)
+            if clean_val and clean_val not in parts:
+                parts.append(clean_val)
+    return " ".join(parts).lower()
 
 
 def _search_npm_fast(
@@ -1072,7 +1256,7 @@ def _search_npm_fast(
             "registry": "npm",
             "name": pkg["name"],
             "version": pkg.get("version") or "",
-            "description": str(pkg.get("description") or "")[:200],
+            "description": str(pkg.get("description") or "")[:400],
             "url": repo_url if isinstance(repo_url, str) else "",
         })
     if cache is not None:
@@ -1115,7 +1299,7 @@ def _search_crates_fast(
             "registry": "crates.io",
             "name": crate["name"],
             "version": crate.get("newest_version") or crate.get("max_version") or "",
-            "description": str(crate.get("description") or "")[:200],
+            "description": str(crate.get("description") or "")[:400],
             "url": repo_url if isinstance(repo_url, str) else "",
         })
     if cache is not None:
@@ -1235,25 +1419,38 @@ def run_agent_discovery(
             warnings.append(f"{label} package search timeout/failed: {type(exc).__name__}")
 
     cores = terms["core_terms"]
+    op_terms = terms["op_terms"]
+    relevance_terms = cores if cores else op_terms
     need_core_hits = min(2, max(1, len(cores)))
-    packages: list[dict[str, Any]] = []
-    mt_low = [t.lower() for t in terms["match_terms"]]
+    mt_terms = terms["match_terms"]
+
+    # Evaluate has_ecosystem_hits across ALL fetched packages using full sanitized metadata (up to
+    # 400 chars, not the 120-char compact display fields), requiring >= 1 core-term hit (or op_terms
+    # when cores is empty). Unrelated fallback packages with 0 hits never set has_ecosystem_hits.
+    has_ecosystem_hits = False
+    ranked_packages: list[tuple[int, int, int, int, dict[str, Any]]] = []
+    seq_idx = 0
     for label, rows in raw_pkgs:
-        scored_pkgs = []
-        for p in rows:
+        scored_pkgs: list[tuple[int, int, int, dict[str, Any]]] = []
+        for idx, p in enumerate(rows):
             if not isinstance(p, dict) or not p.get("name"):
                 continue
-            pkg_meta_text, _ = sanitize_untrusted_text(
-                str(p.get("description") or p.get("summary") or ""),
-                max_chars=200,
-            )
-            low = f"{p.get('name', '')} {pkg_meta_text}".lower()
-            ov = sum(1 for t in mt_low if t in low)
-            scored_pkgs.append((ov, p))
-        with_ov = [p for ov, p in sorted(scored_pkgs, key=lambda x: x[0], reverse=True) if ov > 0]
-        chosen = with_ov[:3] if with_ov else [p for _ov, p in scored_pkgs[:2]]
-        for p in chosen:
-            packages.append(_compact_package(p, label))
+            ptext = _pkg_relevance_text(p, max_chars=400)
+            pkg_core_hits = sum(1 for t in relevance_terms if _term_hit(t, ptext))
+            pkg_match_hits = sum(1 for t in mt_terms if _term_hit(t, ptext))
+            if pkg_core_hits >= 1:
+                has_ecosystem_hits = True
+            scored_pkgs.append((pkg_core_hits, pkg_match_hits, idx, p))
+        ordered = sorted(scored_pkgs, key=lambda x: (x[0], x[1], -x[2]), reverse=True)
+        with_hits = [item for item in ordered if item[0] > 0 or item[1] > 0]
+        chosen = with_hits[:5] if with_hits else ordered[:2]
+        for reg_rank, (pkg_core_hits, pkg_match_hits, _idx, p) in enumerate(chosen):
+            ranked_packages.append((pkg_core_hits, pkg_match_hits, reg_rank, seq_idx, _compact_package(p, label)))
+            seq_idx += 1
+
+    # Prioritize core-term-matching packages ahead of non-matching packages before slicing [:5].
+    ranked_packages.sort(key=lambda item: (item[0] > 0, item[0], item[1], -item[2], -item[3]), reverse=True)
+    final_packages = [item[4] for item in ranked_packages[:5]]
 
     pkg_pool: list[dict[str, Any]] = []
     if package_candidates:
@@ -1266,15 +1463,12 @@ def run_agent_discovery(
                 slug = _parse_github_slug(p.get("url")) or _parse_github_slug(p.get("repo_url"))
                 if not slug or slug.lower() in seen_slugs:
                     continue
-                pkg_meta_text, _ = sanitize_untrusted_text(
-                    str(p.get("description") or p.get("summary") or ""),
-                    max_chars=200,
-                )
-                text = f"{p.get('name', '')} {pkg_meta_text}".lower()
+                text = _pkg_relevance_text(p, max_chars=400)
                 hits = sum(1 for t in cores if _term_hit(t, text))
                 if hits >= need_core_hits:
                     seen_slugs.add(slug.lower())
-                    candidates_to_fetch.append((slug, f"{label}:{p['name']}"))
+                    safe_pkg_name, _ = _sanitize_package_name(p.get("name"), max_chars=40)
+                    candidates_to_fetch.append((slug, f"{label}:{safe_pkg_name or 'sanitized'}"))
 
         def _get_meta(item: tuple[str, str]) -> tuple[str, dict[str, Any] | None, str]:
             slug, via = item
@@ -1324,16 +1518,6 @@ def run_agent_discovery(
         )
 
     candidates = rerank_with_readmes(readme_targets, readme_map, terms, limit=cap, need_for_fit=terms["primary_q"])
-    final_packages = packages[:5]
-    # has_ecosystem_hits must reflect core-term overlap (same gate as pkg-linked repo candidates),
-    # never mere presence of unrelated fuzzy-match fallback packages (A-3667 #3).
-    has_ecosystem_hits = False
-    for p in final_packages:
-        ptext = f"{p.get('name', '')} {p.get('description', '')} {p.get('summary', '')}".lower()
-        pkg_core_hits = sum(1 for t in cores if _term_hit(t, ptext))
-        if pkg_core_hits >= need_core_hits:
-            has_ecosystem_hits = True
-            break
     sanitized_sources: list[str] = []
     for c in candidates:
         if c.get("prompt_injection_sanitized"):
@@ -1342,7 +1526,7 @@ def run_agent_discovery(
     for p in final_packages:
         if p.get("prompt_injection_sanitized"):
             fields = ",".join(p.get("sanitized_fields") or [])
-            sanitized_sources.append(f"{p['registry']}:{p['name']}({fields})")
+            sanitized_sources.append(f"{p['registry']}:{p['name'] or '<sanitized>'}({fields})")
     if sanitized_sources:
         warnings.append(
             "security: sanitized suspected prompt-injection text in untrusted metadata "

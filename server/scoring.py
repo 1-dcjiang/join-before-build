@@ -743,7 +743,7 @@ def export_verdict_markdown(record: dict[str, Any]) -> str:
     na_text = _sanitize_md_text(na.get("text") or "")
 
     lines = [
-        f"# Reuse-Before-Build Verdict: {verdict}",
+        f"# Join-Before-Build Verdict: {verdict}",
         "",
         f"- **Need**: {need}",
         f"- **Generated at**: {generated_at}",
