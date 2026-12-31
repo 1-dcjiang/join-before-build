@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 INVARIANTS_BEGIN = "RBB:INVARIANTS:BEGIN"
 INVARIANTS_END = "RBB:INVARIANTS:END"
 SKILL_USER_SCRIPTS = ("repo_scan.py", "verify_localized.py", "prompt_digest.py")
+SKILL_REFERENCE_FILES: frozenset[str] = frozenset(
+    {
+        "contribution-protocol.md",
+        "discovery-playbook.md",
+        "host-adapters.md",
+        "integration-seam.md",
+        "repo-triage.md",
+        "worked-examples.md",
+        "zh-guide.md",
+    }
+)
 _BLOCK_SCALAR_RE = re.compile(r"^([>|])(?:[0-9]*[+-]?|[+-]?[0-9]*)(?:\s+#.*)?$")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
@@ -258,14 +269,19 @@ def load_canonical(root: Path | None = None) -> CanonicalSources:
     zh_inner = extract_invariants_inner(zh_guide_md)
     zh_sha = block_hash(zh_inner)
 
-    ref_files = sorted(
-        (
-            p
-            for p in (base / "references").glob("*.md")
-            if p.is_file() and p.name.endswith(".md")
-        ),
-        key=lambda p: p.name,
-    )
+    refs_dir = base / "references"
+    ref_files: list[Path] = []
+    missing_refs: list[str] = []
+    for name in sorted(SKILL_REFERENCE_FILES):
+        ref_path = refs_dir / name
+        if not ref_path.is_file():
+            missing_refs.append(name)
+        else:
+            ref_files.append(ref_path)
+    if missing_refs:
+        missing_list = ", ".join(missing_refs)
+        msg = f"Missing expected canonical reference file(s) in {refs_dir}: {missing_list}"
+        raise FileNotFoundError(msg)
     references = {
         p.name: normalize_lf(p.read_text(encoding="utf-8"))
         for p in ref_files

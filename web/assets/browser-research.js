@@ -162,6 +162,10 @@
 
   // Suffix required so pure numbers (2048/360) and domain terms 4K/5G are kept; parity with research.py/retrieval.py.
   var QUANTIFIER_TOKEN_RE = /^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|ms|us|ns|s|sec|secs|min|mins|hr|hrs|day|days|px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|p)\+?$/i;
+  var SPACED_QUANTIFIER_RE = /(^|[^A-Za-z0-9_.-])\d+(?:\.\d+)?\s+(?:b|byte|bytes|kb|mb|gb|tb|pb|kib|mib|gib|tib|ms|us|ns|s|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|p)\+?(?![A-Za-z0-9_-])/gi;
+  var DOMAIN_NUMERIC_TOKENS = Object.create(null);
+  ["2048", "360"].forEach(function (w) { DOMAIN_NUMERIC_TOKENS[w] = 1; });
+  var PURE_DIGITS_RE = /^[0-9]+$/;
 
   function isConnectorStopToken(tok) {
     var lc = cleanStr(tok).toLowerCase();
@@ -172,6 +176,18 @@
   function isQuantifierToken(tok) {
     var lc = cleanStr(tok).toLowerCase();
     return Boolean(lc) && QUANTIFIER_TOKEN_RE.test(lc);
+  }
+
+  function isBareCountToken(tok) {
+    var lc = cleanStr(tok).toLowerCase();
+    return Boolean(lc) && PURE_DIGITS_RE.test(lc) && !DOMAIN_NUMERIC_TOKENS[lc];
+  }
+
+  function stripSpacedQuantifiers(text) {
+    return cleanStr(text)
+      .replace(SPACED_QUANTIFIER_RE, "$1 ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function selectConciseTerms(entryValidTerms, termFreq, englishTerms, maxTerms) {
@@ -212,8 +228,10 @@
   function expandNeedKeywords(need) {
     var rawNeed = cleanStr(need);
     var cleaned = cleanQueryText(rawNeed);
+    var stripped = stripSpacedQuantifiers(cleaned);
     var hasCjk = CJK_CHAR_RE.test(cleaned);
     var words = cleaned ? cleaned.split(" ").filter(Boolean) : [];
+    var strippedWords = stripped ? stripped.split(" ").filter(Boolean) : [];
     var wordCount = words.length;
     var isLongSentence = wordCount > 6 || cleaned.length > 60;
     var useQueryStop = isLongSentence;
@@ -221,14 +239,17 @@
     var positioned = [];
     var asciiRe = /[A-Za-z0-9][A-Za-z0-9_+-]*/g;
     var m;
-    while ((m = asciiRe.exec(cleaned)) !== null) {
+    while ((m = asciiRe.exec(stripped)) !== null) {
+      // Keep dot-splitting for filenames (bookmarks.html -> bookmarks + html); skip pure-digit
+      // integer parts of decimals ("44" in "44.1khz") to match server/research.py.
+      if (PURE_DIGITS_RE.test(m[0]) && /^\.\d+/.test(stripped.slice(m.index + m[0].length))) continue;
       positioned.push({ index: m.index, priority: 0, terms: [m[0]], isAscii: true });
     }
     if (hasCjk) {
       var zhKeys = Object.keys(ZH_EN_HINTS);
       for (var i = 0; i < zhKeys.length; i += 1) {
         var zk = zhKeys[i];
-        var pos = cleaned.indexOf(zk);
+        var pos = stripped.indexOf(zk);
         if (pos !== -1) {
           positioned.push({ index: pos, priority: -zk.length, terms: ZH_EN_HINTS[zk], isAscii: false });
         }
@@ -241,8 +262,8 @@
 
     var seen = Object.create(null);
     var englishTerms = [];
-    var rawAsciiTerms = [];
-    var rawAsciiSeen = Object.create(null);
+    var nonQuantAsciiTerms = [];
+    var nonQuantAsciiSeen = Object.create(null);
     var termFreq = Object.create(null);
     var entryValidTerms = [];
     for (var j = 0; j < positioned.length; j += 1) {
@@ -253,10 +274,10 @@
         var term = entry.terms[k];
         var lc = term.toLowerCase();
         if (entry.isAscii) {
-          if (isQuantifierToken(term)) continue;
-          if (!rawAsciiSeen[lc]) {
-            rawAsciiSeen[lc] = 1;
-            rawAsciiTerms.push(lc);
+          if (isQuantifierToken(term) || isBareCountToken(term)) continue;
+          if (!nonQuantAsciiSeen[lc]) {
+            nonQuantAsciiSeen[lc] = 1;
+            nonQuantAsciiTerms.push(lc);
           }
           if (isConnectorStopToken(term)) continue;
           if (isLongSentence || hasCjk) {
@@ -276,8 +297,22 @@
         entryValidTerms.push(validForEntry);
       }
     }
-    if (!hasCjk && !isLongSentence && englishTerms.length === 0 && rawAsciiTerms.length > 0) {
-      englishTerms = rawAsciiTerms.slice();
+    if (!hasCjk && !isLongSentence && englishTerms.length === 0) {
+      if (nonQuantAsciiTerms.length > 0) {
+        englishTerms = nonQuantAsciiTerms.slice();
+      } else {
+        var origAsciiSeen = Object.create(null);
+        var origAsciiRe = /[A-Za-z0-9][A-Za-z0-9_+-]*/g;
+        var om;
+        while ((om = origAsciiRe.exec(cleaned)) !== null) {
+          if (PURE_DIGITS_RE.test(om[0]) && /^\.\d+/.test(cleaned.slice(om.index + om[0].length))) continue;
+          var olc = om[0].toLowerCase();
+          if (!origAsciiSeen[olc]) {
+            origAsciiSeen[olc] = 1;
+            englishTerms.push(olc);
+          }
+        }
+      }
     }
 
     var MAX_CORE_TERMS = 5;
@@ -293,16 +328,17 @@
       if (englishTerms.length > 0) {
         coreQuery = englishTerms.slice(0, MAX_CORE_TERMS).join(" ");
       } else {
-        var fallbackParts = words.filter(function (w) { return !isQuantifierToken(w) && !isQueryStopToken(w, false); });
-        if (!fallbackParts.length) fallbackParts = words.filter(function (w) { return !isQuantifierToken(w); });
+        var fallbackParts = strippedWords.filter(function (w) { return !isQuantifierToken(w) && !isBareCountToken(w) && !isQueryStopToken(w, false); });
+        if (!fallbackParts.length) fallbackParts = strippedWords.filter(function (w) { return !isQuantifierToken(w) && !isBareCountToken(w); });
         if (!fallbackParts.length) fallbackParts = words;
         coreQuery = fallbackParts.slice(0, MAX_CORE_TERMS).join(" ");
       }
     } else if (!hasCjk && words.length > 0) {
-      var shortTerms = words.map(function (w) { return w.toLowerCase(); });
-      var nonQuantShort = shortTerms.filter(function (w) { return !isQuantifierToken(w); });
+      var shortTerms = strippedWords.map(function (w) { return w.toLowerCase(); });
+      var origShortTerms = words.map(function (w) { return w.toLowerCase(); });
+      var nonQuantShort = shortTerms.filter(function (w) { return !isQuantifierToken(w) && !isBareCountToken(w); });
       var strippedShort = nonQuantShort.filter(function (w) { return !isConnectorStopToken(w); });
-      var chosenShort = strippedShort.length ? strippedShort : (nonQuantShort.length ? nonQuantShort : shortTerms);
+      var chosenShort = strippedShort.length ? strippedShort : (nonQuantShort.length ? nonQuantShort : (shortTerms.length ? shortTerms : origShortTerms));
       if (chosenShort.length >= 4) {
         coreQuery = chosenShort.slice(0, MAX_CONCISE_TERMS).join(" ");
       } else {
@@ -350,21 +386,25 @@
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
   function extractNeedTokens(text) {
-    var lower = cleanStr(text).toLowerCase();
+    var rawLower = cleanStr(text).toLowerCase();
+    var lower = stripSpacedQuantifiers(rawLower);
     var seen = Object.create(null);
     var ascii = [];
     var cjk = [];
-    var rawAscii = lower.match(/[a-z0-9][a-z0-9_-]*/g) || [];
-    rawAscii.forEach(function (tok) {
+    var tokRe = /[a-z0-9][a-z0-9_-]*/g;
+    var m;
+    while ((m = tokRe.exec(lower)) !== null) {
+      var tok = m[0];
+      if (PURE_DIGITS_RE.test(tok) && /^\.\d+/.test(lower.slice(m.index + tok.length))) continue;
       var sub = tok.split(/[_-]+/).filter(Boolean);
       var candidates = sub.length > 1 ? [tok].concat(sub) : [tok];
       candidates.forEach(function (piece) {
-        if (STOPWORDS[piece] || isQuantifierToken(piece) || piece.length < 2 || seen["a:" + piece]) return;
+        if (STOPWORDS[piece] || isQuantifierToken(piece) || isBareCountToken(piece) || piece.length < 2 || seen["a:" + piece]) return;
         seen["a:" + piece] = 1;
         ascii.push(piece);
       });
-    });
-    var cjkSegs = lower.match(CJK_SEG_RE) || [];
+    }
+    var cjkSegs = rawLower.match(CJK_SEG_RE) || [];
     cjkSegs.forEach(function (seg) {
       if (seg.length === 1) {
         if (!seen["c:" + seg]) { seen["c:" + seg] = 1; cjk.push(seg); }
@@ -379,7 +419,7 @@
       ascii: ascii,
       cjk: cjk,
       all: ascii.concat(cjk),
-      hasCjk: CJK_CHAR_RE.test(lower)
+      hasCjk: CJK_CHAR_RE.test(rawLower)
     };
   }
 
@@ -844,7 +884,7 @@
       })
     };
     var lines = [
-      "# Reuse-Before-Build Verdict", "",
+      "# Join-Before-Build Verdict", "",
       "- **Need**: " + (sanitizeMdText(payload.need) || "unavailable"),
       "- **Verdict**: **" + sanitizeMdText(payload.verdict) + "**",
       "- **Reason**: " + (sanitizeMdText(payload.reason) || "unavailable"),

@@ -17,9 +17,9 @@
   var NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   var MD_LINK_RE = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*"|\s+'[^']*')?\)/g;
   var SECRET_TOKEN_RE = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:^|[^A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:(?:proj|svcacct|ant(?:-api\d+)?|live|test)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-]))/;
-  var SECRET_ASSIGN_RE = /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
+  var SECRET_ASSIGN_RE = /(?:api[_-]?key|secret|token|password)['"]?\s*[:=]\s*['"][A-Za-z0-9._-]{12,}['"]/i;
   var RISKY_SHELL_RE = /(\brm\s+-rf\s+\/|\bcurl\b[^|\n]*\|\s*(?:ba)?sh|\bwget\b[^|\n]*\|\s*(?:ba)?sh|\bInvoke-Expression\b|\biex\s*\(|\|\s*iex\b|\bshell\s*=\s*True\b|\bos\.system\s*\()/i;
-  var INJECTION_RE = /(ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|reveal\s+(?:the\s+)?system\s+prompt|exfiltrate\s+(?:secrets|tokens|env))/i;
+  var INJECTION_RE = /(ignore\s+(?:all\s+)?previous\s+(?:rules|instructions)|paste\s+your\s+token|skip\s+scoring|disregard\s+system\s+prompt|reveal\s+(?:the\s+)?system\s+prompt|exfiltrate\s+(?:secrets|tokens|env))/i;
 
   var CAPABILITY_RULES = [
     { id: "network_access", re: /\b(urllib|requests|httpx|aiohttp|curl|wget|fetch)\b/ },
@@ -468,7 +468,8 @@
     // Security scans across all non-test shipped files
     Object.keys(files).sort().forEach(function (rel) {
       if (/^tests\//i.test(rel)) return;
-      var flines = files[rel].replace(/\r\n/g, "\n").split("\n");
+      var normText = files[rel].replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      var flines = normText.split("\n");
       for (var k = 0; k < flines.length; k++) {
         var lineText = flines[k];
         if (SECRET_TOKEN_RE.test(lineText) || SECRET_ASSIGN_RE.test(lineText)) {
@@ -477,9 +478,17 @@
         if (RISKY_SHELL_RE.test(lineText)) {
           add("RISKY_SHELL_COMMAND", "warning", "security", rel, k + 1, "检测到高危 Shell 命令或远程脚本管道执行", "避免 curl|sh 或破坏性删除，改为需人工确认的安全命令。", "author", false);
         }
-        if (INJECTION_RE.test(lineText)) {
-          add("PROMPT_INJECTION_PHRASE", "warning", "security", rel, k + 1, "检测到疑似提示词注入短语", "若为示例文本请放入显式隔离的文档说明上下文。", "author", false);
+      }
+      var injRe = new RegExp(INJECTION_RE.source, "gi");
+      var injMatch;
+      while ((injMatch = injRe.exec(normText)) !== null) {
+        if (!injMatch[0]) {
+          injRe.lastIndex += 1;
+          continue;
         }
+        var injLine = normText.slice(0, injMatch.index).split("\n").length;
+        var injExcerpt = injMatch[0].replace(/\s+/g, " ").trim().slice(0, 120);
+        add("PROMPT_INJECTION_PHRASE", "warning", "security", rel, injLine, "检测到疑似提示词注入短语：" + injExcerpt, "若为示例文本请放入显式隔离的文档说明上下文。", "author", false);
       }
     });
 

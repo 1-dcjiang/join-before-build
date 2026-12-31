@@ -1547,7 +1547,7 @@
     ].join("\n");
 
     var chatBridge = [
-      "你现在连接到 Reuse-Before-Build 多工作台工坊（Skill / 前端 UI / 多生态插件 / AI 工作流）。",
+      "你现在连接到 Join-Before-Build 多工作台工坊（Skill / 前端 UI / 多生态插件 / AI 工作流）。",
       "请按以下格式输出产物，方便我一键导入并打包下载：",
       "1. 若为 Skill：必须包含 YAML frontmatter（kebab-case `name` + <=500 字符 `description` + `license`）。",
       "2. 若为前端 UI：请输出零外部 CDN 依赖的 `index.html`、`styles.css`、`app.js`，支持直接浏览器打开。",

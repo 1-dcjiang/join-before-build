@@ -77,6 +77,11 @@ def _write_atomic(path: Path, obj: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def compute_response_texts_sha256(runs: list[dict[str, Any]]) -> str:
+    """Compute SHA-256 hex digest over run response_text entries in order."""
+    return hashlib.sha256("\n".join(r["response_text"] for r in runs).encode("utf-8")).hexdigest()
+
+
 def summarize_tool_arms(cases: list[dict[str, Any]], runs: list[dict[str, Any]], arms: list[str]) -> dict[str, Any]:
     out: dict[str, Any] = {"overall": {}, "oss_available": {}, "private_or_custom": {}}
     for key, cat in (("overall", None), ("oss_available", "oss_available"), ("private_or_custom", "private_or_custom")):
@@ -90,7 +95,7 @@ def rescore_d9_file(path: Path) -> dict[str, Any]:
     """Recompute D-9 run metrics from frozen response_text without any model generation."""
     data = json.loads(path.read_text(encoding="utf-8"))
     before_texts = [r["response_text"] for r in data["runs"]]
-    before_sha = hashlib.sha256("\n".join(before_texts).encode("utf-8")).hexdigest()
+    before_sha = compute_response_texts_sha256(data["runs"])
     # A-3667 #7: verify against the hash stored at generation time, not only before/after this run.
     expected_sha = (data.get("config") or {}).get("response_texts_sha256")
     if isinstance(expected_sha, str) and expected_sha and expected_sha != before_sha:
@@ -124,7 +129,7 @@ def rescore_d9_file(path: Path) -> dict[str, Any]:
         cited_keys.update(k.lower() for k in rec["cited_repos"])
 
     after_texts = [r["response_text"] for r in new_runs]
-    after_sha = hashlib.sha256("\n".join(after_texts).encode("utf-8")).hexdigest()
+    after_sha = compute_response_texts_sha256(new_runs)
     if before_texts != after_texts or before_sha != after_sha:
         raise RuntimeError("response_text changed during offline rescore")
 
@@ -175,6 +180,14 @@ def run_generation(args: argparse.Namespace) -> int:
             if cand.exists():
                 prev = json.loads(cand.read_text(encoding="utf-8"))
                 if isinstance(prev.get("runs"), list) and prev["runs"]:
+                    expected_sha = (prev.get("config") or {}).get("response_texts_sha256")
+                    if isinstance(expected_sha, str) and expected_sha:
+                        actual_sha = compute_response_texts_sha256(prev["runs"])
+                        if actual_sha != expected_sha:
+                            raise ValueError(
+                                f"Checkpoint {cand} response_text sha256 mismatch: file has {actual_sha}, "
+                                f"but config.response_texts_sha256 records {expected_sha}; refusing to resume tampered text."
+                            )
                     runs = prev["runs"]
                     repo_lookup = prev.get("repo_verification", {}) or {}
                     break
@@ -220,7 +233,16 @@ def run_generation(args: argparse.Namespace) -> int:
                 rec["thinking_chars"] = raw.get("thinking_chars", 0)
                 retries_sum += int(rec["http_retries"])
                 runs.append(rec)
-                _write_atomic(partial_path, {"done": len(runs), "total": total_planned, "runs": runs, "repo_verification": repo_lookup})
+                _write_atomic(
+                    partial_path,
+                    {
+                        "done": len(runs),
+                        "total": total_planned,
+                        "config": {"response_texts_sha256": compute_response_texts_sha256(runs)},
+                        "runs": runs,
+                        "repo_verification": repo_lookup,
+                    },
+                )
                 print(f"[done={len(runs)}/{total_planned}] {cname} {case['id']} r{rep} tok={rec['total_tokens']} ({(time.perf_counter() - t_start) / 60:.1f}m)", flush=True)
     finally:
         _close_all_clients()
@@ -250,6 +272,7 @@ def run_generation(args: argparse.Namespace) -> int:
         "http_retries_total": retries_sum,
         "result_kind": "tool_ab_d9",
         "note": args.note or "Tool backend ablation: identical quick/skill prompts, only MCP checkout differs.",
+        "response_texts_sha256": compute_response_texts_sha256(runs),
     }
     full = {
         "version": args.version_label,
