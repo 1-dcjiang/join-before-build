@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.21 — 2026-12-31
+
+合并 PR #100 的四项零模型成本检索/编译器/安全/回退与文档加固，并统一升级发布元数据至 1.3.21（规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.21）。
+
+- **检索查询词去量词噪音（`server/research.py`、`server/retrieval.py`、`web/assets/browser-research.js`）**：过滤大小/速率/时间/像素等量词 token（如 `50MB`、`10GB`、`500ms`、`1080p`、`60fps`、`30days`），避免在需求里加入体量参数后检索跑偏；同时保留技术词（`utf8`、`crc16`、`mp4`、`h264`、`sqlite3`、`3d`、`7z`、`oauth2` 等），并补充 Python + Node.js 对等回归测试。
+- **编译器 B/C/D 类规则与正典对齐（`compiler/renderers/_common.py`、`web/assets/hosts.js`）**：补齐复审 A3646 问题 8——将 `fit` 门槛、`Reused: none fit`、2–4 个英文技术词检索与自动同义词重试、以及快速路径三行摘要下方直接给完整可运行代码等规则同步进全部 B/C/D 渲染器；全部 54 个宿主仍在严格字符预算内零溢出、零降级，`verify_localized.py --compact` 达 57/57 通过。
+- **检索结果提示词注入防护（`server/retrieval.py`）**：将中/英文提示词注入过滤与不可信数据提示扩展至仓库 `description` 与包库 `summary`，不再仅过滤 `README` 内容，并补齐中英注入回归测试。
+- **评测脚本无 `gh` 优雅回退与文档/CI 同步（`scripts/ab_eval.py`、`README.md`、`references/host-adapters.md`、`.github/workflows/ci.yml`）**：`gh_verify_repo` 与 `_gh_api_search` 捕获 `FileNotFoundError`/`OSError`（及超时）后优雅回退；补充 D-8 离线偏题波动说明（0–3 → 9–22）与最新测试数（391 tests），修正 `host-adapters.md` 过时字数（488 → 217 字符），CI `pytest` 启用 `-rs` 显示跳过原因。
+- 校验：本地完整编译校验、`full_verify.py --no-tests`、`ab_eval.py --inject-docs --check-docs`、双平台 CI 与 391 项单元测试全部通过。本版 PR 未额外触发模型 API 生成。
+
 ## 1.3.20 — 2026-12-30
 
 补齐仓库介绍与页面的试用反馈指引，消除「下完 verdict.md 不知道发给谁」「Token 不填是不是不行」「在线版全是 Unverified 是不是坏了」三个门槛（规则不变块哈希与关键章节未动，`SKILL.md` 仅版本号升至 1.3.20）。
