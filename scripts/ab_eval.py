@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.20"
+__version__ = "1.3.21"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
