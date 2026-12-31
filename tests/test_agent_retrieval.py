@@ -403,12 +403,27 @@ class TestQuantifierStrippingAndPromptInjectionHardening(unittest.TestCase):
         for qtok in (
             "50MB", "10GB", "100KB", "2TB", "1PB", "64KiB", "512MiB", "1GiB", "2TiB",
             "500ms", "100us", "50ns", "30s", "10sec", "30secs", "5min", "10mins",
-            "2hr", "24hrs", "1080p", "4k", "100px", "12pt", "16dp", "300dpi", "72ppi",
+            "2hr", "24hrs", "1080p", "30days", "14days", "100px", "12pt", "16dp", "300dpi", "72ppi",
             "60hz", "44.1khz", "100mhz", "2.4ghz", "60fps", "128bps", "320kbps",
-            "100mbps", "10gbps", "1.5GB", "500", "50MB+",
+            "100mbps", "10gbps", "1.5GB", "50MB+",
         ):
             with self.subTest(quantifier=qtok):
                 self.assertTrue(_is_quantifier_token(qtok.lower()))
+
+        # A-3667 #4: pure numbers and 4K/5G domain tokens must NOT be stripped as quantifiers.
+        for keep_tok in ("4k", "5g", "2048", "360", "500", "2d", "3d"):
+            with self.subTest(preserved_quantifier_like=keep_tok):
+                self.assertFalse(_is_quantifier_token(keep_tok))
+        self.assertIn("2048", extract_agent_terms("2048 game")["core_terms"])
+        self.assertIn("4k", extract_agent_terms("4K video upscaler")["core_terms"])
+        self.assertIn("5g", extract_agent_terms("5G monitor")["core_terms"])
+        self.assertIn("360", extract_agent_terms("360 viewer")["core_terms"])
+        zh_2048 = extract_agent_terms("写一个 2048 小游戏")
+        self.assertTrue(zh_2048["primary_q"])
+        self.assertIn("2048", zh_2048["primary_q"])
+        # All-quantifier input falls back to original tokens instead of going empty.
+        only_q = extract_agent_terms("50MB 10GB")
+        self.assertIn("50mb", only_q["primary_q"].split())
 
         tech_tokens = [
             "utf8", "crc16", "crc32", "sha256", "base64", "mp3", "mp4",

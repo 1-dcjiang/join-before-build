@@ -160,7 +160,8 @@
     return false;
   }
 
-  var QUANTIFIER_TOKEN_RE = /^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|ms|us|ns|s|sec|secs|min|mins|hr|hrs|px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|p|k|m|g)?\+?$/i;
+  // Suffix required so pure numbers (2048/360) and domain terms 4K/5G are kept; parity with research.py/retrieval.py.
+  var QUANTIFIER_TOKEN_RE = /^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|ms|us|ns|s|sec|secs|min|mins|hr|hrs|day|days|px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|p)\+?$/i;
 
   function isConnectorStopToken(tok) {
     var lc = cleanStr(tok).toLowerCase();

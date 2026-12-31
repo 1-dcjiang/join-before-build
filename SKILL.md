@@ -1,8 +1,8 @@
 ---
 name: reuse-before-build
-version: 1.3.21
+version: 1.3.22
 license: MIT
-description: 用户要求写新工具/脚本/插件/服务、从零实现某程序或找现成开源项目时使用：先检索 GitHub 与包生态，优先复用或加入已有仓库而非重复造轮子。Before writing a new tool, script, library, plugin or service, search GitHub for existing implementations and reuse or contribute upstream first.
+description: 用户要求写新工具/脚本/插件/服务、从零实现某程序或找现成开源项目时使用：先检索 GitHub 与包生态，优先复用、向上游提 PR 或加入已有仓库而非重复造轮子。Before writing a new tool, script, library, plugin or service, search GitHub for existing implementations and reuse or contribute upstream first.
 ---
 
 # Reuse Before Build

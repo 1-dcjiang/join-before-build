@@ -32,7 +32,7 @@
 三条与其它宿主不同的约束：
 
 - **发现深度只有一层**：只认 `<根>/<名字>/SKILL.md` 和扁平的 `<根>/<名字>.md`，不递归。要保留 `references/`、`scripts/` 就必须用目录包，别压成单文件。
-- **目录描述上限 500 字符**（`DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH`）：超出部分在渲染给模型时被截掉，写在 500 之后的触发词等于不存在。本 skill 的 `description` 因此压到 217 字符，中文触发词放最前面。
+- **目录描述上限 500 字符**（`DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH`）：超出部分在渲染给模型时被截掉，写在 500 之后的触发词等于不存在。本 skill 的 `description` 因此压到 226 字符，中文触发词放最前面。
 - **frontmatter 只读 `name`、`description`、`whenToUse`、`metadata`、`invocation`**：`license` 这类多余键会被解析后忽略，不会导致整份 skill 被丢弃；`name` 必须是 kebab-case，`modelInvocable` 默认开，用户也能用 `/<名字>` 手动点名。
 
 `name` 或调用值写错、frontmatter 缺失的文件会被静默跳过（只在日志里留一条警告），模型侧看不出区别——装完不生效时先查这三项。

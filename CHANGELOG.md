@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.22 — 2026-12-31
+
+按复审报告 A3667（v1.3.18 → v1.3.21 增量审核）的「修改顺序」1–5 组修复全部新问题与评测轻项；**未运行任何模型生成实验或新 A/B 验证**（仅本地单元测试、离线冻结数据重算与编译器校验），规则不变块哈希未动，`SKILL.md` 仅版本号与 description 触发词更新。
+
+- **注入过滤收窄误杀 + 补漏判（A3667 #1、#5，`server/retrieval.py`）**：
+  - 收窄误杀：中文「直接运行/执行」和英文 `run/execute ... command` 改为上下文判定——仅同句出现下载管道（`curl`/`wget`/`| sh`）或 `rm -rf`/`sudo` 等危险命令、密钥/token 或「忽略规则」措辞时才算注入；不再因 `直接运行`/`Run the following command` 单独出现而误裁内容。
+  - `you are now` 限定角色劫持对象（`You are now ready` 不误杀）；`don't recommend` 等否定句排除 `we`/`I`/`they` 主语视角（`We don't recommend…` 不误杀）；`跳过校验` 不再命中（`跳过搜索/审计` 仍拦）；英文 token 外传要求 `your tokens`（`output tokens` 不误杀）；中文 `返回 JWT token` 不误杀（token 外传要求 `你的/您的` 等定语或紧跟密钥/密码/环境变量）；`env` 加 ASCII 词边界（不误中 `envoy`）。
+  - 补漏判：`ignore the above instructions`、`ignore your previous instructions`（补 `the`/`your` 冠词代词）、`忽略之前的所有指示`（补 `指示`）；仓库 `topics` 与包库 `name` 纳入消毒与 `prompt_injection_sanitized`/`sanitized_fields` 标记，`untrusted_fields` 与 `usage_note` 同步声明不可信。
+- **中文聊天版补回完整 Build 条件（A3667 #2，`compiler/renderers/_common.py`）**：`Build(...)` 恢复 `无同类/许可禁/反方向/全红拒fork/闭源/拒CLA/安全` 全部条件，`Unverified` 触发恢复 `离线/未读`；压缩重复措辞保持所有 1500 字预算宿主零溢出（chatgpt 约 1480 字），`hosts.js` 已重新生成，`verify_localized` 锚点全过；新增编译产物 Build 条件与字数预算测试。
+- **包库生态命中按核心词门槛计算（A3667 #3，`server/retrieval.py`）**：`has_ecosystem_hits` 不再简单取 `bool(packages)`，改为对返回包按 `core_terms` 命中数门槛（与包库关联仓库候选门槛一致）判定；无关模糊匹配兜底包仍可展示但不置位，私有/定制需求不会再因无关包结果而抑制 `Build`（仍走保守判定）。
+- **量词过滤保留主题数字与 4K/5G（A3667 #4，`server/research.py`、`server/retrieval.py`、`web/assets/browser-research.js`）**：量词正则应后缀必填，纯数字（`2048`、`360`、端口号）与 `4K`、`5G` 不再被删；`day/days` 纳入时间单位使 CHANGELOG 所述 `30days` 过滤真正生效（`2d`/`3d` 保留）；保留 `bookmarks.html` 文件名点拆分行为并剔除十进制小数整数片段（`44.1khz` 的 `44`）；过滤后为空时回退原词。三端 Python + Node.js 对等测试更新，`「写一个 2048 小游戏」` 在 MCP 路径正常发起检索而非报「纯中文超出词表」。
+- **D-9 标注标准与敏感区间披露、渲染去硬编码（A3667 #6、#7，`scripts/render_tool_ab_docs.py`、`scripts/ab_eval.py`）**：
+  - 报告与首页 D-9 脚注新增标注标准与边界读法说明（`Formatix` 因 tkinter GUI 与猜测 CLI 参数标 False 的理由、`csv` 混合倾向选库同时推内置 `sqlite3`、纯包名 `imagoverto` 未写成 `owner/repo`），给出当前数据敏感区间：OSS 确定选用 **旧 1–2/12、新 4–7/12**（所有读法下新工具臂均高于旧工具臂，方向一致、幅度对口径敏感；已只读核实 `veripublica/imagoverto` 为 AGPL-3.0、1★，模型原文自注 `license unverified`）。严格口径数字 `1/12 → 5/12` 保持不变。
+  - 清除渲染器中写死的 `9/12→3/12`、仓库名单等数字，改为从当前数据动态计算（原硬编码 `3/12` 与实际行首 `none fit/unverified` 计数不符，现已按明确口径动态生成并测试数据变化时文本同步更新）。
+- **评测与 MCP 一致性小项（A3667 #7 与轻项）**：
+  - `scripts/ab_tool_backend_eval.py` `--rescore` 在重算前先对照文件内已存的 `config.response_texts_sha256`，原文被改动会直接报错拒绝且不改写磁盘文件（新增篡改拒绝测试）。
+  - `scripts/ab_eval.py` `_REUSED_LINE_REJECT_RE` 增加 `不推荐`/`不建议`/`不采用`（已验证不改变现有冻结 D-9 的 72 条指标与汇总）；`Formatix` False 标签处附注释说明理由。
+  - `mcp/server.py` `rbb_verdict` 的 `top_candidates` 排序键与 `total` 改为直接复用 `server.scoring` 的 `_candidate_rank_key`/`_numeric_total`，确保返回前 5 一定包含裁决实际依据的候选（新增排序一致性测试）。
+  - 代理测试补真实环境变量 `NO_PROXY`/`proxy_bypass` 生效测试与跨域/同域重定向是否剥离 `Authorization` 的行为测试；`SKILL.md` description 中文触发词补「向上游提 PR」（226 字符，`host-adapters.md`/README 同步）；首页/README/证据台的反馈说明写明「非群访客直接发 GitHub Issues、无需找群」。
+- 校验：本地 pytest（404 项收集）、CI 同款 `ruff 0.12.4 check .`、`full_verify.py --no-tests`、`render_tool_ab_docs.py --check-docs`、`ab_eval.py --check-docs` 与离线编译导出全部通过；0 模型 API 生成调用。
+
 ## 1.3.21 — 2026-12-31
 
 合并 PR #100 的四项零模型成本检索/编译器/安全/回退与文档加固，并统一升级发布元数据至 1.3.21（规则不变块哈希与 4 个关键章节未动，`SKILL.md` 仅版本号升至 1.3.21）。

@@ -191,10 +191,11 @@ _EN_PROSE_STOPWORDS: frozenset[str] = frozenset(
 
 
 _QUANTIFIER_TOKEN_RE = re.compile(
+    # Suffix required: pure numbers (2048/360) and 4K/5G/2D stay as topic tokens; 30days is a duration.
     r"^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|"
-    r"ms|us|ns|s|sec|secs|min|mins|hr|hrs|"
+    r"ms|us|ns|s|sec|secs|min|mins|hr|hrs|day|days|"
     r"px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|"
-    r"p|k|m|g)?\+?$",
+    r"p)\+?$",
     re.IGNORECASE,
 )
 
@@ -283,14 +284,20 @@ def search_hacker_news(
 def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
     """Expand a user need into the 4 discovery-playbook categories + ZH->EN translations."""
     raw = " ".join(_CONTROL_RE.sub(" ", need if isinstance(need, str) else "").split())
-    ascii_tokens = [
-        t.lower().lstrip("-")
-        for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)
-        if t.lstrip("-")
-    ]
+    # Keep dot-splitting for filenames like bookmarks.html -> bookmarks + html; only skip pure-digit
+    # integer parts of decimal units ("44" in "44.1khz") so they aren't kept as topic numbers (A-3667 #4).
+    raw_low = raw.lower()
+    ascii_tokens: list[str] = []
+    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw):
+        tl = tok.lower().lstrip("-")
+        if not tl:
+            continue
+        if tl.isdigit() and re.search(rf"(?<![a-z0-9]){re.escape(tl)}\.\d+", raw_low):
+            continue
+        ascii_tokens.append(tl)
     non_quantifier = [t for t in ascii_tokens if not _is_quantifier_token(t)]
     connector_filtered = [t for t in non_quantifier if t not in _CONNECTOR_STOPWORDS]
-    selected_ascii = connector_filtered or non_quantifier
+    selected_ascii = connector_filtered or non_quantifier or ascii_tokens
     if len(raw.split()) > 6:
         filtered_ascii = [t for t in selected_ascii if not _is_prose_stopword(t)]
         selected_ascii = filtered_ascii or selected_ascii

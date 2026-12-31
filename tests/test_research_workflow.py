@@ -355,11 +355,23 @@ class TestThreeRoundResearch(unittest.TestCase):
         quantifiers = (
             "50MB 10GB 100KB 2TB 1PB 64KiB 512MiB 1GiB 2TiB "
             "500ms 100us 50ns 30s 10sec 30secs 5min 10mins 2hr 24hrs "
-            "1080p 4k 100px 12pt 16dp 300dpi 72ppi 60hz 44.1khz 100mhz 2.4ghz "
-            "60fps 128bps 320kbps 100mbps 10gbps 500 1.5GB csv"
+            "1080p 30days 14days 100px 12pt 16dp 300dpi 72ppi 60hz 44.1khz 100mhz 2.4ghz "
+            "60fps 128bps 320kbps 100mbps 10gbps 1.5GB csv"
         )
         q_exp = expand_keywords(quantifiers)
         self.assertEqual(q_exp["english_terms"], ["csv"])
+
+        # A-3667 #4: domain terms and pure numbers stay; all-quantifier query falls back to originals.
+        for domain_q, kept in (
+            ("2048 game", "2048"),
+            ("4K video upscaler", "4k"),
+            ("5G monitor", "5g"),
+            ("360 viewer", "360"),
+        ):
+            self.assertIn(kept, expand_keywords(domain_q)["english_terms"])
+        self.assertNotIn("30days", expand_keywords("30days log retention")["english_terms"])
+        all_q = expand_keywords("50MB 10GB")
+        self.assertEqual(all_q["english_terms"], ["50mb", "10gb"])
 
         tech_tokens = [
             "utf8", "crc16", "crc32", "sha256", "base64", "mp3", "mp4",
@@ -388,13 +400,15 @@ class TestThreeRoundResearch(unittest.TestCase):
             "const zhNeed = '把 50MB 的 CSV 导入 SQLite 并去重汇总';\n"
             "const mixedNeed = '10GB 500ms 1080p mp4 h264 utf8 sqlite3';\n"
             "const shortNeed = '50MB 10GB csv sqlite';\n"
-            "const quantNeed = '50MB 10GB 100KB 2TB 500ms 30s 5min 1080p 4k 100px 300dpi 60fps 100mbps 1.5GB csv';\n"
+            "const quantNeed = '50MB 10GB 100KB 2TB 500ms 30s 5min 1080p 30days 100px 300dpi 60fps 100mbps 1.5GB csv';\n"
+            "const domainNeed = '2048 game 4K video upscaler 5G monitor';\n"
             f"const techNeed = {json.dumps(' '.join(tech_tokens))};\n"
             "process.stdout.write(JSON.stringify({\n"
             "  zh: { exp: R.expandNeedKeywords(zhNeed), q: R.buildSearchQuery(zhNeed, 64) },\n"
             "  mixed: { exp: R.expandNeedKeywords(mixedNeed), q: R.buildSearchQuery(mixedNeed, 64) },\n"
             "  short: { exp: R.expandNeedKeywords(shortNeed), q: R.buildSearchQuery(shortNeed, 64) },\n"
             "  quant: { exp: R.expandNeedKeywords(quantNeed), q: R.buildSearchQuery(quantNeed, 64) },\n"
+            "  domain: R.expandNeedKeywords(domainNeed).englishTerms,\n"
             "  tech: R.expandNeedKeywords(techNeed).englishTerms\n"
             "}));\n"
         )
@@ -426,6 +440,8 @@ class TestThreeRoundResearch(unittest.TestCase):
         self.assertEqual(res["short"]["exp"]["coreQuery"], "csv sqlite")
         self.assertEqual(res["quant"]["exp"]["englishTerms"], ["csv"])
         self.assertEqual(res["quant"]["q"], "csv")
+        for kept in ("2048", "4k", "5g"):
+            self.assertIn(kept, res["domain"])
         self.assertEqual(res["tech"], tech_tokens)
 
 

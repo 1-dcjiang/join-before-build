@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.3.21"
+__version__ = "1.3.22"
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -91,6 +91,13 @@ def rescore_d9_file(path: Path) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     before_texts = [r["response_text"] for r in data["runs"]]
     before_sha = hashlib.sha256("\n".join(before_texts).encode("utf-8")).hexdigest()
+    # A-3667 #7: verify against the hash stored at generation time, not only before/after this run.
+    expected_sha = (data.get("config") or {}).get("response_texts_sha256")
+    if isinstance(expected_sha, str) and expected_sha and expected_sha != before_sha:
+        raise ValueError(
+            f"Frozen response_text sha256 mismatch: file has {before_sha}, "
+            f"but config.response_texts_sha256 records {expected_sha}; refusing to rescore tampered text."
+        )
 
     cases = data["cases"]
     case_by_id = {c["id"]: c for c in cases}
