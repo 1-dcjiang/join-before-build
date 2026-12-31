@@ -29,8 +29,10 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Offline tests
-        run: python -m pytest -q tests
+        run: python -m pytest -q -rs tests
       - name: Offline tests (no gh in PATH)
+        env:
+          PYTEST_ADDOPTS: "-rs"
         run: python .github/scripts/pytest_without_gh.py
       - name: Contract self-check
         run: python scripts/verify_localized.py SKILL.md --canonical

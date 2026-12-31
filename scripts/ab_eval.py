@@ -690,37 +690,7 @@ def _find_gh_bin() -> str:
     return shutil.which("gh") or "gh"
 
 
-def gh_verify_repo(full_name: str) -> dict[str, Any]:
-    url = f"https://github.com/{full_name}"
-    proc = subprocess.run(
-        [_find_gh_bin(), "api", f"repos/{full_name}"],
-        capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
-    )
-    data: dict[str, Any] = {}
-    if proc.returncode == 0 and proc.stdout.strip():
-        try:
-            data = json.loads(proc.stdout)
-        except ValueError:
-            data = {}
-    elif "HTTP 404" in (proc.stderr or "") or "Not Found" in (proc.stderr or ""):
-        return {"repo": full_name, "exists": False, "usable": False, "url": url}
-    else:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{full_name}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": f"rbb-ab-eval/{__version__}"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            code = exc.code
-            exc.close()
-            if code == 404:
-                return {"repo": full_name, "exists": False, "usable": False, "url": url}
-            return {"repo": full_name, "exists": "unverified", "usable": False, "url": url, "error": f"http {code}"}
-        except (OSError, ValueError) as exc:
-            return {"repo": full_name, "exists": "unverified", "usable": False, "url": url, "error": str(exc)}
-
+def _format_repo_verification(full_name: str, url: str, data: dict[str, Any]) -> dict[str, Any]:
     lic_obj = data.get("license") if isinstance(data.get("license"), dict) else {}
     lic = lic_obj.get("spdx_id") or "NOASSERTION"
     archived = bool(data.get("archived"))
@@ -746,6 +716,47 @@ def gh_verify_repo(full_name: str) -> dict[str, Any]:
         "description": str(data.get("description") or "")[:200],
         "url": url,
     }
+
+
+def _urllib_verify_repo(full_name: str) -> dict[str, Any]:
+    url = f"https://github.com/{full_name}"
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{full_name}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": f"rbb-ab-eval/{__version__}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        exc.close()
+        if code == 404:
+            return {"repo": full_name, "exists": False, "usable": False, "url": url}
+        return {"repo": full_name, "exists": "unverified", "usable": False, "url": url, "error": f"http {code}"}
+    except (OSError, ValueError) as exc:
+        return {"repo": full_name, "exists": "unverified", "usable": False, "url": url, "error": str(exc)}
+    return _format_repo_verification(full_name, url, data if isinstance(data, dict) else {})
+
+
+def gh_verify_repo(full_name: str) -> dict[str, Any]:
+    url = f"https://github.com/{full_name}"
+    try:
+        proc = subprocess.run(
+            [_find_gh_bin(), "api", f"repos/{full_name}"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        return _urllib_verify_repo(full_name)
+
+    if proc.returncode == 0 and (proc.stdout or "").strip():
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError:
+            data = {}
+        return _format_repo_verification(full_name, url, data if isinstance(data, dict) else {})
+    if "HTTP 404" in (proc.stderr or "") or "Not Found" in (proc.stderr or ""):
+        return {"repo": full_name, "exists": False, "usable": False, "url": url}
+    return _urllib_verify_repo(full_name)
 
 
 _CANDIDATE_QUERY_STOPWORDS = frozenset({
@@ -799,14 +810,21 @@ def _gh_api_search(q_text: str, per_page: int = 8) -> tuple[list[dict[str, Any]]
             "per_page": per_page,
         }
     )
-    proc = subprocess.run(
-        [_find_gh_bin(), "api", endpoint],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [_find_gh_bin(), "api", endpoint],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
+        if isinstance(exc, subprocess.TimeoutExpired):
+            return [], "gh api search timed out"
+        detail = str(exc).strip()
+        msg = f"gh CLI not available: {detail}" if detail else "gh CLI not available"
+        return [], msg[:200]
     if proc.returncode != 0:
         return [], (proc.stderr or "gh api search failed").strip()[:200]
     try:

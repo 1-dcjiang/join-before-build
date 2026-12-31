@@ -116,7 +116,7 @@ Honest bottom line so far (not marketing):
 
 - **A heavy skill is not a free win, especially for small models.** Across experiments A through D-5 on `qwen2.5:3b` and `qwen2.5:7b`, full `SKILL.md` reliably pushed models to call search tools, but often **lowered code-delivery proxy** (e.g. 7B D-6: 72.2% vs 97.2% baseline) and produced many off-topic repo citations.
 - **Short, specific instructions beat long rulebooks on 7B.** Our 109-word / 137-token [`QUICK_PROMPT.md`](QUICK_PROMPT.md) matched 100% delivery on 7B and lifted explicit relevant OSS repo picks from 0% (`baseline` / one-sentence `hint`) to 33.3% (4/12) on 6 pre-frozen fresh tasks (small sample; 3B did not gain relevant-repo hits — see D-6/D-7 in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)).
-- **Large models behave differently (Experiment D-8, Kimi `k2d8-preview` over real MCP stdio tools)**: given `QUICK_PROMPT` or the slimmed `SKILL.md`, OSS explicit relevant-repo hit rose from 0% (`baseline` / `hint`) to **12.5%** on the 12 D-2 tasks and **16.7%** on 6 fresh pre-frozen sample-out tasks (`quick`, vs 0% for `baseline` and `hint` there). On the fresh 6 tasks all arms delivered 100%; on D-2 `baseline` delivered 100% vs 94.4% for `quick`/`skill` (two failure modes appeared: empty replies after 4 tool turns, and strict Join plans without code). Full numbers in [D-8](docs/EXPERIMENTS.md) and [evals/ab_large_mcp_report.md](evals/ab_large_mcp_report.md).
+- **Large models behave differently (Experiment D-8, Kimi `k2d8-preview` over real MCP stdio tools)**: given `QUICK_PROMPT` or the slimmed `SKILL.md`, OSS explicit relevant-repo hit rose from 0% (`baseline` / `hint`) to **12.5%** on the 12 D-2 tasks and **16.7%** on 6 fresh pre-frozen sample-out tasks (`quick`, vs 0% for `baseline` and `hint` there). On the fresh 6 tasks all arms delivered 100%; on D-2 `baseline` delivered 100% vs 94.4% for `quick`/`skill` (two failure modes appeared: empty replies after 4 tool turns, and strict Join plans without code). However, off-topic repo citations also rose from **0–3** (`baseline`/`hint`) to **9–22** (`quick`/`skill`) across D-8a (1/3 → 13/22) and D-8b (0/0 → 9/13). Full numbers in [D-8](docs/EXPERIMENTS.md) and [evals/ab_large_mcp_report.md](evals/ab_large_mcp_report.md).
 - Metrics (`delivered_proxy`, four-layer hit rates) are proxies, **not sandbox execution tests**; negative and no-gain cases are listed explicitly rather than cherry-picked.
 
 ## Quick start
@@ -156,7 +156,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **346 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **391 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 ## Three red lines
 
 - **No LICENSE file in a repo = not copyable, not contributable** (all rights reserved by default).

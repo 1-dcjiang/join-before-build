@@ -536,6 +536,63 @@ class TestCompileInvariants(unittest.TestCase):
         after = load_canonical(tmp_repo).canonical_digest
         self.assertNotEqual(before, after)
 
+    def test_compiled_bcd_artifacts_include_v1310_to_v1315_disciplines(self):
+        """A3646 #8: B/C(EN+ZH)/D 编译产物必须同步对口门禁、none fit、2-4 英文词自重试、快速档直出可运行代码。"""
+        checked = {"B": 0, "C-en": 0, "C-zh": 0, "D": 0}
+        for entry in self.result.manifest["entries"]:
+            host_class = entry["class"]
+            if host_class not in {"B", "C", "D"}:
+                continue
+            for file_rec in entry["files"]:
+                rel = file_rec["path"].removeprefix("dist/")
+                text = self.result.files[rel].decode("utf-8")
+                is_zh = rel.endswith(".zh.md")
+                bucket = ("C-zh" if is_zh else "C-en") if host_class == "C" else host_class
+                checked[bucket] += 1
+                with self.subTest(slug=entry["slug"], bucket=bucket, rel=rel):
+                    if is_zh:
+                        # Fit gate
+                        self.assertIn("对口", text)
+                        self.assertIn("同核心任务", text)
+                        self.assertIn("输入输出", text)
+                        self.assertIn("单泛词不算", text)
+                        # Reused: none fit (never unverified after search)
+                        self.assertIn("无对口", text)
+                        self.assertIn("none fit", text)
+                        self.assertIn("禁unverified", text)
+                        # 2-4 English keywords + self-retry
+                        self.assertIn("2-4英文", text)
+                        self.assertIn("动作+格式", text)
+                        self.assertIn("重试1次", text)
+                        self.assertIn("不问用户", text)
+                        # Quick-lane runnable code right below 3 lines
+                        self.assertIn("下方直出可运行代码", text)
+                        self.assertIn("不停计划/未找到", text)
+                    else:
+                        low = text.lower()
+                        # Fit gate
+                        self.assertIn("fit gate", low)
+                        self.assertIn("same core task", low)
+                        self.assertIn("input/output", low)
+                        self.assertIn("generic word", low)
+                        # Reused: none fit (never unverified after search)
+                        self.assertIn("Reused: none fit (<N> results checked)", text)
+                        self.assertIn("never", low)
+                        self.assertIn("unverified", low)
+                        # 2-4 English keywords + self-retry
+                        self.assertIn("2–4 English technical words", text)
+                        self.assertIn("operation+format", text)
+                        self.assertIn("self-retry once", low)
+                        self.assertIn("English synonyms", text)
+                        self.assertIn("never ask user", low)
+                        # Quick-lane runnable code right below 3 lines
+                        self.assertIn("complete runnable code right below", low)
+                        self.assertIn("same reply", low)
+                        self.assertIn('"not found"', text)
+
+        for bucket, count in checked.items():
+            self.assertGreater(count, 0, f"expected at least one compiled artifact for {bucket}")
+
 
 if __name__ == "__main__":
     unittest.main()
