@@ -425,8 +425,8 @@ def render_html_block(d: dict[str, Any]) -> str:
         f"<strong>标签敏感区间</strong>：考虑 GUI 工具（Formatix）、混合倾向（选库同时推内置 sqlite3）与纯包名（imagoverto）三种边界读法，skill 确定口径 OSS 落在旧 <strong>{iv_html['old_lo']}–{iv_html['old_hi']}/{iv_html['n']}</strong>、新 <strong>{iv_html['new_lo']}–{iv_html['new_hi']}/{iv_html['n']}</strong>，方向一致、幅度对口径敏感（详见报告标注标准）。"
         f"quick 两臂在“启发式选用对口”里的命中（{qo['pos_rel_n']} 次、{qn['pos_rel_n']} 次）经逐行核对均为以自写（Build）为主决策的回复，严格 <code>Reused:</code> 行选用口径 quick 分别为 {qo['reused_true_n']}/{qo['runs']} 与 {qn['reused_true_n']}/{qn['runs']}。模型合理选用系统命令（如 <code>sqlite3</code>）或包库安装项不计入 <code>Reused:</code> 仓库口径。OSS 子集 n=12，样本较小。"
         "完整 OSS 子集表、逐题数据与原始回复见 "
-        '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tool_ab_report.md">evals/ab_tool_ab_report.md</a> 和 '
-        '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tool_ab_d9_results.json">原始 JSON</a>。</p>'
+        '<a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/ab_tool_ab_report.md">evals/ab_tool_ab_report.md</a> 和 '
+        '<a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/ab_tool_ab_d9_results.json">原始 JSON</a>。</p>'
     )
     parts.extend(["</section>", END])
     return "\n".join(parts) + "\n"

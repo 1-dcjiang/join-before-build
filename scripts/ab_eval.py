@@ -1903,7 +1903,7 @@ def render_html_table(results: dict[str, Any]) -> str:
         f"    <thead>{case_thead}</thead>\n"
         "    <tbody>" + "".join(case_rows) + "</tbody>\n  </table></div>\n"
         f'  <p class="ab-note">无改善或变差的案例（含硬凑仓库，共 {len(s["worse_or_no_gain"])} 个，全部如实保留）：{esc(worse_labels)}。</p>\n'
-        f'  <p class="ab-note">{esc(_code_and_offtopic_note(results))}完整原始回复与逐仓库核验见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/{report_name}">evals/{report_name}</a> 与 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/{json_name}">{json_name}</a>。</p>\n'
+        f'  <p class="ab-note">{esc(_code_and_offtopic_note(results))}完整原始回复与逐仓库核验见 <a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/{report_name}">evals/{report_name}</a> 与 <a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/{json_name}">{json_name}</a>。</p>\n'
         "</div>\n"
         f"{end_marker}"
     )

@@ -158,7 +158,7 @@ Drop this whole folder (`reuse-before-build-{version}/`) into your host's skills
 - `scripts/` — optional local helpers: `repo_scan.py`, `prompt_digest.py`, `verify_localized.py`.
 - `localization.contract.json`, `prompt-digests.json` — machine-readable invariants and prompt hashes.
 
-Full documentation, all 54 host rule files and experiment history: https://github.com/1-dcjiang/reuse-before-build
+Full documentation, all 54 host rule files and experiment history: https://github.com/1-dcjiang/join-before-build
 """
 
 

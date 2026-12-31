@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/1-dcjiang/reuse-before-build/contracts/hosts.registry.schema.json",
+  "$id": "https://github.com/1-dcjiang/join-before-build/contracts/hosts.registry.schema.json",
   "title": "hosts.registry.json v1",
   "description": "Machine-readable host matrix compiled from canonical SKILL.md and cross-checked with references/host-adapters.md.",
   "type": "object",

@@ -182,8 +182,8 @@ process.stdout.write(JSON.stringify(out));
                 self.assertNotIn("Copy-Item -Recurse -Force", info["win"], slug)
 
         idx_html = (WEB / "index.html").read_text(encoding="utf-8")
-        self.assertIn("https://github.com/1-dcjiang/reuse-before-build", idx_html)
-        self.assertIn("https://github.com/1-dcjiang/reuse-before-build/releases/latest", idx_html)
+        self.assertIn("https://github.com/1-dcjiang/join-before-build", idx_html)
+        self.assertIn("https://github.com/1-dcjiang/join-before-build/releases/latest", idx_html)
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell check runs on Windows CI / host")
     def test_windows_powershell_shared_rule_append_real_execution(self):

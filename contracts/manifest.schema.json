@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/1-dcjiang/reuse-before-build/contracts/manifest.schema.json",
+  "$id": "https://github.com/1-dcjiang/join-before-build/contracts/manifest.schema.json",
   "title": "dist/manifest.json v1",
   "description": "Compiler output manifest mapping each registered host to its compiled artifact, digest, budget usage, trims, and invariants digest.",
   "type": "object",
