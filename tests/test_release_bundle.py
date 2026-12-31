@@ -99,7 +99,7 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
     """只在 v<SKILL version> 指向当前 HEAD 时跑；普通 PR 没有这个 tag。"""
 
     def _assert_lean_skill_zip(self, zf: zipfile.ZipFile, version: str) -> None:
-        prefix = f"reuse-before-build-{version}/"
+        prefix = f"join-before-build-{version}/"
         names = zf.namelist()
         self.assertTrue(names)
         self.assertTrue(all(n.startswith(prefix) for n in names))
@@ -131,7 +131,7 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
         version = bundle.read_version()
         tmp = Path(tempfile.mkdtemp(prefix="rbb_skill_pkg_"))
         self.addCleanup(shutil.rmtree, tmp, True)
-        zip_path = tmp / f"reuse-before-build-v{version}.zip"
+        zip_path = tmp / f"join-before-build-v{version}.zip"
         bundle._write_skill_archive(version, zip_path)
 
         with zipfile.ZipFile(zip_path) as zf:
@@ -151,7 +151,7 @@ class TestReleaseBundleSnapshot(unittest.TestCase):
             self.assertEqual(files[inner], raw, f"drift from compiled skill_dir for {inner}")
 
         # Bundled verify_localized.py --canonical passes on extracted SKILL.md (self-contained runtime)
-        root_dir = tmp / "extracted" / f"reuse-before-build-{version}"
+        root_dir = tmp / "extracted" / f"join-before-build-{version}"
         proc = subprocess.run(
             [sys.executable, str(root_dir / "scripts" / "verify_localized.py"), str(root_dir / "SKILL.md"), "--canonical"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,

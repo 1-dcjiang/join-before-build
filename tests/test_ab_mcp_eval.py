@@ -59,7 +59,7 @@ class TestAbMcpEval(unittest.TestCase):
         prompts = m.build_system_prompts(["rbb_candidates"], True)
         self.assertEqual(set(prompts), {"baseline", "hint", "quick", "skill"})
         for text in prompts.values():
-            self.assertIn("Live MCP server 'reuse-before-build'", text)
+            self.assertIn("Live MCP server 'join-before-build'", text)
             self.assertIn("rbb_candidates", text)
         self.assertNotIn("Below are the installed skill rules", prompts["baseline"])
         self.assertIn("Below are the installed skill rules", prompts["skill"])

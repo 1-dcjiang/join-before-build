@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full end-to-end repository verification gate for reuse-before-build.
+"""Full end-to-end repository verification gate for join-before-build.
 
 Runs every integrity, compilation, web sync, evidence contract, MCP handshake,
 and self-modifiability check in one command.
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -200,7 +200,7 @@ def run_all(*, skip_tests: bool = False) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
-    parser = argparse.ArgumentParser(description="Run full end-to-end verification across reuse-before-build")
+    parser = argparse.ArgumentParser(description="Run full end-to-end verification across join-before-build")
     parser.add_argument("--no-tests", action="store_true", help="Skip nested unittest discovery")
     parser.add_argument("--json", action="store_true", help="Print JSON report")
     args = parser.parse_args(argv)

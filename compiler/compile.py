@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile canonical reuse-before-build sources into per-host artifacts + dist/manifest.json.
+"""Compile canonical join-before-build sources into per-host artifacts + dist/manifest.json.
 
 Usage:
     python -m compiler.compile                 # compile all registered hosts into dist/
@@ -440,7 +440,7 @@ def write_output(
                         shutil.rmtree(slug_dir)
                     else:
                         slug_dir.unlink()
-        (resolved_out / DIST_MARKER).write_bytes(b"reuse-before-build compiled dist\n")
+        (resolved_out / DIST_MARKER).write_bytes(b"join-before-build compiled dist\n")
         for rel, raw in sorted(files.items()):
             if not rel.startswith(prefixes):
                 continue
@@ -462,7 +462,7 @@ def write_output(
     if resolved_out.exists():
         shutil.rmtree(resolved_out)
     resolved_out.mkdir(parents=True, exist_ok=True)
-    (resolved_out / DIST_MARKER).write_bytes(b"reuse-before-build compiled dist\n")
+    (resolved_out / DIST_MARKER).write_bytes(b"join-before-build compiled dist\n")
     for rel, raw in sorted(files.items()):
         target = _safe_output_target(resolved_out, rel)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -524,7 +524,7 @@ def _utf8_streams() -> None:
 def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     parser = argparse.ArgumentParser(
-        description="Compile canonical reuse-before-build sources into dist/<host>/ + manifest.json"
+        description="Compile canonical join-before-build sources into dist/<host>/ + manifest.json"
     )
     parser.add_argument(
         "--out-dir",

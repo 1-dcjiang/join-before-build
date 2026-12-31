@@ -1,4 +1,4 @@
-/* Original Multi-Workbench Studio controller for reuse-before-build.
+/* Original Multi-Workbench Studio controller for join-before-build.
  * Integrates:
  *   - RBBStudioCore (ZIP, SHA-256, ConfigStore, ProjectStore, AI Bridge snippets)
  *   - RBBSkillWorkbench (54 hosts, 7-step sandbox, autoFix)

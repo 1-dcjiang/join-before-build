@@ -27,8 +27,8 @@ from server import scoring as rbb_scoring
 from server.app import EvidenceService, validate_workspace_path
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_VERSION = "1.3.22"
-SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
+SERVER_VERSION = "1.3.23"
+SERVER_INFO = {"name": "join-before-build", "version": SERVER_VERSION}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -491,7 +491,7 @@ class RbbMcpServer:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="reuse-before-build MCP stdio server")
+    parser = argparse.ArgumentParser(description="join-before-build MCP stdio server")
     parser.add_argument(
         "--workspace",
         default="",

@@ -1,4 +1,4 @@
-/* Original zero-dependency browser Frontend UI Workbench engine for reuse-before-build Studio.
+/* Original zero-dependency browser Frontend UI Workbench engine for join-before-build Studio.
  * Exports window.RBBUIWorkbench:
  *   - ARCHETYPES: single-file-app, dashboard-widget, web-component, chrome-sidepanel, form-workflow
  *   - scaffold(opts): interactive multi-file zero-CDN UI project generator
@@ -122,7 +122,7 @@
     var slug = slugify(o.name || "my-ui-app");
     var title = String(o.name || slug).trim() || slug;
     var archetype = o.archetype || "single-file-app";
-    var goal = String(o.goal || "Interactive zero-dependency frontend UI built with reuse-before-build Studio.").trim();
+    var goal = String(o.goal || "Interactive zero-dependency frontend UI built with join-before-build Studio.").trim();
 
     var bodyHtml = "";
     var appJs = "";

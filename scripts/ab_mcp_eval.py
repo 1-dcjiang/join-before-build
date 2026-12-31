@@ -34,13 +34,13 @@ if str(ROOT) not in sys.path:
 
 from scripts import ab_eval  # noqa: E402
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 DEFAULT_MCP_TOOLS = ("rbb_candidates", "rbb_verdict", "rbb_audit")
 
 MCP_TOOL_AVAILABILITY_NOTE = (
-    "Live MCP server 'reuse-before-build' is connected with these tools: {tools}. "
+    "Live MCP server 'join-before-build' is connected with these tools: {tools}. "
     "rbb_candidates(need, lang?, limit?) searches real GitHub repositories and package ecosystems "
     "and returns verified metadata (owner/repo, stars, license, pushed_at, description) plus "
     "has_ecosystem_hits, search_complete and search_failed."

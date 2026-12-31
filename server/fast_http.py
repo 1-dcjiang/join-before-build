@@ -132,7 +132,7 @@ def get_json(url: str, *, timeout: float = 10.0) -> tuple[Any | None, str | None
     token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
     headers = {
         "Accept": "application/vnd.github+json" if host == "api.github.com" else "application/json",
-        "User-Agent": "reuse-before-build-mcp/1.0",
+        "User-Agent": "join-before-build-mcp/1.0",
     }
     if host == "api.github.com":
         headers["X-GitHub-Api-Version"] = "2022-11-28"

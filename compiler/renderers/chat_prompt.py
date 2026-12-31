@@ -38,7 +38,7 @@ def _en_sections(host: dict, sources: CanonicalSources) -> list[RenderSection]:
     return [
         RenderSection(
             "header",
-            f"# Reuse Before Build ({host['name']} · v{sources.version})",
+            f"# Join Before Build ({host['name']} · v{sources.version})",
             trimmable=False,
         ),
         RenderSection("invariants", sources.en_invariants_block, trimmable=False),

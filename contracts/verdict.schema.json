@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/1-dcjiang/join-before-build/contracts/verdict.schema.json",
   "title": "verdict.json v1",
-  "description": "Auditable reuse-before-build discovery, six-dimension triage, modifiability gate, and verdict record.",
+  "description": "Auditable join-before-build discovery, six-dimension triage, modifiability gate, and verdict record.",
   "type": "object",
   "required": [
     "version",

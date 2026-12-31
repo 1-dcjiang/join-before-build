@@ -233,7 +233,7 @@
             "  document.getElementById(\"fmt-btn\").addEventListener(\"click\", function () { run(2); });",
             "  document.getElementById(\"min-btn\").addEventListener(\"click\", function () { run(0); });",
             "  document.getElementById(\"sample-btn\").addEventListener(\"click\", function () {",
-            "    input.value = JSON.stringify({ tool: \"reuse-before-build\", zeroCdn: true, modes: [\"skill\", \"ui\", \"plugin\"] });",
+            "    input.value = JSON.stringify({ tool: \"join-before-build\", zeroCdn: true, modes: [\"skill\", \"ui\", \"plugin\"] });",
             "    run(2);",
             "  });",
             "  input.value = JSON.stringify({ status: \"ready\", offline: true }, null, 2);",

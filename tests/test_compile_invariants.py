@@ -385,15 +385,15 @@ class TestCompileInvariants(unittest.TestCase):
         wildcard_host = {**custom_host, "target": "*.mdc"}
         self.assertEqual(
             cursor_mdc.render(wildcard_host, self.sources).primary_relpath,
-            ".cursor/rules/reuse-before-build.mdc",
+            ".cursor/rules/join-before-build.mdc",
         )
         with self.assertRaises(ValueError):
             cursor_mdc.render({**custom_host, "target": "../../evil.mdc"}, self.sources)
 
     def test_description_budget_overflow_degrades_cleanly_without_crashing(self):
         for variant, target in (
-            ("cursor_mdc", ".cursor/rules/reuse-before-build.mdc"),
-            ("skill_dir", ".claude/skills/reuse-before-build/"),
+            ("cursor_mdc", ".cursor/rules/join-before-build.mdc"),
+            ("skill_dir", ".claude/skills/join-before-build/"),
         ):
             host = {
                 "slug": f"tiny-{variant}",

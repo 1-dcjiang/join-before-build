@@ -32,7 +32,7 @@ def _target_relpath(target: str) -> str:
 def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     relpath = _target_relpath(host["target"])
     header = (
-        f"# Reuse Before Build ({host['name']})\n\n"
+        f"# Join Before Build ({host['name']})\n\n"
         f"> Target: `{host['target']}` · Canonical v{sources.version}\n\n"
         "## Core rules"
     )

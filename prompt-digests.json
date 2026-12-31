@@ -5,7 +5,7 @@
   "prompts": [
     {
       "id": "zh-condensed",
-      "label": "精简版（中文，约 300 字，可直接粘贴）",
+      "label": "精简版（中文，实测约 1176 字符，可直接粘贴）",
       "source": "references/host-adapters.md",
       "versions": [
         {
@@ -48,7 +48,7 @@
     },
     {
       "id": "en-condensed",
-      "label": "Condensed prompt (English, ~250 words)",
+      "label": "Condensed prompt (English, ~540 words, 3,362 chars)",
       "source": "references/host-adapters.md",
       "versions": [
         {
@@ -107,6 +107,12 @@
       "label": "交给宿主的本地化指令（可直接粘贴）",
       "source": "references/host-adapters.md",
       "versions": [
+        {
+          "version": "p5",
+          "sha256": "39ab70efd26a0ca1b2842fbb9851c337d00c3a8f5c325d5f894c524b2b58170c",
+          "chars": 577,
+          "released": "v1.3.23"
+        },
         {
           "version": "p4",
           "sha256": "194851ea4a48e7caafbd178f0739f3848749183d68008837c266574bad8f320e",

@@ -26,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -368,7 +368,7 @@ def check_release_bundle(version: str, release_dir: Path | None) -> dict:
             "details": {"tag": f"v{version}", "sums_match": False, "checked": 0},
         }
 
-    expected_zip = f"reuse-before-build-v{version}.zip"
+    expected_zip = f"join-before-build-v{version}.zip"
     expected_zip_path = release_root / expected_zip
     mismatches: list[str] = []
     checked = 0
@@ -544,7 +544,7 @@ def write_evidence(payload: dict, json_out: Path, js_out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
-    parser = argparse.ArgumentParser(description="生成或校验 reuse-before-build 静态证据数据")
+    parser = argparse.ArgumentParser(description="生成或校验 join-before-build 静态证据数据")
     parser.add_argument("--check", action="store_true", help="只校验不写文件")
     parser.add_argument("--check-versions", action="store_true", help="只检查版本号全文一致性")
     parser.add_argument("--no-tests", action="store_true", help="跳过嵌套 pytest 执行（offline-tests 标 unverified）")

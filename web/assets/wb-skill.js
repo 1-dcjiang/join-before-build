@@ -1,4 +1,4 @@
-/* Original zero-dependency browser Skill Workbench engine for reuse-before-build Studio.
+/* Original zero-dependency browser Skill Workbench engine for join-before-build Studio.
  * Exports window.RBBSkillWorkbench:
  *   - ARCHETYPES: workflow-skill, tool-skill, guardrail-skill, gpt-instruction
  *   - scaffold(opts): multi-file skill project generator
@@ -523,7 +523,7 @@
           "name: " + slug,
           "version: 0.1.0",
           "license: MIT",
-          "description: Verifiable AI skill workflow generated in reuse-before-build Studio.",
+          "description: Verifiable AI skill workflow generated in join-before-build Studio.",
           "---",
           "",
           body.trim()
@@ -739,7 +739,7 @@
       host: h.slug,
       hostName: h.name || h.slug,
       variant: variant,
-      target: String(h.target || "").replace(/reuse-before-build|<slug>/g, slug),
+      target: String(h.target || "").replace(/join-before-build|<slug>/g, slug),
       filename: filename,
       content: outText,
       bytes: utf8Len(outText),

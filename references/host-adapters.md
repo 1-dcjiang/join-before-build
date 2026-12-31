@@ -12,7 +12,7 @@
 
 | 类型 | 典型宿主 | 怎么装 |
 |---|---|---|
-| **A. Skill 目录**（能读多文件的 Agent） | Claude（Skills / Claude Code）、DeepSeek Harness（`dsh`）、支持 Agent Skills 规范的宿主 | 整个 `reuse-before-build/` 目录放进 Skills 目录，自动读 `SKILL.md` 与按需读 `references/` |
+| **A. Skill 目录**（能读多文件的 Agent） | Claude（Skills / Claude Code）、DeepSeek Harness（`dsh`）、支持 Agent Skills 规范的宿主 | 整个 `join-before-build/` 目录放进 Skills 目录，自动读 `SKILL.md` 与按需读 `references/` |
 | **B. 仓库规则文件**（编码代理，读项目内约定文件） | Codex CLI、Cursor、Copilot、Gemini CLI、Windsurf、Cline、Aider、OpenHands、Trae、Qoder、Kiro、JetBrains Junie | 用 `python -m compiler.compile` 生成 `dist/<host>/`（或从 `web/index.html` 复制/下载）中的完整宿主规则文件写入仓库根 `AGENTS.md`（通用标准）或对应宿主规则文件；下方「严格版」仅作可选补充门禁，不能替代完整规则 |
 | **C. 聊天自定义指令**（对话式 AI，只有提示词框） | ChatGPT、Claude.ai、Gemini、Grok、Copilot Chat、Perplexity、Le Chat、豆包、DeepSeek、Kimi、通义、文心、元宝、智谱、星火、MiniMax | 粘贴「精简版」到自定义指令/系统提示；完整版可作为知识文件或项目说明上传 |
 | **D. 自建 Agent 系统提示** | LangChain / LlamaIndex / CrewAI / AutoGen / Dify / Coze / n8n / 自研 Agent | 放在 system prompt 第一段，并在工具说明里给出 `search` / `fetch` / `gh` 能力 |
@@ -167,7 +167,7 @@ python scripts/prompt_digest.py --check -           # 直接粘贴进 stdin，Ct
 
 <!-- RBB:PROMPT:BEGIN id=localize-instruction -->
 ```text
-你现在要为本宿主本地化 reuse-before-build。按顺序做，每步都要有可见输出：
+你现在要为本宿主本地化 join-before-build。按顺序做，每步都要有可见输出：
 
 1. 对照表：这个 skill 的元素 → 本宿主的形态（frontmatter / 布局 / 语言 / 工具），一行一个。
 2. 搬运：<!-- RBB:INVARIANTS:BEGIN --> 与 <!-- RBB:INVARIANTS:END --> 之间逐字保留，不许改写、合并、精简或重新编号；只改标记外的包装。宿主要求换语言时，块照样保留，第一行加 <!-- RBB:INVARIANTS:LANG: <语言码> -->。

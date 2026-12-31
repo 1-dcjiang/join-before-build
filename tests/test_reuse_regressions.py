@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reuse-before-build 的回归测试：锁住与 neko 插件同源的缺陷。"""
+"""join-before-build 的回归测试：锁住与 neko 插件同源的缺陷。"""
 
 from __future__ import annotations
 

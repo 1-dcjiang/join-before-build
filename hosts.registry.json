@@ -5,11 +5,11 @@
       "slug": "claude-code",
       "name": "Claude Code",
       "class": "A",
-      "target": ".claude/skills/reuse-before-build/",
+      "target": ".claude/skills/join-before-build/",
       "paths": {
-        "win": "%USERPROFILE%\\.claude\\skills\\reuse-before-build\\",
-        "mac": "~/.claude/skills/reuse-before-build/",
-        "linux": "~/.claude/skills/reuse-before-build/"
+        "win": "%USERPROFILE%\\.claude\\skills\\join-before-build\\",
+        "mac": "~/.claude/skills/join-before-build/",
+        "linux": "~/.claude/skills/join-before-build/"
       },
       "variant": "skill_dir",
       "lang": "en",
@@ -24,11 +24,11 @@
       "slug": "deepseek-harness",
       "name": "DeepSeek Harness (dsh)",
       "class": "A",
-      "target": ".dsh/skills/reuse-before-build/",
+      "target": ".dsh/skills/join-before-build/",
       "paths": {
-        "win": "%USERPROFILE%\\.dsh\\skills\\reuse-before-build\\",
-        "mac": "~/.dsh/skills/reuse-before-build/",
-        "linux": "~/.dsh/skills/reuse-before-build/"
+        "win": "%USERPROFILE%\\.dsh\\skills\\join-before-build\\",
+        "mac": "~/.dsh/skills/join-before-build/",
+        "linux": "~/.dsh/skills/join-before-build/"
       },
       "variant": "skill_dir",
       "lang": "en",
@@ -43,11 +43,11 @@
       "slug": "agent-skills",
       "name": "Agent Skills Standard",
       "class": "A",
-      "target": ".agents/skills/reuse-before-build/",
+      "target": ".agents/skills/join-before-build/",
       "paths": {
-        "win": "%USERPROFILE%\\.agents\\skills\\reuse-before-build\\",
-        "mac": "~/.agents/skills/reuse-before-build/",
-        "linux": "~/.agents/skills/reuse-before-build/"
+        "win": "%USERPROFILE%\\.agents\\skills\\join-before-build\\",
+        "mac": "~/.agents/skills/join-before-build/",
+        "linux": "~/.agents/skills/join-before-build/"
       },
       "variant": "skill_dir",
       "lang": "en",
@@ -227,11 +227,11 @@
       "slug": "cursor",
       "name": "Cursor",
       "class": "B",
-      "target": ".cursor/rules/reuse-before-build.mdc",
+      "target": ".cursor/rules/join-before-build.mdc",
       "paths": {
-        "win": "<repo>\\.cursor\\rules\\reuse-before-build.mdc",
-        "mac": "<repo>/.cursor/rules/reuse-before-build.mdc",
-        "linux": "<repo>/.cursor/rules/reuse-before-build.mdc"
+        "win": "<repo>\\.cursor\\rules\\join-before-build.mdc",
+        "mac": "<repo>/.cursor/rules/join-before-build.mdc",
+        "linux": "<repo>/.cursor/rules/join-before-build.mdc"
       },
       "variant": "cursor_mdc",
       "lang": "en",
@@ -246,11 +246,11 @@
       "slug": "windsurf",
       "name": "Windsurf (Cascade)",
       "class": "B",
-      "target": ".windsurf/rules/reuse-before-build.md",
+      "target": ".windsurf/rules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.windsurf\\rules\\reuse-before-build.md",
-        "mac": "<repo>/.windsurf/rules/reuse-before-build.md",
-        "linux": "<repo>/.windsurf/rules/reuse-before-build.md"
+        "win": "<repo>\\.windsurf\\rules\\join-before-build.md",
+        "mac": "<repo>/.windsurf/rules/join-before-build.md",
+        "linux": "<repo>/.windsurf/rules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -264,11 +264,11 @@
       "slug": "cline",
       "name": "Cline",
       "class": "B",
-      "target": ".clinerules/reuse-before-build.md",
+      "target": ".clinerules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.clinerules\\reuse-before-build.md",
-        "mac": "<repo>/.clinerules/reuse-before-build.md",
-        "linux": "<repo>/.clinerules/reuse-before-build.md"
+        "win": "<repo>\\.clinerules\\join-before-build.md",
+        "mac": "<repo>/.clinerules/join-before-build.md",
+        "linux": "<repo>/.clinerules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -283,11 +283,11 @@
       "slug": "roo-code",
       "name": "Roo Code",
       "class": "B",
-      "target": ".roo/rules/reuse-before-build.md",
+      "target": ".roo/rules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.roo\\rules\\reuse-before-build.md",
-        "mac": "<repo>/.roo/rules/reuse-before-build.md",
-        "linux": "<repo>/.roo/rules/reuse-before-build.md"
+        "win": "<repo>\\.roo\\rules\\join-before-build.md",
+        "mac": "<repo>/.roo/rules/join-before-build.md",
+        "linux": "<repo>/.roo/rules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -301,11 +301,11 @@
       "slug": "kilo-code",
       "name": "Kilo Code",
       "class": "B",
-      "target": ".kilocode/rules/reuse-before-build.md",
+      "target": ".kilocode/rules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.kilocode\\rules\\reuse-before-build.md",
-        "mac": "<repo>/.kilocode/rules/reuse-before-build.md",
-        "linux": "<repo>/.kilocode/rules/reuse-before-build.md"
+        "win": "<repo>\\.kilocode\\rules\\join-before-build.md",
+        "mac": "<repo>/.kilocode/rules/join-before-build.md",
+        "linux": "<repo>/.kilocode/rules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -320,11 +320,11 @@
       "slug": "continue",
       "name": "Continue",
       "class": "B",
-      "target": ".continue/rules/reuse-before-build.md",
+      "target": ".continue/rules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.continue\\rules\\reuse-before-build.md",
-        "mac": "<repo>/.continue/rules/reuse-before-build.md",
-        "linux": "<repo>/.continue/rules/reuse-before-build.md"
+        "win": "<repo>\\.continue\\rules\\join-before-build.md",
+        "mac": "<repo>/.continue/rules/join-before-build.md",
+        "linux": "<repo>/.continue/rules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -375,11 +375,11 @@
       "slug": "kiro",
       "name": "Kiro",
       "class": "B",
-      "target": ".kiro/steering/reuse-before-build.md",
+      "target": ".kiro/steering/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.kiro\\steering\\reuse-before-build.md",
-        "mac": "<repo>/.kiro/steering/reuse-before-build.md",
-        "linux": "<repo>/.kiro/steering/reuse-before-build.md"
+        "win": "<repo>\\.kiro\\steering\\join-before-build.md",
+        "mac": "<repo>/.kiro/steering/join-before-build.md",
+        "linux": "<repo>/.kiro/steering/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",
@@ -393,11 +393,11 @@
       "slug": "amazon-q",
       "name": "Amazon Q Developer",
       "class": "B",
-      "target": ".amazonq/rules/reuse-before-build.md",
+      "target": ".amazonq/rules/join-before-build.md",
       "paths": {
-        "win": "<repo>\\.amazonq\\rules\\reuse-before-build.md",
-        "mac": "<repo>/.amazonq/rules/reuse-before-build.md",
-        "linux": "<repo>/.amazonq/rules/reuse-before-build.md"
+        "win": "<repo>\\.amazonq\\rules\\join-before-build.md",
+        "mac": "<repo>/.amazonq/rules/join-before-build.md",
+        "linux": "<repo>/.amazonq/rules/join-before-build.md"
       },
       "variant": "agents_md",
       "lang": "en",

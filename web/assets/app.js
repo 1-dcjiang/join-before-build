@@ -468,7 +468,7 @@
     var linuxPath = (h.paths && h.paths.linux) || h.target;
 
     var installLines = [
-      "reuse-before-build Offline Host Pack",
+      "join-before-build Offline Host Pack",
       "====================================",
       "Host: " + h.name + " (" + h.slug + ")",
       "Class / Variant: " + h.class + " / " + h.variant,
@@ -497,7 +497,7 @@
       } else {
         installLines.push(
           "",
-          "NOTE: references/ data not loaded; download GitHub Release `reuse-before-build-dist-v*.zip` for full references/."
+          "NOTE: references/ data not loaded; download GitHub Release `join-before-build-dist-v*.zip` for full references/."
         );
       }
     }

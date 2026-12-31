@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reuse-before-build · 候选仓库粗筛
+"""join-before-build · 候选仓库粗筛
 
 用 gh CLI 对多个关键词跑 GitHub 仓库检索，去重后输出一张候选表，
 供人工/模型进入六维评估（references/repo-triage.md）。
@@ -37,7 +37,7 @@ except Exception:
     pass
 
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 PERMISSIVE = {"mit", "apache-2.0", "bsd-3-clause", "bsd-2-clause", "isc", "mpl-2.0", "0bsd", "unlicense"}
 
@@ -449,7 +449,7 @@ def _safe_out_path(value: str, root: str, flag: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="GitHub 候选仓库粗筛（reuse-before-build）")
+    parser = argparse.ArgumentParser(description="GitHub 候选仓库粗筛（join-before-build）")
     parser.add_argument("keywords", nargs="+", type=_keyword_arg,
                         help="一个或多个检索串（英文效果最好；不能带检索限定符）")
     parser.add_argument("--stars", type=_stars_arg, default=100, help="星数下限（含边界），默认 100")
