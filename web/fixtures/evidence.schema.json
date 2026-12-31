@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/1-dcjiang/reuse-before-build/web/fixtures/evidence.schema.json",
+  "$id": "https://github.com/1-dcjiang/join-before-build/web/fixtures/evidence.schema.json",
   "title": "evidence.json v1 — evidence.html 数据契约",
   "description": "后端生成器（scripts/build_evidence.py）产出，前端只渲染不计算。sample=true 时前端必须显示演示数据横幅。",
   "type": "object",

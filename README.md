@@ -11,9 +11,9 @@ Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-
 **Runs in** — Claude Skills · DeepSeek Harness (`dsh`) skill roots · any `AGENTS.md` / `CLAUDE.md` coding agent · ChatGPT, Claude, Gemini, Grok, DeepSeek, Doubao, Kimi · LangChain, CrewAI, Dify. 54 host placement templates in total.
 
 **Try it & send feedback (3 steps):**
-1. Open the workbench on the Evidence page: [Evidence Workbench (`#workbench-section`)](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section) — or click **「🔍 先查一下有没有现成的」** on the [homepage](https://1-dcjiang.github.io/reuse-before-build/).
+1. Open the workbench on the Evidence page: [Evidence Workbench (`#workbench-section`)](https://1-dcjiang.github.io/join-before-build/web/evidence.html#workbench-section) — or click **「🔍 先查一下有没有现成的」** on the [homepage](https://1-dcjiang.github.io/join-before-build/).
 2. Enter **one real need you actually want to build** (e.g. `video highlight clipper`) and click **「三轮调研并打分」**.
-3. Click **「复制 verdict.md」** or **「下载 verdict.md」**, then post **`verdict.md` plus one line on「找得准不准」**(how accurate the matches were) back to the project community group you came from (if you found this repo in one), or directly to a [GitHub issue](https://github.com/1-dcjiang/reuse-before-build/issues) (no group membership needed).
+3. Click **「复制 verdict.md」** or **「下载 verdict.md」**, then post **`verdict.md` plus one line on「找得准不准」**(how accurate the matches were) back to the project community group you came from (if you found this repo in one), or directly to a [GitHub issue](https://github.com/1-dcjiang/join-before-build/issues) (no group membership needed).
    - **GitHub Token is optional** — you can leave it blank (anonymous API quota is simply lower; keep it secret and never paste it into issues). **Without the local server running, the verdict is only ever `Unverified`** (deliberate conservative behavior, not a bug). For full verdicts, start locally (`start.cmd` on Windows, `./start.sh` on macOS/Linux) and open `http://127.0.0.1:8787/evidence.html#workbench-section`, or use the local MCP server.
 
 <details>
@@ -44,11 +44,11 @@ This skill makes "search → evaluate → contribute → build last" an executab
 
 ## Install
 
-The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): **use the lean runtime skill bundle — not the whole dev repo**. Download `reuse-before-build-v<version>.zip` from [GitHub Releases](https://github.com/1-dcjiang/reuse-before-build/releases) (contains only `SKILL.md`, `QUICK_PROMPT.md`, `references/`, three helper scripts and contracts — no `evals/`, tests or servers; full source code is in GitHub's built-in *Source code* archives). Extract it and drop that folder into your skills directory:
+The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): **use the lean runtime skill bundle — not the whole dev repo**. Download `reuse-before-build-v<version>.zip` from [GitHub Releases](https://github.com/1-dcjiang/join-before-build/releases) (contains only `SKILL.md`, `QUICK_PROMPT.md`, `references/`, three helper scripts and contracts — no `evals/`, tests or servers; full source code is in GitHub's built-in *Source code* archives). Extract it and drop that folder into your skills directory:
 
 - Claude / generic skills: `~/.claude/skills/reuse-before-build/` (or `~/.agents/skills/reuse-before-build/`)
 - DeepSeek Harness (`dsh`): `~/.dsh/skills/reuse-before-build/` (user) or `<repo>/.dsh/skills/` (project)
-- Or open **[web/index.html](https://1-dcjiang.github.io/reuse-before-build/web/index.html)** and pick your tool to copy the exact command or download the ready-made per-host `.zip` bundle.
+- Or open **[web/index.html](https://1-dcjiang.github.io/join-before-build/web/index.html)** and pick your tool to copy the exact command or download the ready-made per-host `.zip` bundle.
 
 Other placements in brief (exact rule-file names and character budgets: [`references/host-adapters.md`](references/host-adapters.md); full details in the [Developer guide](docs/DEVELOPMENT.md#install-options--localization-checks)):
 
@@ -110,7 +110,7 @@ CHANGELOG.md                           version history
 
 ## With skill vs without skill (A/B results summary)
 
-We run paired, same-model real-generation A/B evaluations (3B and 7B local Ollama models; raw JSON, response texts and human relevance labels all committed in `evals/`). Full prose and all 14 per-case tables live in **[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)** and on the **[project homepage](https://1-dcjiang.github.io/reuse-before-build/)**.
+We run paired, same-model real-generation A/B evaluations (3B and 7B local Ollama models; raw JSON, response texts and human relevance labels all committed in `evals/`). Full prose and all 14 per-case tables live in **[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)** and on the **[project homepage](https://1-dcjiang.github.io/join-before-build/)**.
 
 Honest bottom line so far (not marketing):
 
@@ -179,9 +179,9 @@ MIT, see [LICENSE](LICENSE).
 
 ### 三步试一次，告诉我们「找得准不准」
 
-1. **打开哪一页**：打开「证据台」页面的「调研与裁决工作台」——线上直达 **[证据台 · 调研与裁决工作台](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section)**，或在[首页](https://1-dcjiang.github.io/reuse-before-build/)点主按钮 **「🔍 先查一下有没有现成的」** 直达（本机服务运行时也可打开 `http://127.0.0.1:8787/evidence.html#workbench-section`）。
+1. **打开哪一页**：打开「证据台」页面的「调研与裁决工作台」——线上直达 **[证据台 · 调研与裁决工作台](https://1-dcjiang.github.io/join-before-build/web/evidence.html#workbench-section)**，或在[首页](https://1-dcjiang.github.io/join-before-build/)点主按钮 **「🔍 先查一下有没有现成的」** 直达（本机服务运行时也可打开 `http://127.0.0.1:8787/evidence.html#workbench-section`）。
 2. **填一个自己真想做的需求**：在「调研需求关键词」输入框里填一个你最近真想做的工具或功能（例如 `把长视频按静音剪成短视频` 或 `CSV 导入 SQLite 并汇总`），点击 **「三轮调研并打分」**。
-3. **把结果发回来**：点 **「复制 verdict.md」** 或 **「下载 verdict.md」**，把 **`verdict.md` 和一句「找得准不准」**（找到的仓库准不准、哪个跑偏了、漏掉了什么）发回你进来时所在的群；如果不是从群里来的，直接发 [GitHub Issues](https://github.com/1-dcjiang/reuse-before-build/issues) 即可，不用找群。
+3. **把结果发回来**：点 **「复制 verdict.md」** 或 **「下载 verdict.md」**，把 **`verdict.md` 和一句「找得准不准」**（找到的仓库准不准、哪个跑偏了、漏掉了什么）发回你进来时所在的群；如果不是从群里来的，直接发 [GitHub Issues](https://github.com/1-dcjiang/join-before-build/issues) 即可，不用找群。
 
 另外两点提前说清楚，免得大家以为坏了：
 - **GitHub Token 可以不填**：Token 框留空就能直接查（只是匿名 GitHub API 配额约每小时 60 次，填入后约 5000 次；Token 只存在你自己的浏览器里，发反馈时**不要**把 Token 贴出来）。

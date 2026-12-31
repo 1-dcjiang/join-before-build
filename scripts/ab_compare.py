@@ -202,7 +202,7 @@ def html_block_for(old: dict[str, Any], new: dict[str, Any], *, set_note: str = 
         "  </table></div>\n"
         f'  <p class="ab-note"><strong>{esc(baseline_note)}</strong></p>\n'
         + (f'  <p class="ab-note">{esc(set_note)}</p>\n' if set_note else "")
-        + '  <p class="ab-note">详细逐案例与完整指标见 <a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/relevance_rules_comparison.md">evals/relevance_rules_comparison.md</a>。</p>\n'
+        + '  <p class="ab-note">详细逐案例与完整指标见 <a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/relevance_rules_comparison.md">evals/relevance_rules_comparison.md</a>。</p>\n'
         "</div>"
     )
     return f"{AB_COMPARE_BEGIN}\n{inner}\n{AB_COMPARE_END}"

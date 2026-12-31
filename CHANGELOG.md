@@ -270,7 +270,7 @@
 - **未细审模块深度加固（PR #59–#60）**：
   - 修复 `wb-plugin.js` 9 项校验/安全/脚手架缺陷（含修正 DSH 路径至 `~/.dsh/skills/`、plain-object JSON 校验、BOM 与多行 YAML 防注入、`RegExp.exec()` 误报、拓宽密钥正则与 MCP `server.py` Windows UTF-8 兜底）；修复 `compare.js` 473 对中英双语对比误报红条与补齐行号偏移。
   - 加固 `workshop/{checker,sandbox,cli}.py`（相对链接防 SMB UNC / 越界与 `#anchor`、排除 `tests/`/`dist/`、Step 6 真实复算 SHA-256）、`server/providers/{licenses,packages}.py`（SPDX 大小写不敏感 + `OR`/`AND`/`+`/`WITH`、阻断 `UNLICENSED`/`Proprietary`/`SSPL` fail-open、捕获 `HTTPException` 与 PyPI PEP 508 防穿越）与 `compiler/`（`chat_prompt` 伴生文件预算、`description` 降级、`agents_md` 防穿越、`cursor_mdc` 安全 YAML、`skill_dir` 仅打包 3 个独立用户脚本并纳入 `canonical_digest`、`manifest.py` `%ct` 纪元）。
-- **GitHub Pages 在线站点**：新增 `.github/workflows/pages.yml`（固定真实 commit SHA + 零 CDN 门禁）并正式上线 `https://1-dcjiang.github.io/reuse-before-build/`；全仓同步至 `1.3.2`，离线测试增至 **232 项**。
+- **GitHub Pages 在线站点**：新增 `.github/workflows/pages.yml`（固定真实 commit SHA + 零 CDN 门禁）并正式上线 `https://1-dcjiang.github.io/join-before-build/`；全仓同步至 `1.3.2`，离线测试增至 **232 项**。
 
 ## 1.3.1 — 2026-12-27
 

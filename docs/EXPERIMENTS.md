@@ -2,7 +2,7 @@
 
 本文件集中存放 `reuse-before-build` 历次 A/B 实验的完整说明与逐案例大表，避免挤占 [README](../README.md) 的安装与使用篇幅。
 
-- 在线可视化版本见 [项目首页](https://1-dcjiang.github.io/reuse-before-build/)；
+- 在线可视化版本见 [项目首页](https://1-dcjiang.github.io/join-before-build/)；
 - 所有 `<!-- RBB:...:BEGIN -->` 与 `<!-- RBB:...:END -->` 之间的内容由 `scripts/ab_eval.py --inject-docs` 与 `scripts/ab_compare.py` 自动生成并校验（`--check-docs`），请勿手改；
 - 实验原始 JSON 与报告均在 [`evals/`](../evals/) 目录。
 
@@ -996,6 +996,7 @@ To test whether poor candidate selection was purely a 3B-model limit or a rule-d
 原始回复逐字保存在 `evals/ab_large_mcp_k2d8_holdout_results.json`，人工核对未核对项为 0。
 
 <!-- RBB:AB_LARGE_MCP:END -->
+
 
 <!-- RBB:AB_TOOL_AB:BEGIN -->
 ### 实验 D-9 · 只换检索工具、不换提示词：MCP 检索工具消融对照

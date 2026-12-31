@@ -170,8 +170,8 @@ def render_html_block(d_a: dict[str, Any], d_b: dict[str, Any]) -> str:
         f'  <p class="ab-note"><strong>D-8b · 6 道定稿前冻结全新题样本外检验</strong>（4 开源 + 2 私有，从未参与提示词与规则调参）：每臂 {n_b_per} 次共 {n_b} 次真实生成；累计输入 {pt_b:,} / 输出 {ct_b:,} token，接口重试 {ret_b} 次，空正文返回 {empty_b} 次。</p>\n'
         f"  {_table_rows_html(d_b)}\n"
         '  <p class="ab-note">“误推”列为正则上下文启发式判断（在淘汰理由中提及某仓库也可能被误判为正面提及）；非存在计数主要为 <code>dict/list</code>、<code>tree/commit</code>、<code>heic/heif</code> 等代码或格式斜杠词组误匹配。完整原始回复、人工核对标签与逐题数据见 '
-        '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_large_mcp_report.md">evals/ab_large_mcp_report.md</a> 与 '
-        '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_large_mcp_k2d8_results.json">原始 JSON</a>。</p>\n'
+        '<a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/ab_large_mcp_report.md">evals/ab_large_mcp_report.md</a> 与 '
+        '<a href="https://github.com/1-dcjiang/join-before-build/blob/main/evals/ab_large_mcp_k2d8_results.json">原始 JSON</a>。</p>\n'
         "</section>\n"
         f"{END}"
     )

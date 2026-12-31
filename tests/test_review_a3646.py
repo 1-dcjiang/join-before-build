@@ -25,9 +25,9 @@ from server.retrieval import (
 
 class TestRepoRecognitionAndD9Rescore(unittest.TestCase):
     def test_owner_digit_start_allowed_but_pure_numeric_ratio_rejected(self):
-        repos = ab_eval.extract_repo_candidates("推荐 1samyak/jsonl-log-summary 和 https://github.com/1-dcjiang/reuse-before-build")
+        repos = ab_eval.extract_repo_candidates("推荐 1samyak/jsonl-log-summary 和 https://github.com/1-dcjiang/join-before-build")
         self.assertIn("1samyak/jsonl-log-summary", [r.lower() for r in repos])
-        self.assertIn("1-dcjiang/reuse-before-build", [r.lower() for r in repos])
+        self.assertIn("1-dcjiang/join-before-build", [r.lower() for r in repos])
         self.assertEqual(ab_eval.extract_repo_candidates("比例 10/12-bit 与 3/4-inch 都不是仓库"), [])
 
     def test_reused_line_decline_context_and_none_fit_excluded(self):

@@ -981,7 +981,7 @@
       "lang": "en",
       "budget": { "unit": "chars", "field": "system_prompt", "limit": 8000 },
       "verified_at": "2026-11-09",
-      "source_url": "https://github.com/1-dcjiang/reuse-before-build",
+      "source_url": "https://github.com/1-dcjiang/join-before-build",
       "doc_anchor": "先认清四类落位",
       "doc_aliases": ["自研 Agent"]
     }
