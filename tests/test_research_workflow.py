@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 import unittest
+from pathlib import Path
 
 from server.research import expand_keywords, run_three_round_research
 from server.scoring import decide_verdict
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestThreeRoundResearch(unittest.TestCase):
@@ -328,6 +333,100 @@ class TestThreeRoundResearch(unittest.TestCase):
                 "pomodoro timer plugin OR extension OR cli",
             ],
         )
+
+    def test_expand_keywords_strips_quantifier_tokens_and_preserves_tech_tokens(self):
+        exp = expand_keywords("把 50MB 的 CSV 导入 SQLite 并去重汇总")
+        self.assertNotIn("50mb", exp["english_terms"])
+        self.assertEqual(exp["english_terms"][:3], ["csv", "sqlite", "import"])
+        self.assertIn("dedup", exp["english_terms"])
+        self.assertTrue(exp["queries"])
+        for q in exp["queries"]:
+            self.assertNotIn("50mb", q.lower())
+            self.assertIsNone(_CJK_RE.search(q), f"unexpected CJK in query {q!r}")
+        self.assertTrue(exp["queries"][0].startswith("csv sqlite "))
+
+        mixed = expand_keywords("10GB 500ms 1080p mp4 h264 utf8 sqlite3")
+        for dropped in ("10gb", "500ms", "1080p"):
+            self.assertNotIn(dropped, mixed["english_terms"])
+            for q in mixed["queries"]:
+                self.assertNotIn(dropped, q.lower().split())
+        self.assertEqual(mixed["english_terms"], ["mp4", "h264", "utf8", "sqlite3"])
+
+        quantifiers = (
+            "50MB 10GB 100KB 2TB 1PB 64KiB 512MiB 1GiB 2TiB "
+            "500ms 100us 50ns 30s 10sec 30secs 5min 10mins 2hr 24hrs "
+            "1080p 4k 100px 12pt 16dp 300dpi 72ppi 60hz 44.1khz 100mhz 2.4ghz "
+            "60fps 128bps 320kbps 100mbps 10gbps 500 1.5GB csv"
+        )
+        q_exp = expand_keywords(quantifiers)
+        self.assertEqual(q_exp["english_terms"], ["csv"])
+
+        tech_tokens = [
+            "utf8", "crc16", "crc32", "sha256", "base64", "mp3", "mp4",
+            "h264", "h265", "av1", "sqlite3", "python3", "http2", "http3",
+            "mv3", "i18n", "k8s", "s3", "oauth2", "v2", "2d", "3d", "7z",
+        ]
+        tech_exp = expand_keywords(" ".join(tech_tokens))
+        self.assertEqual(tech_exp["english_terms"], tech_tokens)
+
+    def test_browser_research_js_quantifier_stripping_parity(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        br_path = json.dumps(str(_ROOT / "web" / "assets" / "browser-research.js"))
+        tech_tokens = [
+            "utf8", "crc16", "crc32", "sha256", "base64", "mp3", "mp4",
+            "h264", "h265", "av1", "sqlite3", "python3", "http2", "http3",
+            "mv3", "i18n", "k8s", "s3", "oauth2", "v2", "2d", "3d", "7z",
+        ]
+        script = (
+            "const fs = require('fs'); const vm = require('vm');\n"
+            "const ctx = { URL, encodeURIComponent, TextEncoder, Uint8Array, Uint32Array, DataView, Blob, setTimeout, clearTimeout };\n"
+            "ctx.window = ctx; ctx.globalThis = ctx;\n"
+            f"vm.runInNewContext(fs.readFileSync({br_path}, 'utf8'), ctx);\n"
+            "const R = ctx.RBBBrowserResearch;\n"
+            "const zhNeed = '把 50MB 的 CSV 导入 SQLite 并去重汇总';\n"
+            "const mixedNeed = '10GB 500ms 1080p mp4 h264 utf8 sqlite3';\n"
+            "const shortNeed = '50MB 10GB csv sqlite';\n"
+            "const quantNeed = '50MB 10GB 100KB 2TB 500ms 30s 5min 1080p 4k 100px 300dpi 60fps 100mbps 1.5GB csv';\n"
+            f"const techNeed = {json.dumps(' '.join(tech_tokens))};\n"
+            "process.stdout.write(JSON.stringify({\n"
+            "  zh: { exp: R.expandNeedKeywords(zhNeed), q: R.buildSearchQuery(zhNeed, 64) },\n"
+            "  mixed: { exp: R.expandNeedKeywords(mixedNeed), q: R.buildSearchQuery(mixedNeed, 64) },\n"
+            "  short: { exp: R.expandNeedKeywords(shortNeed), q: R.buildSearchQuery(shortNeed, 64) },\n"
+            "  quant: { exp: R.expandNeedKeywords(quantNeed), q: R.buildSearchQuery(quantNeed, 64) },\n"
+            "  tech: R.expandNeedKeywords(techNeed).englishTerms\n"
+            "}));\n"
+        )
+        proc = subprocess.run(
+            [node, "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        res = json.loads(proc.stdout)
+
+        zh_exp = res["zh"]["exp"]
+        self.assertNotIn("50mb", zh_exp["englishTerms"])
+        self.assertNotIn("50mb", zh_exp["coreQuery"].lower())
+        self.assertNotIn("50mb", res["zh"]["q"].lower())
+        self.assertIn("csv", zh_exp["coreQuery"].lower().split())
+        self.assertIn("sqlite", zh_exp["coreQuery"].lower().split())
+        self.assertIsNone(_CJK_RE.search(res["zh"]["q"]))
+
+        mixed_exp = res["mixed"]["exp"]
+        for dropped in ("10gb", "500ms", "1080p"):
+            self.assertNotIn(dropped, mixed_exp["englishTerms"])
+            self.assertNotIn(dropped, mixed_exp["coreQuery"].lower().split())
+        self.assertEqual(mixed_exp["englishTerms"], ["mp4", "h264", "utf8", "sqlite3"])
+        self.assertEqual(mixed_exp["coreQuery"], "mp4 h264 utf8 sqlite3")
+
+        self.assertEqual(res["short"]["exp"]["coreQuery"], "csv sqlite")
+        self.assertEqual(res["quant"]["exp"]["englishTerms"], ["csv"])
+        self.assertEqual(res["quant"]["q"], "csv")
+        self.assertEqual(res["tech"], tech_tokens)
 
 
 if __name__ == "__main__":

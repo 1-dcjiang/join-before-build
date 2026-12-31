@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import subprocess
 import unittest
+import urllib.error
 from unittest import mock
 
 from scripts import ab_eval as ab
@@ -517,6 +519,96 @@ class TestAbEvalMetrics(unittest.TestCase):
         for fname in ("ab_results.json", "ab_tools_results.json", "ab_holdout_results.json"):
             payload = json.loads((ab.ROOT / "evals" / fname).read_text(encoding="utf-8"))
             self.assertEqual(ab.check_docs(payload), [], f"check_docs failed for {fname}")
+
+    def test_gh_verify_repo_falls_back_to_urllib_when_gh_unavailable(self):
+        recent_push = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        repo_payload = {
+            "full_name": "acme/verified-tool",
+            "license": {"spdx_id": "MIT"},
+            "archived": False,
+            "pushed_at": recent_push,
+            "stargazers_count": 321,
+            "description": "Verified via urllib fallback",
+        }
+
+        def make_http_resp(payload: dict) -> mock.MagicMock:
+            cm = mock.MagicMock()
+            cm.__enter__.return_value.read.return_value = json.dumps(payload).encode("utf-8")
+            return cm
+
+        for exc in (
+            FileNotFoundError("gh not found"),
+            OSError("exec format error"),
+            subprocess.TimeoutExpired(cmd=["gh", "api", "repos/acme/verified-tool"], timeout=30),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with (
+                    mock.patch("scripts.ab_eval.subprocess.run", side_effect=exc) as mock_run,
+                    mock.patch(
+                        "scripts.ab_eval.urllib.request.urlopen",
+                        return_value=make_http_resp(repo_payload),
+                    ) as mock_urlopen,
+                ):
+                    result = ab.gh_verify_repo("acme/verified-tool")
+
+                mock_run.assert_called_once()
+                mock_urlopen.assert_called_once()
+                req = mock_urlopen.call_args[0][0]
+                self.assertEqual(req.full_url, "https://api.github.com/repos/acme/verified-tool")
+                self.assertIs(result["exists"], True)
+                self.assertIs(result["usable"], True)
+                self.assertEqual(result["license"], "MIT")
+                self.assertEqual(result["stars"], 321)
+                self.assertEqual(result["url"], "https://github.com/acme/verified-tool")
+
+        # 404 via urllib fallback when gh is missing returns exists=False without crashing.
+        err_404 = urllib.error.HTTPError(
+            "https://api.github.com/repos/acme/missing", 404, "Not Found", {}, None
+        )
+        with (
+            mock.patch("scripts.ab_eval.subprocess.run", side_effect=FileNotFoundError("gh not found")),
+            mock.patch("scripts.ab_eval.urllib.request.urlopen", side_effect=err_404),
+        ):
+            res_404 = ab.gh_verify_repo("acme/missing")
+        self.assertIs(res_404["exists"], False)
+        self.assertIs(res_404["usable"], False)
+
+        # Network error in urllib fallback returns unverified without crashing.
+        with (
+            mock.patch("scripts.ab_eval.subprocess.run", side_effect=FileNotFoundError("gh not found")),
+            mock.patch("scripts.ab_eval.urllib.request.urlopen", side_effect=OSError("offline")),
+        ):
+            res_offline = ab.gh_verify_repo("acme/offline-repo")
+        self.assertEqual(res_offline["exists"], "unverified")
+        self.assertIs(res_offline["usable"], False)
+        self.assertIn("offline", res_offline["error"])
+
+    def test_gh_api_search_graceful_fallback_when_gh_unavailable(self):
+        for exc, expected_substr in (
+            (FileNotFoundError("gh not found"), "gh CLI not available: gh not found"),
+            (OSError("permission denied"), "gh CLI not available: permission denied"),
+            (
+                subprocess.TimeoutExpired(cmd=["gh", "api", "search/repositories?..."], timeout=30),
+                "gh api search timed out",
+            ),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with (
+                    mock.patch("scripts.ab_eval.subprocess.run", side_effect=exc) as mock_run,
+                    mock.patch("scripts.ab_eval.urllib.request.urlopen") as mock_urlopen,
+                ):
+                    cands, err = ab._gh_api_search("http load benchmark", per_page=10)
+
+                mock_run.assert_called_once()
+                mock_urlopen.assert_not_called()
+                self.assertEqual(cands, [])
+                self.assertEqual(err, expected_substr)
+
+        # End-to-end tool call degrades to an error dict instead of raising FileNotFoundError.
+        with mock.patch("scripts.ab_eval.subprocess.run", side_effect=FileNotFoundError("gh not found")):
+            tool_out = ab.run_rbb_candidates_tool("http load benchmark")
+        self.assertEqual(tool_out["candidates"], [])
+        self.assertIn("gh CLI not available", tool_out["error"])
 
 
 if __name__ == "__main__":

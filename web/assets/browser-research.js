@@ -160,10 +160,17 @@
     return false;
   }
 
+  var QUANTIFIER_TOKEN_RE = /^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|ms|us|ns|s|sec|secs|min|mins|hr|hrs|px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|p|k|m|g)?\+?$/i;
+
   function isConnectorStopToken(tok) {
     var lc = cleanStr(tok).toLowerCase();
     if (!lc) return true;
     return Boolean(CONNECTOR_STOPWORDS[lc]);
+  }
+
+  function isQuantifierToken(tok) {
+    var lc = cleanStr(tok).toLowerCase();
+    return Boolean(lc) && QUANTIFIER_TOKEN_RE.test(lc);
   }
 
   function selectConciseTerms(entryValidTerms, termFreq, englishTerms, maxTerms) {
@@ -245,6 +252,7 @@
         var term = entry.terms[k];
         var lc = term.toLowerCase();
         if (entry.isAscii) {
+          if (isQuantifierToken(term)) continue;
           if (!rawAsciiSeen[lc]) {
             rawAsciiSeen[lc] = 1;
             rawAsciiTerms.push(lc);
@@ -284,14 +292,16 @@
       if (englishTerms.length > 0) {
         coreQuery = englishTerms.slice(0, MAX_CORE_TERMS).join(" ");
       } else {
-        var fallbackParts = words.filter(function (w) { return !isQueryStopToken(w, false); });
+        var fallbackParts = words.filter(function (w) { return !isQuantifierToken(w) && !isQueryStopToken(w, false); });
+        if (!fallbackParts.length) fallbackParts = words.filter(function (w) { return !isQuantifierToken(w); });
         if (!fallbackParts.length) fallbackParts = words;
         coreQuery = fallbackParts.slice(0, MAX_CORE_TERMS).join(" ");
       }
     } else if (!hasCjk && words.length > 0) {
       var shortTerms = words.map(function (w) { return w.toLowerCase(); });
-      var strippedShort = shortTerms.filter(function (w) { return !isConnectorStopToken(w); });
-      var chosenShort = strippedShort.length ? strippedShort : shortTerms;
+      var nonQuantShort = shortTerms.filter(function (w) { return !isQuantifierToken(w); });
+      var strippedShort = nonQuantShort.filter(function (w) { return !isConnectorStopToken(w); });
+      var chosenShort = strippedShort.length ? strippedShort : (nonQuantShort.length ? nonQuantShort : shortTerms);
       if (chosenShort.length >= 4) {
         coreQuery = chosenShort.slice(0, MAX_CONCISE_TERMS).join(" ");
       } else {
@@ -348,7 +358,7 @@
       var sub = tok.split(/[_-]+/).filter(Boolean);
       var candidates = sub.length > 1 ? [tok].concat(sub) : [tok];
       candidates.forEach(function (piece) {
-        if (STOPWORDS[piece] || piece.length < 2 || seen["a:" + piece]) return;
+        if (STOPWORDS[piece] || isQuantifierToken(piece) || piece.length < 2 || seen["a:" + piece]) return;
         seen["a:" + piece] = 1;
         ascii.push(piece);
       });

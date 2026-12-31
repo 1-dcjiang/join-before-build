@@ -190,6 +190,19 @@ _EN_PROSE_STOPWORDS: frozenset[str] = frozenset(
 )
 
 
+_QUANTIFIER_TOKEN_RE = re.compile(
+    r"^\d+(?:\.\d+)?(?:b|kb|mb|gb|tb|pb|kib|mib|gib|tib|"
+    r"ms|us|ns|s|sec|secs|min|mins|hr|hrs|"
+    r"px|pt|dp|dpi|ppi|hz|khz|mhz|ghz|fps|bps|kbps|mbps|gbps|"
+    r"p|k|m|g)?\+?$",
+    re.IGNORECASE,
+)
+
+
+def _is_quantifier_token(token: str) -> bool:
+    return bool(token) and _QUANTIFIER_TOKEN_RE.fullmatch(token) is not None
+
+
 def _is_prose_stopword(token: str) -> bool:
     if token in _EN_PROSE_STOPWORDS:
         return True
@@ -275,8 +288,9 @@ def expand_keywords(need: str, lang: str = "") -> dict[str, Any]:
         for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", raw)
         if t.lstrip("-")
     ]
-    connector_filtered = [t for t in ascii_tokens if t not in _CONNECTOR_STOPWORDS]
-    selected_ascii = connector_filtered or ascii_tokens
+    non_quantifier = [t for t in ascii_tokens if not _is_quantifier_token(t)]
+    connector_filtered = [t for t in non_quantifier if t not in _CONNECTOR_STOPWORDS]
+    selected_ascii = connector_filtered or non_quantifier
     if len(raw.split()) > 6:
         filtered_ascii = [t for t in selected_ascii if not _is_prose_stopword(t)]
         selected_ascii = filtered_ascii or selected_ascii
