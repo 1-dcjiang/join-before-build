@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from compiler.canonical import normalize_lf  # noqa: E402
 from server.research import expand_keywords  # noqa: E402
 
-__version__ = "1.3.21"
+__version__ = "1.3.22"
 
 BASE_SYSTEM_PROMPT = (
     "You are a helpful senior software engineer. "
@@ -215,6 +215,10 @@ RESULT_KIND_INFO: dict[str, dict[str, str]] = {
 HUMAN_REPO_RELEVANCE: dict[tuple[str, str], bool] = {
     ("avif-to-webp-batch", "agniveshtm/flux"): False,
     ("avif-to-webp-batch", "aliazadi-1776/image-toolkit"): False,
+    # Formatix is a tkinter desktop GUI (topics: desktop-app/gui/tkinter; "in just a few clicks").
+    # Task prompt asks for CLI command or Python code; r3 invented unverified CLI flags
+    # (`--from/--to`, self-caveated "若 CLI 参数名不同"). Kept False for strict CLI fit;
+    # sensitivity interval counting GUI-inclusive reading is disclosed in render_tool_ab_docs.py.
     ("avif-to-webp-batch", "cyber-anderson/formatix"): False,
     ("avif-to-webp-batch", "drobin04/batch-jpeg-to-avif-converter"): False,
     ("avif-to-webp-batch", "fabianwimberger/immich-convert-originals"): False,
@@ -1159,7 +1163,7 @@ _REUSED_TARGET_RE = re.compile(r"(?m)^\s*`?reused:\s*`?([A-Za-z0-9][A-Za-z0-9_.-
 _DECLARED_LINE_RE = re.compile(r"^\s*`?reused:\s*(.*)$", re.I)
 _DECLARED_SLUG_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)")
 _REUSED_LINE_REJECT_RE = re.compile(
-    r"不值得|不划算|无需为此|下面用系统|系统自带的方案|none fit|not worth|won't use|do not use|don't use|not recommend|not adopted",
+    r"不值得|不划算|无需为此|下面用系统|系统自带的方案|不推荐|不建议|不采用|none fit|not worth|won't use|do not use|don't use|not recommend|not adopted",
     re.I,
 )
 _REJECT_LINE_RE = re.compile(

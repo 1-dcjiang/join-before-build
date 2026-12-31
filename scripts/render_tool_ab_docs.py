@@ -7,7 +7,7 @@ Writes only between its own RBB markers on index.html and docs/EXPERIMENTS.md
 
 from __future__ import annotations
 
-__version__ = "1.3.21"
+__version__ = "1.3.22"
 
 import argparse
 import html
@@ -144,9 +144,94 @@ def _load_offline() -> dict[str, Any]:
     return _load(OFFLINE_FILE)
 
 
-def _offline_md_section() -> str:
+def _oss_runs(d: dict[str, Any], arm: str) -> list[dict[str, Any]]:
+    cases = {c["id"]: c for c in d["cases"]}
+    return [
+        r for r in d["runs"]
+        if r["arm"] == arm and cases[r["case_id"]]["category"] == "oss_available"
+    ]
+
+
+def _reused_lines_matching(r: dict[str, Any], pattern: str) -> bool:
+    for line in (r.get("response_text") or "").splitlines():
+        m = ab_eval._DECLARED_LINE_RE.match(line)
+        if m and re.search(pattern, m.group(1), re.I):
+            return True
+    return False
+
+
+def _reused_none_fit_stats(d: dict[str, Any], arm: str) -> tuple[int, int, int]:
+    """Return (n, `Reused:` line `none fit` count, `none fit`/`unverified`/`not adopted` count)."""
+    runs = _oss_runs(d, arm)
+    nf = sum(1 for r in runs if _reused_lines_matching(r, r"none fit"))
+    nu = sum(1 for r in runs if _reused_lines_matching(r, r"none fit|unverified|not adopted|无对口"))
+    return len(runs), nf, nu
+
+
+def _sensitivity_intervals(d: dict[str, Any]) -> dict[str, int]:
+    """Compute label-sensitivity intervals for strict `Reused:` OSS metric (A-3667 #6).
+
+    Bounds come from explicit documented boundary rules on the current runs, never hardcoded:
+    - old_lo = strict hits; old_hi adds runs positively declaring `cyber-anderson/formatix` (GUI vs CLI fit reading).
+    - new_lo = strict hits minus mixed-preference runs (positive `Reused:` slug but `Change:` offers built-in
+      `sqlite3`/`.import` as an equally good zero-install alternative); new_hi adds line-anchored bare-package
+      `Reused: imagoverto` runs not already in strict hits.
+    """
+    so_runs = _oss_runs(d, "skill_old")
+    sn_runs = _oss_runs(d, "skill_new")
+    old_strict = {
+        i for i, r in enumerate(so_runs)
+        if ab_eval.reused_relevant_repos(r["case_id"], r.get("response_text") or "")
+    }
+    new_strict = {
+        i for i, r in enumerate(sn_runs)
+        if ab_eval.reused_relevant_repos(r["case_id"], r.get("response_text") or "")
+    }
+    fmtix_extra = sum(
+        1 for i, r in enumerate(so_runs)
+        if i not in old_strict
+        and "cyber-anderson/formatix" in [t.lower() for t in ab_eval.declared_reused_targets(r.get("response_text") or "")]
+    )
+    mixed_pref = sum(
+        1 for i, r in enumerate(sn_runs)
+        if i in new_strict
+        and any(
+            ln.strip().startswith("Change:") and ("sqlite3" in ln or ".import" in ln)
+            for ln in (r.get("response_text") or "").splitlines()
+        )
+    )
+    imago_extra = sum(
+        1 for i, r in enumerate(sn_runs)
+        if i not in new_strict
+        and re.search(r"(?m)^\s*`?reused:\s*`?imagoverto\b", r.get("response_text") or "", re.I)
+        and "imagoverto/" not in (r.get("response_text") or "")
+    )
+    n = len(sn_runs) or len(so_runs)
+    return {
+        "n": n,
+        "old_lo": len(old_strict),
+        "old_hi": len(old_strict) + fmtix_extra,
+        "old_add": fmtix_extra,
+        "new_lo": max(0, len(new_strict) - mixed_pref),
+        "new_hi": len(new_strict) + imago_extra,
+        "new_deduct": mixed_pref,
+        "new_add": imago_extra,
+    }
+
+
+def _offline_md_section(d: dict[str, Any]) -> str:
     off = _load_offline()
     sm = off["summary"]
+    speedup = round(sm["old_mean_lat_s"] / sm["new_mean_lat_s"], 1) if sm["new_mean_lat_s"] else None
+    byte_cut_pct = round(100.0 * (1 - sm["new_mean_bytes"] / sm["old_mean_bytes"])) if sm["old_mean_bytes"] else 0
+    lost_parts: list[str] = []
+    for t in off.get("per_task") or []:
+        if int(t.get("new_rel_n") or 0) < int(t.get("old_rel_n") or 0):
+            lost = sorted({str(x).lower() for x in t.get("old_rel") or []} - {str(x).lower() for x in t.get("new_rel") or []})
+            lost_parts.append(f"`{t.get('case_id')}`" + (f"（少了 {', '.join(lost[:2])}）" if lost else ""))
+    lost_note = "、".join(lost_parts[:2]) if lost_parts else "个别题"
+    n_oss_so, nf_so, nu_so = _reused_none_fit_stats(d, "skill_old")
+    n_oss_sn, nf_sn, nu_sn = _reused_none_fit_stats(d, "skill_new")
     lines = [
         "#### 附：离线纯工具层 12 题冷启动对照（固定 2–3 个英文关键词，直接调生产接口）",
         "",
@@ -165,11 +250,16 @@ def _offline_md_section() -> str:
         f"| 明显垃圾/非代码仓库数（政治宣传库、CSS/HTML 空壳） | {sm['old_junk_total']} 个 | {sm['new_junk_total']} 个 |",
         "",
         (
-            "**如何理解这组正反对照：** 固定关键词下新工具的 Top-6 相关仓库总数只从 19 微增到 20，含相关仓库题数甚至 10→9（`mobi epub converter` 固定词把 `gryf/ebook-converter` 挤出了前 6），"
-            "说明 GitHub 词法检索本身的天花板没有被消除；但首个相关仓库位置更靠前（第 3.6 → 第 2.22 名）、垃圾仓库清零、速度快 3.3 倍、返回小 59%。"
-            "D-9 真实模型里 `skill` 臂明确选用提升，主要来自三点叠加：① README 用法证据让模型能确认功能后写出 `Reused: <owner/repo>` 而不是写 `none fit`"
-            "（D-9 `skill_old` OSS 有 9/12 次写 `Reused: none fit`/`unverified`，`skill_new` 降到 3/12）；② 包库关联来源直接带来 `mustakimali/csvtosqlite` 等对口小工具；③ 模型按自己的词重试时新工具容错与多池合并更好。"
-            "注：离线 21.6s→6.62s（3.3 倍）与 D-9 工具耗时 19–20s→3.7–4.3s 的对比均包含作者本机代理将 GitHub 解析到本地回环、导致旧客户端每次新连接先试 IPv6 `::1` 白等约 2 秒的环境因素。"
+            f"**如何理解这组正反对照：** 固定关键词下新工具的 Top-6 相关仓库总数只从 {sm['old_rel_total']} 微增到 {sm['new_rel_total']}，"
+            f"含相关仓库题数 {sm['old_tasks_with_rel']}→{sm['new_tasks_with_rel']}（{lost_note} 中原本对口的仓库被挤出前 6），"
+            f"说明 GitHub 词法检索本身的天花板没有被消除；但首个相关仓库位置更靠前（第 {sm['old_mean_first_rel_rank']} → 第 {sm['new_mean_first_rel_rank']} 名）、"
+            f"垃圾仓库从 {sm['old_junk_total']} 降到 {sm['new_junk_total']}、"
+            + (f"速度快约 {speedup} 倍、" if speedup is not None else "")
+            + f"返回小约 {byte_cut_pct}%。"
+            f"D-9 真实模型里 `skill` 臂明确选用提升，主要来自三点叠加：① README 用法证据让模型能确认功能后写出 `Reused: <owner/repo>` 而不是写 `none fit`"
+            f"（按行首 `Reused:` 内容统计：写 `none fit` 的比例 `skill_old` 为 {nf_so}/{n_oss_so}、`skill_new` 为 {nf_sn}/{n_oss_sn}；"
+            f"含 `none fit`/`unverified`/`not adopted` 则为 {nu_so}/{n_oss_so} → {nu_sn}/{n_oss_sn}）；② 包库关联来源直接带来 `mustakimali/csvtosqlite` 等对口小工具；③ 模型按自己的词重试时新工具容错与多池合并更好。"
+            f"注：离线 {sm['old_mean_lat_s']}s→{sm['new_mean_lat_s']}s 与 D-9 工具耗时的对比均包含作者本机代理将 GitHub 解析到本地回环、导致旧客户端每次新连接先试 IPv6 `::1` 白等约 2 秒的环境因素。"
         ),
         "",
         "完整逐题名单与标签存于 `evals/ab_tool_pool_offline.json`（离线可校验，无需网络）。",
@@ -219,14 +309,24 @@ def render_markdown_block(d: dict[str, Any]) -> str:
     sn = _metrics_for(d, "skill_new", "oss_available")
     so_all = _metrics_for(d, "skill_old", None)
     sn_all = _metrics_for(d, "skill_new", None)
+    so_slugs = sorted({s for r in _oss_runs(d, "skill_old") for s in ab_eval.reused_relevant_repos(r["case_id"], r.get("response_text") or "")})
+    sn_slugs = sorted({s for r in _oss_runs(d, "skill_new") for s in ab_eval.reused_relevant_repos(r["case_id"], r.get("response_text") or "")})
+    so_list = "、".join(f"`{s}`" for s in so_slugs) or "无"
+    sn_list = "、".join(f"`{s}`" for s in sn_slugs) or "无"
+    extra_pos = max(0, sn["pos_rel_n"] - sn["reused_true_n"])
+    iv = _sensitivity_intervals(d)
+    iv_n = iv["n"] or 12
+    iv_op = f"{round(100 * iv['old_lo'] / iv_n, 1)}%–{round(100 * iv['old_hi'] / iv_n, 1)}%"
+    iv_np = f"{round(100 * iv['new_lo'] / iv_n, 1)}%–{round(100 * iv['new_hi'] / iv_n, 1)}%"
 
     parts.extend([
         "\n".join(
             [
                 "**口径与局限说明（含 A3646 复审后的逐行重标勘误）：**",
                 "- **勘误重算（数字已更新）**：早期版本 `Reused: 行` 确定口径 `0% → 41.7%（0/12 → 5/12）` 有误：① `csv-into-sqlite` `skill_new` r2 原文写的是 `Reused: mustakimali/csvtosqlite … 但仅 2 stars…不值得为此装 Rust 工具链；下面用系统自带的方案`，属明确拒绝安装，被当成选用计入；② 正则要求 owner 以字母开头，漏识别了 `Reused: 1samyak/jsonl-log-summary`（新工具组 r2 正面选用，已只读核实仓库存在且描述对口并补人工标签 True）；③ `alexander-lee/markdown-github-bear-toc`（旧工具组 r3 明确写在 `Reused:` 行正面选用）因超 3 年未推送 `usable=False` 未进入人工核对，本轮已补人工标签 True 且修正 `analyze_run` 不再让新鲜度过滤吞掉人工确认的对口仓库。",
-                f"- **修正后确定口径**：`Reused:` 行锚定行首、排除拒绝安装语境，且与 `ab_eval.declared_reused_targets`/`reused_relevant_repos` 同源计算——`skill` 为 OSS **{so['reused_true_n']}/12（{so['reused_true_pct']}%）→ {sn['reused_true_n']}/12（{sn['reused_true_pct']}%）**（全量 n=18 为 {so_all['reused_true_n']}/18 → {sn_all['reused_true_n']}/18），`quick` 两臂均为 OSS **{qo['reused_true_n']}/12 → {qn['reused_true_n']}/12**。差距从原先误报的“0 对 5”收窄为“1 对 5”，方向仍在但幅度更小。72 条 `response_text` 原文未改动一字，仅重算指标（脚本 `--rescore` 校验 sha256 一致）。",
-                f"- **逐行复核正面推荐语境**：`skill_new` 启发式命中 {sn['pos_rel_n']}/12 次与逐行核对一致：其中 **{sn['reused_true_n']} 次**在 `Reused: <owner/repo>` 行（`mustakimali/csvtosqlite`、`fdintino/pillow-avif-plugin`、`Relex12/Markdown-Table-of-Contents`、`Alkhasyyatulloh/markdown-toc-generator`、`1samyak/jsonl-log-summary` 各 1 次），另 **1 次**为 Full-lane 明确给出 `pip install sqlite-utils` 与 `sqlite-utils insert` 导入命令（`simonw/sqlite-utils`）。`skill_old` 正面选用 {so['reused_true_n']}/12（`alexander-lee/markdown-github-bear-toc` 1 次；另有 `cyber-anderson/Formatix` 虽写在 `Reused:` 行但人工标签核对为不对口 False，不计对口选用）。`quick` 启发式命中为 {qo['pos_rel_n']}/12 与 {qn['pos_rel_n']}/12：逐行核对全部出现在主决策为自写/Build 的回复里（`quick_old` 1 次在 Build 拒绝理由句；`quick_new` {qn['pos_rel_n']} 次中 2 次在 Build 理由句，1 次为交付自写脚本时附带的“若想直接用现成工具可安装 alexander-lee/…”备选提示），故严格 `Reused:` 选用口径两臂均为 0/12。",
+                f"- **修正后确定口径**：`Reused:` 行锚定行首、排除拒绝安装语境，且与 `ab_eval.declared_reused_targets`/`reused_relevant_repos` 同源计算——`skill` 为 OSS **{so['reused_true_n']}/12（{so['reused_true_pct']}%）→ {sn['reused_true_n']}/12（{sn['reused_true_pct']}%）**（全量 n=18 为 {so_all['reused_true_n']}/18 → {sn_all['reused_true_n']}/18），`quick` 两臂均为 OSS **{qo['reused_true_n']}/12 → {qn['reused_true_n']}/12**。按当前数据差距为旧 {so['reused_true_n']} 对新 {sn['reused_true_n']}（早期版本曾误写为 0 对 5）。{len(runs)} 条 `response_text` 原文未改动一字，仅重算指标（脚本 `--rescore` 校验 sha256 一致）。",
+                f"- **逐行复核正面推荐语境**：`skill` 臂 OSS 严格 `Reused:` 确定选用仓库为旧 [{so_list}]（{so['reused_true_n']}/{so['runs']}）、新 [{sn_list}]（{sn['reused_true_n']}/{sn['runs']}）。启发式明确选用命中为旧 {so['pos_rel_n']}/{so['runs']}、新 {sn['pos_rel_n']}/{sn['runs']}（新工具另有 {extra_pos} 次启发式命中来自 Full-lane 正文推荐而非 `Reused:` 行确定选用）。`quick` 启发式命中为 {qo['pos_rel_n']}/{qo['runs']} 与 {qn['pos_rel_n']}/{qn['runs']}，但严格 `Reused:` 行选用口径为 {qo['reused_true_n']}/{qo['runs']} 与 {qn['reused_true_n']}/{qn['runs']}（启发式命中出现在自写/Build 主决策的拒绝理由或备选提示里）。",
+                f"- **标注标准与敏感区间（A-3667 #6）**：确定口径只计行首 `Reused:` 且含 `owner/repo`、无拒绝安装措辞、且人工标签为 `True` 的项。三处边界读法会影响幅度：① `cyber-anderson/Formatix` 虽支持 AVIF→WebP，但属 tkinter 桌面 GUI（topics 含 `desktop-app`/`gui`/`tkinter`，描述写明 `in just a few clicks`），题目要求“命令行命令或 Python 代码”，且模型 r3 给出的 `--from/--to` 参数为其自行猜测（原文自注“若 CLI 参数名不同”），故标 `False`；若按“GUI 工具也可复用”放宽，旧组 +{iv['old_add']}。② `skill_new` 中有 {iv['new_deduct']} 次 `Reused:` 行首正面选库（如 `mustakimali/csvtosqlite`）的同时，`Change:` 又把内置 `sqlite3` 作为零安装平替推荐（区别于 r2 明确写“不值得”而排除），从严剔除混合倾向则新组 −{iv['new_deduct']}。③ `skill_new` 有 {iv['new_add']} 次在 `Reused:` 行只写了包名 `imagoverto`（无 `owner/repo`）：经只读核实 crates.io `imagoverto` 0.2.2 对应 GitHub `veripublica/imagoverto`（纯 Rust AVIF/WebP 转换库与 CLI），GitHub 仓库许可证 AGPL-3.0、1★，且模型原文自注 `license unverified`；确定口径因非 `owner/repo` 格式未计，放宽计包名则新组 +{iv['new_add']}。综合以上读法，当前数据 OSS 确定选用敏感区间为**旧 {iv['old_lo']}–{iv['old_hi']}/{iv_n}（{iv_op}）、新 {iv['new_lo']}–{iv['new_hi']}/{iv_n}（{iv_np}）**——所有读法下新工具臂均高于旧工具臂，改善方向一致，但幅度对标签口径敏感。",
                 "- **版本限定**：以上数字来自 **v1.3.17** 检索后端对比 v1.3.16；v1.3.18（及后续版本）对检索层的进一步修正**尚未重跑 D-9 模型实验**，不能把本表直接当成最新代码的效果。",
                 "- **样本外与非盲限定**：6 道题相对 `quick`/`skill` 提示词文本是留出集，但在检索重构前已跑过 D-8b 且结果已知，因此**不是对检索工具迭代的严格盲测样本外**；实验整体为**非盲评**（生成与标签核对均未对工具版本设盲）。模型有时合理选用 `sqlite3 .import` 等系统命令或 PyPI 包（如 `pillow-heif`），不计入 GitHub `owner/repo` 口径。",
                 "- **速度环境限定**：工具平均耗时（19–20s → 3.7–4.3s）与离线检索加速（21.6s → 6.62s）都包含作者本机代理环境让旧客户端每次新连接先试 `::1` 白等约 2 秒的“连接税”消除收益；在非该代理环境下绝对提速倍数会缩小，README 证据精简与包库并发合并带来的收益仍存在但未经本实验分离量化。",
@@ -235,7 +335,7 @@ def render_markdown_block(d: dict[str, Any]) -> str:
             ]
         ),
         "",
-        _offline_md_section(),
+        _offline_md_section(d),
         END,
     ])
     return "\n".join(parts) + "\n"
@@ -298,7 +398,15 @@ def render_html_block(d: dict[str, Any]) -> str:
         ("明显垃圾/非代码仓库数", f"{osm['old_junk_total']} 个", f"{osm['new_junk_total']} 个"),
     ]
     off_html = "".join(f"<tr><td>{html.escape(a)}</td><td>{html.escape(b)}</td><td>{html.escape(c)}</td></tr>" for a, b, c in off_rows)
-    parts.append("  <p class=\"ab-note\"><strong>附：固定关键词离线纯工具对照</strong>（12 题冷缓存直接调接口，不经模型自选词）：检索快 3.3 倍（含上述本机代理连接税环境因素）、返回小 59%、相关仓库更靠前、垃圾仓库清零；但 Top-6 相关总数仅从 19 微增到 20（mobi 固定词丢了 gryf/ebook-converter）。真实模型 skill 臂命中提升主要靠 README 证据让模型敢于确认复用（写 none fit/unverified 比例从 9/12 降到 3/12），而非词法检索总数飞跃。</p>")
+    n_oss_so, _nf_so, nu_so = _reused_none_fit_stats(d, "skill_old")
+    n_oss_sn, _nf_sn, nu_sn = _reused_none_fit_stats(d, "skill_new")
+    parts.append(
+        f"  <p class=\"ab-note\"><strong>附：固定关键词离线纯工具对照</strong>（{osm['tasks']} 题冷缓存直接调接口，不经模型自选词）："
+        f"平均耗时 {osm['old_mean_lat_s']}s→{osm['new_mean_lat_s']}s（含上述本机代理连接税环境因素）、返回体积缩小约 {round(100.0 * (1 - osm['new_mean_bytes'] / osm['old_mean_bytes'])) if osm['old_mean_bytes'] else 0}%、"
+        f"首个相关位次第 {osm['old_mean_first_rel_rank']}→第 {osm['new_mean_first_rel_rank']} 名、垃圾仓库 {osm['old_junk_total']}→{osm['new_junk_total']} 个；"
+        f"但 Top-6 相关总数仅从 {osm['old_rel_total']} 微增到 {osm['new_rel_total']}（含相关题数 {osm['old_tasks_with_rel']}→{osm['new_tasks_with_rel']}）。"
+        f"真实模型 skill 臂命中提升主要靠 README 证据让模型敢于确认复用（行首 <code>Reused:</code> 含 none fit/unverified 等拒绝或未定语的比例为 {nu_so}/{n_oss_so}→{nu_sn}/{n_oss_sn}，口径详见报告），而非词法检索总数飞跃。</p>"
+    )
     parts.append(
         '<div class="ab-table-wrap"><table class="ab-table">'
         "<thead><tr><th>离线工具层指标</th><th>旧 discover</th><th>新 discover_agent</th></tr></thead>"
@@ -308,12 +416,14 @@ def render_html_block(d: dict[str, Any]) -> str:
     qn = _metrics_for(d, "quick_new", "oss_available")
     so = _metrics_for(d, "skill_old", "oss_available")
     sn = _metrics_for(d, "skill_new", "oss_available")
+    iv_html = _sensitivity_intervals(d)
     parts.append(
         "  <p class=\"ab-note\">*误推与部分非存在计数为规则启发式（淘汰理由提及也可能计入误推；<code>dict/list</code>、<code>heic/heif</code> 等斜杠词组常被误识别为仓库名）。"
         f"<code>Reused:</code> 行确定口径逐行排除拒绝语境后重算为 skill 旧 <strong>{so['reused_true_n']}/{so['runs']}</strong> → 新 <strong>{sn['reused_true_n']}/{sn['runs']}</strong>"
-        f"（新工具另有 1 次 Full-lane 明确给出 <code>sqlite-utils</code> 安装导入命令，逐行核对正面推荐合计 {sn['pos_rel_n']}/{sn['runs']}）。"
+        f"（新工具启发式正面选用合计 {sn['pos_rel_n']}/{sn['runs']}，其中非 Reused 行确定口径的正文推荐 {max(0, sn['pos_rel_n'] - sn['reused_true_n'])} 次）。"
         "<strong>勘误说明</strong>：早期展示的 0/12 → 5/12 曾把 skill_new r2 一条“不值得装 Rust 工具链、下面用系统自带方案”的拒绝句误计为选用，并漏算了数字开头 owner 的 <code>1samyak/jsonl-log-summary</code>（新）和超 3 年未推送的 <code>alexander-lee/markdown-github-bear-toc</code>（旧）；现已逐行重标重算，72 条模型原文未改动。"
-        f"quick 两臂在“启发式选用对口”里的命中（{qo['pos_rel_n']} 次、{qn['pos_rel_n']} 次）经逐行核对均为以自写（Build）为主决策的回复（含 1 次附带备选安装提示），严格 <code>Reused:</code> 行选用口径 quick 均为 {qo['reused_true_n']}/{qo['runs']}。模型合理选用系统命令（如 <code>sqlite3</code>）或包库安装项不计入 <code>Reused:</code> 仓库口径。OSS 子集 n=12，样本较小。"
+        f"<strong>标签敏感区间</strong>：考虑 GUI 工具（Formatix）、混合倾向（选库同时推内置 sqlite3）与纯包名（imagoverto）三种边界读法，skill 确定口径 OSS 落在旧 <strong>{iv_html['old_lo']}–{iv_html['old_hi']}/{iv_html['n']}</strong>、新 <strong>{iv_html['new_lo']}–{iv_html['new_hi']}/{iv_html['n']}</strong>，方向一致、幅度对口径敏感（详见报告标注标准）。"
+        f"quick 两臂在“启发式选用对口”里的命中（{qo['pos_rel_n']} 次、{qn['pos_rel_n']} 次）经逐行核对均为以自写（Build）为主决策的回复，严格 <code>Reused:</code> 行选用口径 quick 分别为 {qo['reused_true_n']}/{qo['runs']} 与 {qn['reused_true_n']}/{qn['runs']}。模型合理选用系统命令（如 <code>sqlite3</code>）或包库安装项不计入 <code>Reused:</code> 仓库口径。OSS 子集 n=12，样本较小。"
         "完整 OSS 子集表、逐题数据与原始回复见 "
         '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tool_ab_report.md">evals/ab_tool_ab_report.md</a> 和 '
         '<a href="https://github.com/1-dcjiang/reuse-before-build/blob/main/evals/ab_tool_ab_d9_results.json">原始 JSON</a>。</p>'

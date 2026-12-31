@@ -23,10 +23,11 @@ from typing import Any, Sequence, TextIO
 
 from compiler.canonical import ROOT, load_canonical
 from compiler.compile import compile_host
+from server import scoring as rbb_scoring
 from server.app import EvidenceService, validate_workspace_path
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_VERSION = "1.3.21"
+SERVER_VERSION = "1.3.22"
 SERVER_INFO = {"name": "reuse-before-build", "version": SERVER_VERSION}
 
 TOOLS: list[dict[str, Any]] = [
@@ -276,26 +277,20 @@ class RbbMcpServer:
                 has_ecosystem_hits=(arguments["has_ecosystem_hits"] if isinstance(arguments.get("has_ecosystem_hits"), bool) else None),
             )
             # Compact MCP verdict: avoid repeating the full candidate list inside record + markdown.
-            # Order top_candidates by fit and total score (not caller input order) so the verdict's
-            # basis is included among the first entries.
-            def _int_score(v: Any) -> int:
-                return v if isinstance(v, int) and not isinstance(v, bool) else -1
-
-            def _cand_sort_key(c: dict[str, Any]) -> tuple[int, int]:
-                sc = c.get("scores") or {}
-                return (
-                    _int_score(sc.get("fit")),
-                    sum(v for v in sc.values() if isinstance(v, int) and not isinstance(v, bool)),
-                )
-
-            ordered_cands = sorted((c for c in cands if isinstance(c, dict)), key=_cand_sort_key, reverse=True)
+            # Use the exact same ranking key as decide_verdict so top_candidates always includes the
+            # candidate the verdict was based on (A-3667 light item).
+            ordered_cands = sorted(
+                (c for c in cands if isinstance(c, dict)),
+                key=rbb_scoring._candidate_rank_key,
+                reverse=True,
+            )
             top_summary = [
                 {
                     "repo": c.get("repo"),
                     "stars": c.get("stars"),
                     "license": c.get("license"),
                     "gate": c.get("gate"),
-                    "total": max(0, _cand_sort_key(c)[1]),
+                    "total": max(0, rbb_scoring._numeric_total(c.get("scores") or {})),
                 }
                 for c in ordered_cands[:5]
             ]

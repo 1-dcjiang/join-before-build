@@ -1,6 +1,6 @@
 # reuse-before-build
 
-**Version 1.3.21** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
+**Version 1.3.22** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -13,7 +13,7 @@ Ask for "a tool that cuts long videos into shorts" and the model writes a 1,400-
 **Try it & send feedback (3 steps):**
 1. Open the workbench on the Evidence page: [Evidence Workbench (`#workbench-section`)](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section) — or click **「🔍 先查一下有没有现成的」** on the [homepage](https://1-dcjiang.github.io/reuse-before-build/).
 2. Enter **one real need you actually want to build** (e.g. `video highlight clipper`) and click **「三轮调研并打分」**.
-3. Click **「复制 verdict.md」** or **「下载 verdict.md」**, then post **`verdict.md` plus one line on「找得准不准」**(how accurate the matches were) to the community group or a [GitHub issue](https://github.com/1-dcjiang/reuse-before-build/issues).
+3. Click **「复制 verdict.md」** or **「下载 verdict.md」**, then post **`verdict.md` plus one line on「找得准不准」**(how accurate the matches were) back to the project community group you came from (if you found this repo in one), or directly to a [GitHub issue](https://github.com/1-dcjiang/reuse-before-build/issues) (no group membership needed).
    - **GitHub Token is optional** — you can leave it blank (anonymous API quota is simply lower; keep it secret and never paste it into issues). **Without the local server running, the verdict is only ever `Unverified`** (deliberate conservative behavior, not a bug). For full verdicts, start locally (`start.cmd` on Windows, `./start.sh` on macOS/Linux) and open `http://127.0.0.1:8787/evidence.html#workbench-section`, or use the local MCP server.
 
 <details>
@@ -156,7 +156,7 @@ Check the script without network:
 python -m unittest discover -s tests -v
 ```
 
-Current suite: **391 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
+Current suite: **404 tests** (plus subtests), all offline; `ruff check .` is green. For a GitHub Enterprise host, pass `--gh-host ghe.example.com` (or set `GH_HOST`); the same host is used for both the auth check and the search subprocess.
 ## Three red lines
 
 - **No LICENSE file in a repo = not copyable, not contributable** (all rights reserved by default).
@@ -173,7 +173,7 @@ MIT, see [LICENSE](LICENSE).
 
 # 先复用，再新建（中文）
 
-**版本 1.3.21** · MIT · [变更记录](CHANGELOG.md)
+**版本 1.3.22** · MIT · [变更记录](CHANGELOG.md)
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 
@@ -181,7 +181,7 @@ MIT, see [LICENSE](LICENSE).
 
 1. **打开哪一页**：打开「证据台」页面的「调研与裁决工作台」——线上直达 **[证据台 · 调研与裁决工作台](https://1-dcjiang.github.io/reuse-before-build/web/evidence.html#workbench-section)**，或在[首页](https://1-dcjiang.github.io/reuse-before-build/)点主按钮 **「🔍 先查一下有没有现成的」** 直达（本机服务运行时也可打开 `http://127.0.0.1:8787/evidence.html#workbench-section`）。
 2. **填一个自己真想做的需求**：在「调研需求关键词」输入框里填一个你最近真想做的工具或功能（例如 `把长视频按静音剪成短视频` 或 `CSV 导入 SQLite 并汇总`），点击 **「三轮调研并打分」**。
-3. **把结果发回来**：点 **「复制 verdict.md」** 或 **「下载 verdict.md」**，把 **`verdict.md` 和一句「找得准不准」**（找到的仓库准不准、哪个跑偏了、漏掉了什么）发到群里，或者发到 [GitHub Issues](https://github.com/1-dcjiang/reuse-before-build/issues)。
+3. **把结果发回来**：点 **「复制 verdict.md」** 或 **「下载 verdict.md」**，把 **`verdict.md` 和一句「找得准不准」**（找到的仓库准不准、哪个跑偏了、漏掉了什么）发回你进来时所在的群；如果不是从群里来的，直接发 [GitHub Issues](https://github.com/1-dcjiang/reuse-before-build/issues) 即可，不用找群。
 
 另外两点提前说清楚，免得大家以为坏了：
 - **GitHub Token 可以不填**：Token 框留空就能直接查（只是匿名 GitHub API 配额约每小时 60 次，填入后约 5000 次；Token 只存在你自己的浏览器里，发反馈时**不要**把 Token 贴出来）。
@@ -223,7 +223,7 @@ Join 提 PR 进上游 → Extend 做官方插件 → Fork 改完回提 → Build
 - **中文完整版**：`references/zh-guide.md`，可整份注入 DeepSeek / 豆包 / Kimi / 通义 / 文心 / 元宝 / 智谱 / 星火的自定义提示，或作为知识文件上传。
 - **精简版（约 300 字）**：`references/host-adapters.md` 里的「精简版（中文）」，适合只有一个小提示词框的宿主。
 - **编码代理**：使用编译器生成的完整宿主文件（运行 `python -m compiler.compile` 生成在 `dist/<host>/`，或在 `web/index.html` 一键复制/下载）写入仓库根 `AGENTS.md` 或对应规则文件；`references/host-adapters.md` 里的「严格版」仅是补充门禁，不能替代完整规则。
-- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/reuse-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 217，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
+- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/reuse-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 226，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
 - **自适配**：装到清单里没列过的宿主也没关系——skill 内含自适配规则，会按那个宿主的格式（字段、布局、语言、工具）改包装，规则本身不动。
 - **给下游 vendor 与安装用户**：每个 tag 的 Release 附精简技能包 `reuse-before-build-v<版本>.zip`（只含技能运行文件，可直接放进 skills 目录）、`reuse-before-build-dist-v<版本>.zip`（54 宿主全量编译产物）、`manifest.json`、`integration-seam.md` 与 `SHA256SUMS`；完整源码请用 GitHub 自带 `Source code (zip)`。解压前可先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
 
