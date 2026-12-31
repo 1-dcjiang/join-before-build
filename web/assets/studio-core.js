@@ -1,4 +1,4 @@
-/* Original zero-dependency browser core for reuse-before-build Studio.
+/* Original zero-dependency browser core for join-before-build Studio.
  * Provides:
  *   - Pure-JS UTF-8 + FIPS 180-4 SHA-256 (works under file:// without crypto.subtle)
  *   - Pure-JS IEEE CRC-32 + standards-compliant deterministic PKZIP builder
@@ -1500,13 +1500,13 @@
   /* ── AI Bridge Integration Snippets (Let the user's OWN AI drive this tool) ── */
   function buildAiIntegrationSnippets(opts) {
     var o = opts || {};
-    var repoPath = o.repoPath || "/path/to/reuse-before-build";
+    var repoPath = o.repoPath || "/path/to/join-before-build";
     var serverUrl = o.serverUrl || "http://127.0.0.1:8787";
     var pythonBin = o.pythonBin || "python";
 
     var mcpJson = JSON.stringify({
       mcpServers: {
-        "reuse-before-build": {
+        "join-before-build": {
           command: pythonBin,
           args: ["-m", "mcp.server"],
           cwd: repoPath
@@ -1515,18 +1515,18 @@
     }, null, 2);
 
     var codexToml = [
-      "[mcp_servers.reuse_before_build]",
+      "[mcp_servers.join_before_build]",
       'command = "' + pythonBin + '"',
       'args = ["-m", "mcp.server"]',
       'cwd = "' + repoPath + '"'
     ].join("\n");
 
-    var claudeCli = 'claude mcp add reuse-before-build -e PYTHONPATH="' + repoPath + '" -- ' + pythonBin + ' -m mcp.server';
+    var claudeCli = 'claude mcp add join-before-build -e PYTHONPATH="' + repoPath + '" -- ' + pythonBin + ' -m mcp.server';
 
     var dshSetup = [
       "# 1) 安装 Skill 到 DeepSeek Harness (dsh)",
-      "mkdir -p ~/.dsh/skills/reuse-before-build",
-      "cp -r " + repoPath + "/SKILL.md " + repoPath + "/references ~/.dsh/skills/reuse-before-build/",
+      "mkdir -p ~/.dsh/skills/join-before-build",
+      "cp -r " + repoPath + "/SKILL.md " + repoPath + "/references ~/.dsh/skills/join-before-build/",
       "",
       "# 2) 或让 DSH 通过 MCP 调用 8 个实时工具（调研/打分/裁决/深度审计/工坊校验/沙箱/打包）",
       pythonBin + " -m mcp.server"

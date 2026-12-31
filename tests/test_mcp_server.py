@@ -52,7 +52,7 @@ class TestMcpServer(unittest.TestCase):
     def test_initialize_and_list_four_tools(self):
         init = self.server.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         assert init is not None
-        self.assertEqual(init["result"]["serverInfo"]["name"], "reuse-before-build")
+        self.assertEqual(init["result"]["serverInfo"]["name"], "join-before-build")
         self.assertEqual(init["result"]["serverInfo"]["version"], SERVER_VERSION)
         skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         m = re.search(r"(?m)^version:\s*([^\s#]+)", skill_text)
@@ -127,7 +127,7 @@ class TestMcpServer(unittest.TestCase):
         )
         assert pack_resp is not None
         pack = pack_resp["result"]["structuredContent"]
-        self.assertEqual(pack["target"], ".cursor/rules/reuse-before-build.mdc")
+        self.assertEqual(pack["target"], ".cursor/rules/join-before-build.mdc")
         self.assertIn("RBB:INVARIANTS:BEGIN", pack["content"])
 
         # 4. rbb_check

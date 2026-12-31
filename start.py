@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency turnkey launcher for reuse-before-build (RBB) Studio and MCP."""
+"""Zero-dependency turnkey launcher for join-before-build (RBB) Studio and MCP."""
 
 from __future__ import annotations
 
@@ -51,14 +51,14 @@ def build_mcp_snippets(repo_root: Path, python_exe: str) -> str:
         "env": {"PYTHONPATH": root_str},
     }
     mcp_servers_block = json.dumps(
-        {"mcpServers": {"reuse-before-build": json_server}},
+        {"mcpServers": {"join-before-build": json_server}},
         indent=2,
     )
 
     claude_cli_payload = json.dumps(json_server)
     codex_toml = "\n".join(
         [
-            "[mcp_servers.reuse-before-build]",
+            "[mcp_servers.join-before-build]",
             f"command = {json.dumps(py_str, ensure_ascii=False)}",
             'args = ["-m", "mcp.server"]',
             f"cwd = {json.dumps(root_str, ensure_ascii=False)}",
@@ -67,14 +67,14 @@ def build_mcp_snippets(repo_root: Path, python_exe: str) -> str:
     )
 
     sections = [
-        "# reuse-before-build (RBB) MCP Server Configuration",
+        "# join-before-build (RBB) MCP Server Configuration",
         f"# Repo root: {root_str}",
         f"# Python:    {py_str}",
         "",
         "## 1. Claude Code (.mcp.json or `claude mcp add-json`)",
         mcp_servers_block,
         "",
-        f"# Or register via CLI:\n# claude mcp add-json reuse-before-build {shlex.quote(claude_cli_payload)}",
+        f"# Or register via CLI:\n# claude mcp add-json join-before-build {shlex.quote(claude_cli_payload)}",
         "",
         "## 2. Cursor (.cursor/mcp.json or ~/.cursor/mcp.json)",
         mcp_servers_block,
@@ -111,7 +111,7 @@ def _print_banner(base_url: str, entry_page: str, bind_host: str) -> None:
     entry_url = f"{base_url}/{entry_page}"
     lines = [
         "=" * 64,
-        "reuse-before-build (RBB) Local Studio",
+        "join-before-build (RBB) Local Studio",
         "=" * 64,
         f"Studio URL : {entry_url}",
         f"Listening  : {bind_host} ({base_url})",
@@ -141,7 +141,7 @@ def _open_browser_safely(url: str) -> None:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Zero-dependency launcher for reuse-before-build Local Studio",
+        description="Zero-dependency launcher for join-before-build Local Studio",
     )
     parser.add_argument(
         "--host",

@@ -1,4 +1,4 @@
-/* Original zero-dependency browser BYOK AI client for reuse-before-build Studio.
+/* Original zero-dependency browser BYOK AI client for join-before-build Studio.
  * Exports window.RBBAiClient:
  *   - buildRequest(cfg, messages, opts): pure multi-protocol request builder (openai / anthropic / gemini)
  *   - extractResponseText(protocol, json): pure assistant text extractor across all 3 protocols
@@ -648,7 +648,7 @@
     var arch = String(archetypeId || "default").trim();
 
     var common = [
-      "You are an expert code and artifact generator for reuse-before-build Studio.",
+      "You are an expert code and artifact generator for join-before-build Studio.",
       "Output rules (strict):",
       "1. Emit ONLY raw files using exact delimiter lines: `===FILE: relative/path===`.",
       "2. Do NOT add conversational prose outside file blocks and do NOT wrap file contents in outer markdown code fences.",

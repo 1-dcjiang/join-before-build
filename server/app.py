@@ -922,7 +922,7 @@ def resolve_bind_config(*, allow_lan: bool, port: int, token: str) -> tuple[str,
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="reuse-before-build local evidence server")
+    parser = argparse.ArgumentParser(description="join-before-build local evidence server")
     parser.add_argument("--port", type=int, default=8787, help="Port to bind (default: 8787)")
     parser.add_argument("--allow-lan", action="store_true", help="Bind 0.0.0.0 (requires --token)")
     parser.add_argument("--token", default="", help="Bearer token (required with --allow-lan)")
@@ -957,7 +957,7 @@ def main(argv: list[str] | None = None) -> int:
         allow_lan=args.allow_lan,
         allowed_hosts=args.allowed_host,
     )
-    print(f"reuse-before-build evidence server listening on http://{host}:{port}")
+    print(f"join-before-build evidence server listening on http://{host}:{port}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

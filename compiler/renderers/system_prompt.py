@@ -9,7 +9,7 @@ from compiler.renderers._common import standard_en_sections
 
 def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     header = (
-        f"# System Prompt — Reuse Before Build ({host['name']} · v{sources.version})\n\n"
+        f"# System Prompt — Join Before Build ({host['name']} · v{sources.version})\n\n"
         f"> Placement: {host['target']}. Bind `search`, `fetch`, and `gh` tools if available; "
         "without network/tools, output a copy-paste search checklist and mark facts unverified.\n\n"
         "## Core rules"

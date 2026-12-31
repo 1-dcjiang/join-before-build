@@ -44,7 +44,7 @@ jobs:
             "${TAG_NAME}"
             release-out/*
             --verify-tag
-            --title "reuse-before-build ${TAG_NAME}"
+            --title "join-before-build ${TAG_NAME}"
             --generate-notes
           )
           if [[ "${TAG_NAME}" == *-* ]]; then

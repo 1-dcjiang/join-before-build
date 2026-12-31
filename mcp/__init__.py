@@ -1,5 +1,5 @@
-"""Zero-dependency MCP stdio server for reuse-before-build."""
+"""Zero-dependency MCP stdio server for join-before-build."""
 
 from __future__ import annotations
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"

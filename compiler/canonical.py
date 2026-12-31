@@ -1,4 +1,4 @@
-"""Read-only loader for canonical reuse-before-build sources."""
+"""Read-only loader for canonical join-before-build sources."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Class B renderer: Cursor .cursor/rules/reuse-before-build.mdc."""
+"""Class B renderer: Cursor .cursor/rules/join-before-build.mdc."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from compiler.canonical import CanonicalSources, parse_frontmatter
 from compiler.renderers import RenderedArtifact
 from compiler.renderers._common import standard_en_sections
 
-DEFAULT_RELPATH = ".cursor/rules/reuse-before-build.mdc"
+DEFAULT_RELPATH = ".cursor/rules/join-before-build.mdc"
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -58,12 +58,12 @@ def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     desc_json = json.dumps(" ".join(sources.description.splitlines()), ensure_ascii=False)
     frontmatter = (
         "---\n"
-        "name: reuse-before-build\n"
+        "name: join-before-build\n"
         f"description: {desc_json}\n"
         'globs: ["**/*"]\n'
         "alwaysApply: true\n"
         "---\n\n"
-        "# Reuse Before Build (Cursor Rule)\n\n"
+        "# Join Before Build (Cursor Rule)\n\n"
         "## Core rules"
     )
     sections = standard_en_sections(

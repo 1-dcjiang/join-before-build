@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: http: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'">
-  <title>reuse-before-build · 动手写之前，先查有没有现成的</title>
+  <title>join-before-build · 动手写之前，先查有没有现成的</title>
   <style>
     :root { --bg: #0b1120; --card: #111827; --line: #1f2937; --ink: #f8fafc; --muted: #94a3b8; --sky: #38bdf8; --emerald: #34d399; }
     * { box-sizing: border-box; }
@@ -56,7 +56,7 @@
 <body>
   <main class="wrap">
     <span class="badge">先别急着造 · 先搜开源 · 优先给上游提 PR · MIT</span>
-    <h1>reuse-before-build · 动手写之前，先查有没有现成的</h1>
+    <h1>join-before-build · 动手写之前，先查有没有现成的</h1>
     <p class="lead">AI 写代码最常见的毛病，是把已经有的东西重写一遍，还写得更差。装上这个技能，它会先搜开源、评估能不能用，能给上游提 PR 就不新建项目。</p>
 
     <div class="cta-row">
@@ -95,7 +95,7 @@
         <p>并排查看同一份规则在不同 AI 工具里的包装差异，确认核心规则完全一致。</p>
       </a>
     </nav>
-    <p class="ab-note">v1.3.15 起安装包瘦身：Release 的 <a href="https://github.com/1-dcjiang/join-before-build/releases/latest">reuse-before-build-v&lt;版本&gt;.zip</a> 只含技能运行文件（完整规则注入实测 4,468 token，description 压到 217 字符），解压后直接放进 skills 目录，不再拖入整个开发仓库。提示词框较小的聊天模型可直接粘贴 <a href="https://github.com/1-dcjiang/join-before-build/blob/main/QUICK_PROMPT.md">QUICK_PROMPT.md</a>（109 词，约 137 token）。</p>
+    <p class="ab-note">v1.3.15 起安装包瘦身：Release 的 <a href="https://github.com/1-dcjiang/join-before-build/releases/latest">join-before-build-v&lt;版本&gt;.zip</a> 只含技能运行文件（完整规则注入实测 4,468 token，description 压到 226 字符），解压后直接放进 skills 目录，不再拖入整个开发仓库。提示词框较小的聊天模型可直接粘贴 <a href="https://github.com/1-dcjiang/join-before-build/blob/main/QUICK_PROMPT.md">QUICK_PROMPT.md</a>（109 词，约 137 token）。</p>
 
     <section class="ab-section" aria-label="装与不装对照测试">
       <h2>装这个技能 vs 不装：有没有真的少造轮子？</h2>

@@ -1,6 +1,6 @@
-# reuse-before-build
+# join-before-build
 
-**Version 1.3.22** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
+**Version 1.3.23** · MIT · [CHANGELOG](CHANGELOG.md) · [Developer guide](docs/DEVELOPMENT.md)
 
 > An AI agent skill: **before writing a new program, search for the existing open-source implementation and join that repo as a public contributor — instead of shipping a worse duplicate.**
 
@@ -44,11 +44,13 @@ This skill makes "search → evaluate → contribute → build last" an executab
 
 ## Install
 
-The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): **use the lean runtime skill bundle — not the whole dev repo**. Download `reuse-before-build-v<version>.zip` from [GitHub Releases](https://github.com/1-dcjiang/join-before-build/releases) (contains only `SKILL.md`, `QUICK_PROMPT.md`, `references/`, three helper scripts and contracts — no `evals/`, tests or servers; full source code is in GitHub's built-in *Source code* archives). Extract it and drop that folder into your skills directory:
+The fastest way (Claude Skills, Agent Skills hosts, or DeepSeek Harness `dsh`): **use the lean runtime skill bundle — not the whole dev repo**. Download `join-before-build-v<version>.zip` from [GitHub Releases](https://github.com/1-dcjiang/join-before-build/releases) (contains only `SKILL.md`, `QUICK_PROMPT.md`, `references/`, three helper scripts and contracts — no `evals/`, tests or servers; full source code is in GitHub's built-in *Source code* archives). Extract it and drop that folder into your skills directory:
 
-- Claude / generic skills: `~/.claude/skills/reuse-before-build/` (or `~/.agents/skills/reuse-before-build/`)
-- DeepSeek Harness (`dsh`): `~/.dsh/skills/reuse-before-build/` (user) or `<repo>/.dsh/skills/` (project)
+- Claude / generic skills: `~/.claude/skills/join-before-build/` (or `~/.agents/skills/join-before-build/`)
+- DeepSeek Harness (`dsh`): `~/.dsh/skills/join-before-build/` (user) or `<repo>/.dsh/skills/` (project)
 - Or open **[web/index.html](https://1-dcjiang.github.io/join-before-build/web/index.html)** and pick your tool to copy the exact command or download the ready-made per-host `.zip` bundle.
+
+> Upgrading from `reuse-before-build` (skill renamed to `join-before-build`): remove or rename any old `~/.claude/skills/reuse-before-build/`, `~/.dsh/skills/reuse-before-build/` or `.cursor/rules/reuse-before-build.mdc` so your host does not load two copies of the rule.
 
 Other placements in brief (exact rule-file names and character budgets: [`references/host-adapters.md`](references/host-adapters.md); full details in the [Developer guide](docs/DEVELOPMENT.md#install-options--localization-checks)):
 
@@ -173,7 +175,7 @@ MIT, see [LICENSE](LICENSE).
 
 # 先复用，再新建（中文）
 
-**版本 1.3.22** · MIT · [变更记录](CHANGELOG.md)
+**版本 1.3.23** · MIT · [变更记录](CHANGELOG.md)
 
 > 一个面向 AI 编程助手的 Skill：**在写新程序之前，先去找已经存在的公开实现，并优先加入那个仓库、成为公共贡献者，而不是从零再造一个。**
 
@@ -223,9 +225,9 @@ Join 提 PR 进上游 → Extend 做官方插件 → Fork 改完回提 → Build
 - **中文完整版**：`references/zh-guide.md`，可整份注入 DeepSeek / 豆包 / Kimi / 通义 / 文心 / 元宝 / 智谱 / 星火的自定义提示，或作为知识文件上传。
 - **精简版（约 300 字）**：`references/host-adapters.md` 里的「精简版（中文）」，适合只有一个小提示词框的宿主。
 - **编码代理**：使用编译器生成的完整宿主文件（运行 `python -m compiler.compile` 生成在 `dist/<host>/`，或在 `web/index.html` 一键复制/下载）写入仓库根 `AGENTS.md` 或对应规则文件；`references/host-adapters.md` 里的「严格版」仅是补充门禁，不能替代完整规则。
-- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/reuse-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 226，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
+- **DeepSeek Harness（dsh）**：整个目录放到 `~/.dsh/skills/join-before-build/`（或 `~/.agents/skills/`，项目级放 `<仓库>/.dsh/skills/`）。dsh 只扫一层目录，且目录里展示的 description 上限 500 字符——本 skill 已压到 226，中文触发词在前，直接拷不用改。细节见 `references/host-adapters.md` 的「A 类补充」。
 - **自适配**：装到清单里没列过的宿主也没关系——skill 内含自适配规则，会按那个宿主的格式（字段、布局、语言、工具）改包装，规则本身不动。
-- **给下游 vendor 与安装用户**：每个 tag 的 Release 附精简技能包 `reuse-before-build-v<版本>.zip`（只含技能运行文件，可直接放进 skills 目录）、`reuse-before-build-dist-v<版本>.zip`（54 宿主全量编译产物）、`manifest.json`、`integration-seam.md` 与 `SHA256SUMS`；完整源码请用 GitHub 自带 `Source code (zip)`。解压前可先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
+- **给下游 vendor 与安装用户**：每个 tag 的 Release 附精简技能包 `join-before-build-v<版本>.zip`（只含技能运行文件，可直接放进 skills 目录）、`join-before-build-dist-v<版本>.zip`（54 宿主全量编译产物）、`manifest.json`、`integration-seam.md` 与 `SHA256SUMS`；完整源码请用 GitHub 自带 `Source code (zip)`。解压前可先 `sha256sum -c SHA256SUMS`。本地重打包用 `python scripts/make_release_bundle.py`。
 
 ## 三条底线
 

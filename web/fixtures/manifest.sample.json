@@ -32,7 +32,7 @@
       "name": "Cursor",
       "class": "B",
       "variant": "cursor_mdc",
-      "path": "dist/cursor/.cursor/rules/reuse-before-build.mdc",
+      "path": "dist/cursor/.cursor/rules/join-before-build.mdc",
       "bytes": 2480,
       "sha256": "c5a8e3b9d2f1",
       "budget": { "unit": "chars", "field": "description", "limit": 500, "used": 620 },

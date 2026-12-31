@@ -22,5 +22,5 @@ for py in python3 python; do
     fi
 done
 
-printf '%s\n' "[reuse-before-build] Python 3.10+ (python3 or python) was not found on PATH." >&2
+printf '%s\n' "[join-before-build] Python 3.10+ (python3 or python) was not found on PATH." >&2
 exit 1

@@ -2,9 +2,9 @@
 """为下游 vendor 与静态站打一份可校验的发布包。
 
 产物（放在 --out-dir）：
-  reuse-before-build-v<version>.zip       **精简技能安装包**（编译器 skill_dir 运行产物 + 说明），可直接拖进 skills 目录
+  join-before-build-v<version>.zip       **精简技能安装包**（编译器 skill_dir 运行产物 + 说明），可直接拖进 skills 目录
                                            （完整源码请用 GitHub Release 自带的 Source code 压缩包，不再把 evals/tests 塞进技能包）
-  reuse-before-build-dist-v<version>.zip  编译器产出的全量 dist/（54 宿主 + manifest.json）
+  join-before-build-dist-v<version>.zip  编译器产出的全量 dist/（54 宿主 + manifest.json）
   manifest.json                           编译器产出的宿主产物索引（供静态站从 Release 读取）
   integration-seam.md                     接入口与薄适配层指南，供 vendor 直接读
   SHA256SUMS                              上面四个文件的 sha256，`sha256sum -c` 可直接验
@@ -30,7 +30,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -139,16 +139,16 @@ def _compile_dist_files() -> dict[str, bytes]:
     return normalized
 
 
-_SKILL_ZIP_README = """# reuse-before-build (runtime skill package)
+_SKILL_ZIP_README = """# join-before-build (runtime skill package)
 
 Version {version} · MIT · Minimal skill bundle for Agent Skills hosts (no evals, tests or dev servers inside).
 
 ## Install
 
-Drop this whole folder (`reuse-before-build-{version}/`) into your host's skills directory and rename it to `reuse-before-build` (or keep it next to other skill folders per your host's convention):
+Drop this whole folder (`join-before-build-{version}/`) into your host's skills directory and rename it to `join-before-build` (or keep it next to other skill folders per your host's convention):
 
-- Claude / generic skills: `~/.claude/skills/reuse-before-build/` (or `~/.agents/skills/reuse-before-build/`)
-- DeepSeek Harness (`dsh`): `~/.dsh/skills/reuse-before-build/`
+- Claude / generic skills: `~/.claude/skills/join-before-build/` (or `~/.agents/skills/join-before-build/`)
+- DeepSeek Harness (`dsh`): `~/.dsh/skills/join-before-build/`
 
 ## What is inside
 
@@ -194,7 +194,7 @@ def _skill_package_files(version: str) -> dict[str, bytes]:
 
 def _write_skill_archive(version: str, dest: Path) -> Path:
     files = _skill_package_files(version)
-    prefix = f"reuse-before-build-{version}/"
+    prefix = f"join-before-build-{version}/"
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for inner_rel, raw in sorted(files.items()):
             info = zipfile.ZipInfo(filename=prefix + inner_rel, date_time=ZIP_FIXED_TIME)
@@ -209,7 +209,7 @@ def _write_skill_archive(version: str, dest: Path) -> Path:
 
 def _write_dist_assets(version: str, out_dir: Path, files: dict[str, bytes]) -> tuple[Path, Path]:
     out_dir = Path(out_dir).resolve()
-    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
+    dist_archive = out_dir / f"join-before-build-dist-v{version}.zip"
     manifest_file = out_dir / "manifest.json"
     for path in (dist_archive, manifest_file):
         if path.exists() or path.is_symlink():
@@ -236,7 +236,7 @@ def _write_dist_assets(version: str, out_dir: Path, files: dict[str, bytes]) -> 
 def build_dist_assets(version: str, out_dir: Path) -> tuple[Path, Path]:
     """编译全量宿主产物并写出确定性 dist zip 与顶层 manifest.json。"""
     out_dir = Path(out_dir).resolve()
-    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
+    dist_archive = out_dir / f"join-before-build-dist-v{version}.zip"
     manifest_file = out_dir / "manifest.json"
     for path in (dist_archive, manifest_file):
         if path.exists() or path.is_symlink():
@@ -249,8 +249,8 @@ def build_dist_assets(version: str, out_dir: Path) -> tuple[Path, Path]:
 def build(version: str, out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir).resolve()
     ensure_release_policy(version)
-    archive = out_dir / f"reuse-before-build-v{version}.zip"
-    dist_archive = out_dir / f"reuse-before-build-dist-v{version}.zip"
+    archive = out_dir / f"join-before-build-v{version}.zip"
+    dist_archive = out_dir / f"join-before-build-dist-v{version}.zip"
     manifest_file = out_dir / "manifest.json"
     doc = out_dir / "integration-seam.md"
     sums = out_dir / "SHA256SUMS"

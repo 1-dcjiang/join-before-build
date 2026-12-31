@@ -1,4 +1,4 @@
-/* Zero-dependency browser research, scoring, verdict & recheck engine for reuse-before-build.
+/* Zero-dependency browser research, scoring, verdict & recheck engine for join-before-build.
  * Exports window.RBBBrowserResearch (zero network calls on load):
  *   expandNeedKeywords, buildSearchQuery, buildManualChecklist, scoreCandidate,
  *   decideVerdict, buildVerdictMarkdown, parseVerdictMarkdown, runResearch, recheckVerdictMarkdown

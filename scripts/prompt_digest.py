@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reuse-before-build · 粘贴型提示词的版本摘要
+"""join-before-build · 粘贴型提示词的版本摘要
 
 `references/host-adapters.md` 里那几段"复制粘贴就能用"的提示词，最容易在复制、
 精简、翻译的过程中静默走样。这个脚本给它们配 sha256：
@@ -21,7 +21,7 @@ UTF-8 文本、LF 换行、去掉每行行尾空白、去掉首尾空行。
 
 from __future__ import annotations
 
-__version__ = "1.3.22"
+__version__ = "1.3.23"
 
 import argparse
 import hashlib
@@ -309,7 +309,7 @@ def cmd_emit(args) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="粘贴型提示词的 sha256 登记与核对（reuse-before-build）",
+        description="粘贴型提示词的 sha256 登记与核对（join-before-build）",
         epilog="不带参数时等同 --verify。",
     )
     group = parser.add_mutually_exclusive_group()

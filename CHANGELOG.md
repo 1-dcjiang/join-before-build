@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.23 — 2026-12-31
+
+**品牌与包名全面更名：`reuse-before-build` → `join-before-build`**（GitHub 仓库已在前一步改名为 `1-dcjiang/join-before-build`）。本版同步改技能名、规则文件路径、Release 压缩包名与内部标识，规则不变块哈希未动，未运行任何模型生成实验。
+
+- **Skill 与规则名**：`SKILL.md` frontmatter `name: join-before-build`；英文标题 `Join Before Build`（仅非锁定标题行与渲染器头部，6 条核心规则与关键章节正文逐字未动）；Cursor 规则文件默认路径 `.cursor/rules/join-before-build.mdc`（frontmatter `name: join-before-build`）；54 宿主安装路径模板中的 skills 目录统一为 `join-before-build`（`.claude/skills/join-before-build/`、`.dsh/skills/join-before-build/` 等），`hosts.js` 与 schema/fixtures 已同步重生成。
+- **Release 压缩包名**：精简技能包改为 `join-before-build-v<版本>.zip`（包内顶层目录 `join-before-build-<版本>/`，内置 README 安装目录说明同步更新），全量编译产物包改为 `join-before-build-dist-v<版本>.zip`；Release 标题改为 `join-before-build v<版本>`；README、`docs/DEVELOPMENT.md`、首页、前端提示与 `build_evidence.py` 中的压缩包名引用同步更新。
+- **服务与标识**：MCP `serverInfo.name` 改为 `join-before-build`，`start.py` 生成的 MCP 配置键改为 `join-before-build`（Codex TOML 段为 `mcp_servers.join_before_build`），CLI 启动横幅、HTTP `User-Agent`（`join-before-build-mcp`、`join-before-build-evidence`）、本地服务参数描述、`scripts/ab_mcp_eval.py` 提示语同步更新。
+- **升级提示（README Install 段）**：老用户需删除或改名旧的 `~/.claude/skills/reuse-before-build/`、`~/.dsh/skills/reuse-before-build/` 或 `.cursor/rules/reuse-before-build.mdc`，避免宿主同时加载两份重复规则。历史 `CHANGELOG` 与 `evals/` 冻结数据保留原样。
+- 校验：本地 pytest（404 项收集）、CI 同款 `ruff 0.12.4 check .`、`full_verify.py --no-tests` 及各文档 `--check-docs` 全部通过；0 模型 API 生成调用。
+
 ## 1.3.22 — 2026-12-31
 
 按复审报告 A3667（v1.3.18 → v1.3.21 增量审核）的「修改顺序」1–5 组修复全部新问题与评测轻项；**未运行任何模型生成实验或新 A/B 验证**（仅本地单元测试、离线冻结数据重算与编译器校验），规则不变块哈希未动，`SKILL.md` 仅版本号与 description 触发词更新。

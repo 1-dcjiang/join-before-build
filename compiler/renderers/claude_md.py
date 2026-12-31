@@ -9,8 +9,8 @@ from compiler.renderers._common import standard_en_sections
 
 def render(host: dict, sources: CanonicalSources) -> RenderedArtifact:
     header = (
-        "# CLAUDE.md — Reuse Before Build\n\n"
-        f"> Canonical v{sources.version} · Coexists with `AGENTS.md` and `.claude/skills/reuse-before-build/`.\n\n"
+        "# CLAUDE.md — Join Before Build\n\n"
+        f"> Canonical v{sources.version} · Coexists with `AGENTS.md` and `.claude/skills/join-before-build/`.\n\n"
         "## Core rules"
     )
     sections = standard_en_sections(
